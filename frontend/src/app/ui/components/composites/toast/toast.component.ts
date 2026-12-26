@@ -12,12 +12,14 @@ import {
   PLATFORM_ID,
   viewChild,
 } from '@angular/core';
+import {Dialog} from '@angular/cdk/dialog';
 import {DOCUMENT, isPlatformBrowser} from '@angular/common';
+import {toSignal} from '@angular/core/rxjs-interop';
 
 import type {ClassValue} from 'clsx';
 import {NgxSonnerToaster, toast} from 'ngx-sonner';
+import {map, mergeMap, startWith} from 'rxjs';
 
-import {BraDialogDocumentInertManager} from '../dialog-core/dialog-document-inert-manager';
 import {toastVariants, type BraToastVariants} from './toast.variants';
 
 @Component({
@@ -70,7 +72,21 @@ export class BraToastComponent {
     NgxSonnerToaster,
     ElementRef<HTMLElement>
   >(NgxSonnerToaster, {read: ElementRef});
-  private readonly dialogs = inject(BraDialogDocumentInertManager);
+  private readonly dialog = inject(Dialog);
+  // A closing dialog stays in `openDialogs` until its exit animation ends.
+  private readonly topDialogPane = toSignal(
+    this.dialog.afterOpened.pipe(
+      mergeMap(({overlayRef}) =>
+        overlayRef.detachments().pipe(startWith(undefined)),
+      ),
+      map(
+        () =>
+          this.dialog.openDialogs.findLast(({overlayRef}) =>
+            overlayRef.hasAttached(),
+          )?.overlayRef.overlayElement,
+      ),
+    ),
+  );
   private readonly destroyRef = inject(DestroyRef);
   protected readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
@@ -88,12 +104,13 @@ export class BraToastComponent {
   };
 
   constructor() {
-    // CDK dialogs sit in the browser's top layer and make the app inert.
+    // CDK dialogs sit in the browser's top layer and hide the app from
+    // assistive technology.
     // Move the same live region with the top dialog so pending toasts survive.
     afterRenderEffect({
       write: () => {
         const toaster = this.toaster()?.nativeElement;
-        const target = this.dialogs.activePane() ?? this.host.nativeElement;
+        const target = this.topDialogPane() ?? this.host.nativeElement;
         if (toaster && toaster.parentElement !== target) {
           target.appendChild(toaster);
         }

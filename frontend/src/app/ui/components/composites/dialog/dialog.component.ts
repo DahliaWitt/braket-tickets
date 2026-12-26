@@ -1,31 +1,24 @@
-import {CdkTrapFocus} from '@angular/cdk/a11y';
-import {OverlayModule} from '@angular/cdk/overlay';
-import {CdkPortalOutlet, PortalModule} from '@angular/cdk/portal';
+import {CdkDialogContainer} from '@angular/cdk/dialog';
+import {CdkPortalOutlet} from '@angular/cdk/portal';
 import {
   ChangeDetectionStrategy,
   Component,
-  computed,
-  output,
+  inject,
   type TemplateRef,
   type Type,
   type ViewContainerRef,
-  viewChild,
 } from '@angular/core';
-
-import {mergeClasses} from '@ui/utils/merge-classes';
-import {noopFn} from '@ui/utils/noop';
 
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
-import type {ZardIcon} from '@ui/components/primitives/icon/icons';
-import {BraDialogPortalContainerBase} from '../dialog-core/dialog-portal-container.base';
+import {mergeClasses} from '@ui/utils/merge-classes';
+
 import type {BraDialogRef} from './dialog-ref';
 import {type BraDialogVariant, dialogVariants} from './dialog.variants';
 
 export type OnClickCallback<R> = (instance: R) => false | void | object;
 
 export class BraDialogOptions<T, U> {
-  zCancelIcon?: ZardIcon;
   zCancelText?: string | null;
   zClosable?: boolean;
   zContent?: string | TemplateRef<T> | Type<T>;
@@ -35,220 +28,140 @@ export class BraDialogOptions<T, U> {
   zHideFooter?: boolean;
   zMaskClosable?: boolean;
   zOkDestructive?: boolean;
-  zOkDisabled?: boolean;
-  zOkIcon?: ZardIcon;
   zOkText?: string | null;
-  zOnCancel?: OnClickCallback<T> = noopFn;
-  zOnOk?: OnClickCallback<T> = noopFn;
-  zTitle?: string | TemplateRef<T>;
-  /** `sheet`: bottom-anchored, full width on phones; centered from `sm` up. */
+  /** Runs on every dismissal except `close()`. Return `false` to stay open. */
+  zOnCancel?: OnClickCallback<T>;
+  /** Return `false` to stay open. */
+  zOnOk?: OnClickCallback<T>;
+  zTitle?: string;
   zVariant?: BraDialogVariant;
   zViewContainerRef?: ViewContainerRef;
   zWidth?: string;
 }
 
+/** CDK only attaches components and templates, so string content needs a host. */
+@Component({
+  selector: 'bra-dialog-text',
+  template: `{{ text }}`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {'data-testid': 'z-content'},
+})
+export class BraDialogTextComponent {
+  protected readonly text = inject(BraDialogOptions).zContent;
+}
+
 @Component({
   selector: 'bra-dialog',
-  imports: [
-    CdkTrapFocus,
-    OverlayModule,
-    PortalModule,
-    ZardButtonComponent,
-    ZardIconComponent,
-  ],
+  imports: [CdkPortalOutlet, ZardButtonComponent, ZardIconComponent],
   template: `
-    <div
-      class="contents"
-      data-testid="z-focus-trap"
-      cdkTrapFocus
-      [cdkTrapFocusAutoCapture]="true"
-    >
-      @if (config.zClosable || config.zClosable === undefined) {
-        <button
-          type="button"
-          data-testid="z-close-header-button"
-          z-button
-          zType="ghost"
-          zSize="sm"
-          class="absolute top-1 right-1"
-          aria-label="Close dialog"
-          (click)="onCloseClick()"
-        >
-          <z-icon zType="x" />
-        </button>
-      }
-
-      @if (config.zTitle || config.zDescription) {
-        <header class="flex flex-col space-y-1.5 text-center sm:text-left">
-          @if (config.zTitle) {
-            <h4
-              data-testid="z-title"
-              [id]="titleId()"
-              class="bra-dialog-title sm:pl-0"
-              [class.px-5]="config.zClosable !== false"
-            >
-              {{ config.zTitle }}
-            </h4>
-
-            @if (config.zDescription) {
-              <p
-                data-testid="z-description"
-                [id]="descriptionId()"
-                class="text-sm text-muted-foreground"
-              >
-                {{ config.zDescription }}
-              </p>
-            }
-          }
-        </header>
-      }
-
-      <main
-        class="flex min-h-0 flex-col space-y-4 overflow-y-auto"
-        tabindex="-1"
-        aria-label="Dialog content"
-        data-testid="z-focus-fallback"
-        [attr.cdkFocusInitial]="shouldUseFallbackInitialFocus() ? '' : null"
+    @if (options.zClosable !== false) {
+      <button
+        type="button"
+        data-testid="z-close-header-button"
+        z-button
+        zType="ghost"
+        zSize="sm"
+        class="absolute top-1 right-1"
+        aria-label="Close dialog"
+        (click)="dialogRef.cancel()"
       >
-        <ng-template cdkPortalOutlet />
+        <z-icon zType="x" />
+      </button>
+    }
 
-        @if (isStringContent()) {
-          <div data-testid="z-content">{{ config.zContent }}</div>
+    @if (options.zTitle || options.zDescription) {
+      <header class="flex flex-col space-y-1.5 text-center sm:text-left">
+        @if (options.zTitle) {
+          <h2
+            data-testid="z-title"
+            [id]="_config.ariaLabelledBy"
+            class="bra-dialog-title sm:pl-0"
+            [class.px-5]="options.zClosable !== false"
+          >
+            {{ options.zTitle }}
+          </h2>
         }
-      </main>
 
-      @if (!config.zHideFooter) {
-        <footer
-          class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-0 sm:space-x-2"
-        >
-          @if (config.zCancelText !== null) {
-            <button
-              #cancelButton
-              type="button"
-              data-testid="z-cancel-button"
-              z-button
-              zType="outline"
-              cdkFocusInitial
-              (click)="onCloseClick()"
-            >
-              @if (config.zCancelIcon) {
-                <z-icon [zType]="config.zCancelIcon" />
-              }
+        @if (options.zDescription) {
+          <p
+            data-testid="z-description"
+            [id]="_config.ariaDescribedBy"
+            class="text-sm text-muted-foreground"
+          >
+            {{ options.zDescription }}
+          </p>
+        }
+      </header>
+    }
 
-              {{ config.zCancelText || 'cancel' }}
-            </button>
-          }
-
-          @if (config.zOkText !== null) {
-            <button
-              type="button"
-              data-testid="z-ok-button"
-              z-button
-              [zType]="config.zOkDestructive ? 'destructive' : 'default'"
-              [disabled]="config.zOkDisabled"
-              (click)="onOkClick()"
-            >
-              @if (config.zOkIcon) {
-                <z-icon [zType]="config.zOkIcon" />
-              }
-
-              {{ config.zOkText || 'confirm' }}
-            </button>
-          }
-        </footer>
-      }
+    <div
+      class="flex min-h-0 flex-col space-y-4 overflow-y-auto"
+      data-testid="z-body"
+    >
+      <ng-template cdkPortalOutlet />
     </div>
-  `,
-  styles: `
-    :host {
-      opacity: 1;
-      transform: scale(1);
-      transition:
-        opacity 150ms ease-out,
-        transform 150ms ease-out;
-    }
 
-    @starting-style {
-      :host {
-        opacity: 0;
-        transform: scale(0.9);
-      }
-    }
-
-    :host.dialog-leave {
-      opacity: 0;
-      transform: scale(0.9);
-      transition:
-        opacity 150ms ease-in,
-        transform 150ms ease-in;
-    }
-
-    @media (width < 40rem) {
-      @starting-style {
-        :host(.dialog-sheet) {
-          transform: translateY(2rem);
+    @if (!options.zHideFooter) {
+      <footer class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        @if (options.zCancelText !== null) {
+          <button
+            type="button"
+            data-testid="z-cancel-button"
+            z-button
+            zType="outline"
+            cdkFocusInitial
+            (click)="dialogRef.cancel()"
+          >
+            {{ options.zCancelText || 'cancel' }}
+          </button>
         }
-      }
 
-      :host(.dialog-sheet).dialog-leave {
-        transform: translateY(2rem);
-      }
+        @if (options.zOkText !== null) {
+          <button
+            type="button"
+            data-testid="z-ok-button"
+            z-button
+            [zType]="options.zOkDestructive ? 'destructive' : 'default'"
+            (click)="dialogRef.ok()"
+          >
+            {{ options.zOkText || 'confirm' }}
+          </button>
+        }
+      </footer>
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '[class]': 'classes()',
-    '[style.width]': 'config.zWidth ? config.zWidth : null',
-    '[attr.data-variant]': 'config.zVariant ?? "default"',
-    role: 'dialog',
-    '[attr.aria-modal]': 'true',
-    '[attr.aria-labelledby]': 'titleId()',
-    '[attr.aria-describedby]': 'descriptionId()',
-    'animate.enter': 'dialog-enter',
-    'animate.leave': 'dialog-leave',
+    '[class]': 'classes',
+    '[style.width]': 'options.zWidth',
+    '[attr.data-variant]': 'options.zVariant ?? "default"',
+    'animate.enter': 'animate-in',
+    'animate.leave': 'dialog-leave animate-out',
   },
-  exportAs: 'zDialog',
 })
-export class BraDialogComponent<D, U> extends BraDialogPortalContainerBase<
-  BraDialogOptions<D, U>
-> {
-  private readonly portalOutlet = viewChild.required(CdkPortalOutlet);
-
-  readonly okTriggered = output<void>();
-  readonly cancelTriggered = output<void>();
-
-  protected readonly classes = computed(() =>
-    mergeClasses(
-      dialogVariants({zVariant: this.config.zVariant}),
-      this.config.zCustomClasses,
-    ),
+export class BraDialogComponent extends CdkDialogContainer {
+  protected readonly options =
+    inject<BraDialogOptions<unknown, unknown>>(BraDialogOptions);
+  protected readonly classes = mergeClasses(
+    dialogVariants({zVariant: this.options.zVariant}),
+    this.options.zCustomClasses,
   );
 
-  dialogRef?: BraDialogRef<D>;
+  /** Set by the service before content attaches. */
+  dialogRef!: Pick<BraDialogRef, 'ok' | 'cancel'>;
 
-  constructor() {
-    super(
-      BraDialogOptions,
-      'dialog',
-      'Attempting to attach modal content after content is already attached',
-    );
-  }
+  /** Angular removes the element when `animate.leave` ends, or at once without motion. */
+  whenRemoved(): Promise<void> {
+    const element = this._elementRef.nativeElement;
+    const pane = element.parentElement;
+    if (!element.isConnected || !pane) return Promise.resolve();
 
-  protected getPortalOutlet(): CdkPortalOutlet {
-    return this.portalOutlet();
-  }
-
-  protected shouldUseFallbackInitialFocus(): boolean {
-    const hasHeaderCloseControl = this.config.zClosable !== false;
-    const hasFooterControl =
-      !this.config.zHideFooter &&
-      (this.config.zCancelText !== null ||
-        (this.config.zOkText !== null && this.config.zOkDisabled !== true));
-
-    return !hasHeaderCloseControl && !hasFooterControl;
-  }
-
-  onCloseClick(): void {
-    this.onCancelClick();
+    return new Promise((resolve) => {
+      new MutationObserver((_records, observer) => {
+        if (element.isConnected) return;
+        observer.disconnect();
+        resolve();
+      }).observe(pane, {childList: true});
+    });
   }
 }

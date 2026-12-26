@@ -502,7 +502,7 @@ html[data-nav-transition] .flex-outlet .slide-in-bottom {
 }
 
 .cdk-overlay-backdrop.bra-dialog-backdrop {
-  @apply backdrop-blur-md;
+  @apply backdrop-blur-md duration-150;
 }
 
 .cdk-overlay-backdrop.cdk-overlay-backdrop-showing {

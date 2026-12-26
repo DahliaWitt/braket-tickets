@@ -3,6 +3,7 @@ import {
   Component,
   ChangeDetectionStrategy,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
@@ -148,6 +149,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   private readonly alertDialog = inject(BraAlertDialogService);
   private readonly browser = inject(BrowserPlatformService);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly settingsComponent = viewChild(
     CommunityAdminSettingsComponent,
   );
@@ -583,14 +585,21 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     });
     this.createDialog.afterClosed$.subscribe(() => {
       this.createDialog = undefined;
-      // The first successful creation replaces the empty-state trigger.
-      const button = this.createLinkButton()?.nativeElement;
-      if (
-        button &&
-        button.ownerDocument.activeElement === button.ownerDocument.body
-      ) {
-        button.focus();
-      }
+      if (this.destroyRef.destroyed) return;
+      // The first successful creation replaces the empty-state trigger, which
+      // drops the focus the dialog just returned to it.
+      afterNextRender(
+        () => {
+          const button = this.createLinkButton()?.nativeElement;
+          if (
+            button &&
+            button.ownerDocument.activeElement === button.ownerDocument.body
+          ) {
+            button.focus();
+          }
+        },
+        {injector: this.injector},
+      );
     });
   }
 
