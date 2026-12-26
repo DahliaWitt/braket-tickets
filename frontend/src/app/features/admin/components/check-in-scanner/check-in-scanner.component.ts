@@ -57,6 +57,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                   type="button"
                   class="mb-4 flex h-16 w-16 items-center justify-center rounded-lg border border-border bg-muted shadow-lg transition-transform active:scale-95"
                   (click)="startScanning()"
+                  [disabled]="isStarting()"
                   aria-label="Start QR code scanning"
                 >
                   <svg
@@ -129,7 +130,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 zType="default"
                 zSize="lg"
                 (click)="startScanning()"
-                [zDisabled]="!hasCamera() || isProcessing()"
+                [zDisabled]="!hasCamera() || isStarting()"
                 class="flex-1 py-6 font-mono tracking-widest"
               >
                 START SCANNER
@@ -463,6 +464,7 @@ export class CheckInScannerComponent implements OnInit, OnDestroy {
   readonly soundEnableRequested = output();
 
   readonly isScanning = signal(false);
+  readonly isStarting = signal(false);
   readonly hasCamera = signal(false);
   readonly cameraError = signal<string | null>(null);
 
@@ -494,6 +496,9 @@ export class CheckInScannerComponent implements OnInit, OnDestroy {
   }
 
   async startScanning(): Promise<void> {
+    // After Stop, the decoder must release any pending stream before another start.
+    if (this.isStarting() || this.isScanning()) return;
+    this.isStarting.set(true);
     try {
       this.cameraError.set(null);
       const videoEl = this.videoElementRef();
@@ -536,6 +541,8 @@ export class CheckInScannerComponent implements OnInit, OnDestroy {
       logger.error('Error starting QR scanner', err);
       this.stopScanning();
       this.cameraError.set('Camera could not start.');
+    } finally {
+      this.isStarting.set(false);
     }
   }
 
@@ -552,7 +559,7 @@ export class CheckInScannerComponent implements OnInit, OnDestroy {
   stopScanning(): void {
     this.isScanning.set(false);
     this.qrScanner?.stop();
-    this.lastScannedData = undefined;
+    // A stopped camera cannot confirm that the ticket left the frame.
     this.missingSince = undefined;
   }
 }
