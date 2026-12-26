@@ -42,9 +42,11 @@ import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {
+  authRequestError,
   isCompromisedPasswordError,
   isDuplicateSignupError,
   isVerificationRequiredError,
+  throwAuthUnavailable,
 } from '@/core/utils/auth-error-codes';
 import {PasswordService} from '@/core/services/password.service';
 import {UserProfileService} from '@/core/services/user-profile.service';
@@ -1130,21 +1132,26 @@ export class AuthService implements ConvexAuthProvider {
       // local development. Absolute URLs are not rewritten by the crossDomain plugin.
       // When a returnUrl is provided, use it so that any server-side redirect respects the
       // original destination instead of always landing on /.
-      const {error} = await this.authClient.signIn.email({
-        email,
-        password: pass,
-        callbackURL: this.browser.absoluteUrl(destination),
-      });
+      const {error} = await this.authClient.signIn
+        .email({
+          email,
+          password: pass,
+          callbackURL: this.browser.absoluteUrl(destination),
+        })
+        .catch(throwAuthUnavailable);
 
       if (error) {
         // Check if this is an email verification error
         if (isVerificationRequiredError(error)) {
           throw new UnverifiedEmailError(email);
         }
-        throw new Error('Invalid email or password');
+        throw authRequestError(error, 'Invalid email or password');
       }
 
-      const session = await this.loadSessionAfterAuth('password sign-in');
+      const session =
+        await this.loadSessionAfterAuth('password sign-in').catch(
+          throwAuthUnavailable,
+        );
 
       this.adoptSession(session);
       // Notify other tabs about login
@@ -1242,7 +1249,7 @@ export class AuthService implements ConvexAuthProvider {
           });
         } else {
           logger.error('Signup failed', error);
-          registrationError = new Error('Registration failed', {cause: error});
+          registrationError = authRequestError(error, 'Registration failed');
         }
       } else {
         // If signup returned session data and user is verified, sync to app
@@ -1288,7 +1295,7 @@ export class AuthService implements ConvexAuthProvider {
         });
       } else {
         logger.error('Signup failed', err);
-        registrationError = new Error('Registration failed', {cause: err});
+        throwAuthUnavailable(err);
       }
     }
 
@@ -1392,9 +1399,9 @@ export class AuthService implements ConvexAuthProvider {
    * signal and triggers Convex auth re-sync.
    */
   async confirmVerification(token: string): Promise<void> {
-    const {error} = await this.authClient.verifyEmail({
-      query: {token},
-    });
+    const {error} = await this.authClient
+      .verifyEmail({query: {token}})
+      .catch(throwAuthUnavailable);
 
     if (error) {
       logger.error('Email verification failed:', error);
@@ -1403,16 +1410,20 @@ export class AuthService implements ConvexAuthProvider {
         message.toLowerCase().includes('expired') ||
         message.toLowerCase().includes('invalid')
       ) {
-        throw new Error(
+        throw authRequestError(
+          error,
           'Verification link has expired. Please request a new one.',
         );
       }
-      throw new Error(error.message || 'Failed to verify email');
+      throw authRequestError(error, message || 'Failed to verify email');
     }
 
     logger.info('Email verified successfully');
 
-    const session = await this.loadSessionAfterAuth('email verification');
+    const session =
+      await this.loadSessionAfterAuth('email verification').catch(
+        throwAuthUnavailable,
+      );
     this.setSessionState(session);
     this.notifyConvexAuthChanged();
     // Critical: do not swallow a failed sync here. The rest of the app (route guards)

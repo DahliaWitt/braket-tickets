@@ -144,7 +144,7 @@ export class LoginComponentHarness extends ComponentHarness {
 
   // Verification gate testing methods
   private getResendVerificationButton = this.locatorForOptional(
-    'button:text-matches("Resend verification", "i")',
+    '#auth-error button, #auth-message button',
   );
   private getAuthMessage = this.locatorForOptional('#auth-message');
 

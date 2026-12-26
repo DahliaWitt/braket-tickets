@@ -2,7 +2,11 @@ import {Injectable, inject} from '@angular/core';
 import {injectConvex} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {logger} from '@/utils/logger';
-import {isCompromisedPasswordError} from '@/core/utils/auth-error-codes';
+import {
+  authRequestError,
+  isCompromisedPasswordError,
+  throwAuthUnavailable,
+} from '@/core/utils/auth-error-codes';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {AUTH_CLIENT} from './auth-client.token';
 import {BrowserPlatformService} from './browser-platform.service';
@@ -27,14 +31,19 @@ export class PasswordService {
    * Server returns success even for non-existent emails to prevent enumeration.
    */
   async requestPasswordReset(email: string): Promise<void> {
-    const {error} = await this.authClient.requestPasswordReset({
-      email,
-      redirectTo: this.browser.absoluteUrl('/confirm/password-reset'),
-    });
+    const {error} = await this.authClient
+      .requestPasswordReset({
+        email,
+        redirectTo: this.browser.absoluteUrl('/confirm/password-reset'),
+      })
+      .catch(throwAuthUnavailable);
 
     if (error) {
       logger.error('Password reset request failed:', error);
-      throw new Error(error.message || 'Failed to send password reset email');
+      throw authRequestError(
+        error,
+        error.message || 'Failed to send password reset email',
+      );
     }
 
     logger.info('Password reset email requested for:', email);
@@ -55,10 +64,9 @@ export class PasswordService {
       throw new Error('Passwords do not match');
     }
 
-    const {error} = await this.authClient.resetPassword({
-      newPassword: password,
-      token,
-    });
+    const {error} = await this.authClient
+      .resetPassword({newPassword: password, token})
+      .catch(throwAuthUnavailable);
 
     if (error) {
       if (isCompromisedPasswordError(error)) {
@@ -71,11 +79,12 @@ export class PasswordService {
         message.toLowerCase().includes('expired') ||
         message.toLowerCase().includes('invalid')
       ) {
-        throw new Error(
+        throw authRequestError(
+          error,
           'Password reset link has expired. Please request a new one.',
         );
       }
-      throw new Error(error.message || 'Failed to reset password');
+      throw authRequestError(error, message || 'Failed to reset password');
     }
 
     logger.info('Password reset completed successfully');
@@ -132,14 +141,19 @@ export class PasswordService {
    * page, which shows the wrong error context.
    */
   async requestVerificationEmail(email: string): Promise<void> {
-    const {error} = await this.authClient.sendVerificationEmail({
-      email,
-      callbackURL: this.browser.absoluteUrl('/confirm/verification'),
-    });
+    const {error} = await this.authClient
+      .sendVerificationEmail({
+        email,
+        callbackURL: this.browser.absoluteUrl('/confirm/verification'),
+      })
+      .catch(throwAuthUnavailable);
 
     if (error) {
       logger.error('Verification email request failed:', error);
-      throw new Error(error.message || 'Failed to send verification email');
+      throw authRequestError(
+        error,
+        error.message || 'Failed to send verification email',
+      );
     }
 
     logger.info('Verification email requested for:', email);
