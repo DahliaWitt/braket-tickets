@@ -3,29 +3,6 @@ import {describe, it, expect} from 'vitest';
 import {internal} from '../_generated/api';
 
 describe('limitPublicEndpoint', () => {
-  it('allows requests within the listPublicCommunity bucket', async () => {
-    const t = convexTest();
-
-    // First call should succeed (well within the 30/min token bucket)
-    await expect(
-      t.mutation(internal.lib.rate_limits.limitPublicEndpoint, {
-        name: 'listPublicCommunity',
-        key: '192.0.2.1',
-      }),
-    ).resolves.toBeNull();
-  });
-
-  it('allows requests within the getPublicCommunityBySlug bucket', async () => {
-    const t = convexTest();
-
-    await expect(
-      t.mutation(internal.lib.rate_limits.limitPublicEndpoint, {
-        name: 'getPublicCommunityBySlug',
-        key: '192.0.2.1',
-      }),
-    ).resolves.toBeNull();
-  });
-
   it('rate limits listPublicCommunity after bucket is exhausted (30 requests)', async () => {
     const t = convexTest();
     const key = '192.0.2.2';

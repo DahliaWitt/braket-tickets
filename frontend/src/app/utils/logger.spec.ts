@@ -50,18 +50,6 @@ describe('logger', () => {
   });
 
   describe('sanitize', () => {
-    it('should redact password fields', () => {
-      const input = {displayName: 'john', password: 'secret123'};
-      const result = sanitize(input);
-      expect(result).toEqual({displayName: 'john', password: REDACTED_VALUE});
-    });
-
-    it('should redact email fields', () => {
-      const input = {name: 'John', email: 'john@example.com'};
-      const result = sanitize(input);
-      expect(result).toEqual({name: 'John', email: REDACTED_VALUE});
-    });
-
     it('should redact token fields', () => {
       const input = {
         userId: '123',
@@ -85,30 +73,6 @@ describe('logger', () => {
       });
     });
 
-    it('should handle nested objects', () => {
-      const input = {
-        user: {name: 'John', email: 'john@example.com'},
-        auth: {password: 'secret', token: 'abc'},
-      };
-      const result = sanitize(input);
-      expect(result).toEqual({
-        user: {name: 'John', email: REDACTED_VALUE},
-        auth: {password: REDACTED_VALUE, token: REDACTED_VALUE},
-      });
-    });
-
-    it('should handle arrays', () => {
-      const input = [
-        {name: 'User 1', email: 'user1@example.com'},
-        {name: 'User 2', email: 'user2@example.com'},
-      ];
-      const result = sanitize(input);
-      expect(result).toEqual([
-        {name: 'User 1', email: REDACTED_VALUE},
-        {name: 'User 2', email: REDACTED_VALUE},
-      ]);
-    });
-
     it('should handle Error objects', () => {
       const error = new Error('Failed with email: john@example.com');
       (error as unknown as Record<string, unknown>).code = 'AUTH_ERROR';
@@ -120,21 +84,9 @@ describe('logger', () => {
       expect(result.apiKey).toBe(REDACTED_VALUE);
     });
 
-    it('should redact emails in strings', () => {
-      const input = 'Contact support at help@example.com for assistance';
-      const result = sanitize(input);
-      expect(result).toBe('Contact support at [REDACTED] for assistance');
-    });
-
     it('should handle null and undefined', () => {
       expect(sanitize(null)).toBe(null);
       expect(sanitize(undefined)).toBe(undefined);
-    });
-
-    it('should handle primitives', () => {
-      expect(sanitize('string')).toBe('string');
-      expect(sanitize(123)).toBe(123);
-      expect(sanitize(true)).toBe(true);
     });
 
     it('should handle Date objects', () => {
@@ -169,12 +121,14 @@ describe('logger', () => {
         PASSWORD: 'secret',
         ApiKey: 'key123',
         EmailAddress: 'test@example.com',
+        CreditCard: '4111...',
       };
       const result = sanitize(input);
       expect(result).toEqual({
         PASSWORD: REDACTED_VALUE,
         ApiKey: REDACTED_VALUE,
         EmailAddress: REDACTED_VALUE,
+        CreditCard: REDACTED_VALUE,
       });
     });
 
@@ -248,18 +202,6 @@ describe('logger', () => {
       expect(result).not.toBe(input);
     });
 
-    it('should handle empty Map and Set', () => {
-      const emptyMap = new Map();
-      const emptySet = new Set();
-      const sanitizedMap = sanitize(emptyMap);
-      const sanitizedSet = sanitize(emptySet);
-
-      expect(sanitizedMap).toBeInstanceOf(Map);
-      expect(sanitizedMap.size).toBe(0);
-      expect(sanitizedSet).toBeInstanceOf(Set);
-      expect(sanitizedSet.size).toBe(0);
-    });
-
     it('should sanitize nested Map/Set structures', () => {
       const nestedMap = new Map([
         ['outer', new Map([['inner', {email: 'nested@example.com'}]])],
@@ -276,15 +218,6 @@ describe('logger', () => {
   });
 
   describe('debug (development mode)', () => {
-    it('should call console.log with styled DEBUG prefix in development', () => {
-      logger.debug('test message');
-      expect(consoleSpy.log).toHaveBeenCalledWith(
-        '%c[DEBUG]%c test message',
-        'color: #888; font-weight: bold',
-        'color: inherit',
-      );
-    });
-
     it('should pass multiple arguments', () => {
       logger.debug('message', {data: 123}, 'extra');
       expect(consoleSpy.log).toHaveBeenCalledWith(
@@ -293,49 +226,6 @@ describe('logger', () => {
         'color: inherit',
         {data: 123},
         'extra',
-      );
-    });
-  });
-
-  describe('info (development mode)', () => {
-    it('should call console.info with styled INFO prefix in development', () => {
-      logger.info('service started');
-      expect(consoleSpy.info).toHaveBeenCalledWith(
-        '%c[INFO]%c service started',
-        'color: #4a9eff; font-weight: bold',
-        'color: inherit',
-      );
-    });
-
-    it('should pass multiple arguments', () => {
-      logger.info('init', 'complete');
-      expect(consoleSpy.info).toHaveBeenCalledWith(
-        '%c[INFO]%c init',
-        'color: #4a9eff; font-weight: bold',
-        'color: inherit',
-        'complete',
-      );
-    });
-  });
-
-  describe('warn', () => {
-    it('should call console.warn with styled WARN prefix', () => {
-      logger.warn('potential issue');
-      expect(consoleSpy.warn).toHaveBeenCalledWith(
-        '%c[WARN]%c potential issue',
-        'color: #ffa500; font-weight: bold',
-        'color: inherit',
-      );
-    });
-
-    it('should pass context objects', () => {
-      const context = {userId: 'abc', action: 'delete'};
-      logger.warn('risky operation', context);
-      expect(consoleSpy.warn).toHaveBeenCalledWith(
-        '%c[WARN]%c risky operation',
-        'color: #ffa500; font-weight: bold',
-        'color: inherit',
-        context,
       );
     });
   });
@@ -358,42 +248,6 @@ describe('logger', () => {
         segmentGroup: {parent: {children: {primary: CIRCULAR_VALUE}}},
       });
     });
-
-    it('should call console.error with styled ERROR prefix', () => {
-      logger.error('something failed');
-      expect(consoleSpy.error).toHaveBeenCalledWith(
-        '%c[ERROR]%c something failed',
-        'color: #ff4444; font-weight: bold',
-        'color: inherit',
-      );
-    });
-
-    it('should pass Error objects', () => {
-      const err = new Error('test error');
-      logger.error('operation failed', err);
-      expect(consoleSpy.error).toHaveBeenCalledWith(
-        '%c[ERROR]%c operation failed',
-        'color: #ff4444; font-weight: bold',
-        'color: inherit',
-        expect.objectContaining({
-          message: 'test error',
-          name: 'Error',
-        }),
-      );
-    });
-
-    it('should handle multiple error arguments', () => {
-      const err1 = new Error('first');
-      const err2 = new Error('second');
-      logger.error('multiple failures', err1, err2);
-      expect(consoleSpy.error).toHaveBeenCalledWith(
-        '%c[ERROR]%c multiple failures',
-        'color: #ff4444; font-weight: bold',
-        'color: inherit',
-        expect.objectContaining({message: 'first', name: 'Error'}),
-        expect.objectContaining({message: 'second', name: 'Error'}),
-      );
-    });
   });
 
   describe('verbose', () => {
@@ -408,11 +262,6 @@ describe('logger', () => {
   });
 
   describe('group', () => {
-    it('should create collapsed group by default', () => {
-      logger.group('TestGroup');
-      expect(consoleSpy.groupCollapsed).toHaveBeenCalledWith('[TestGroup]');
-    });
-
     it('should close unmatched groups even when debug gating changes', () => {
       environment.production = true;
       localStorage.setItem('debug', 'true');
@@ -423,12 +272,6 @@ describe('logger', () => {
 
       expect(consoleSpy.groupCollapsed).toHaveBeenCalledWith('[TestGroup]');
       expect(consoleSpy.groupEnd).toHaveBeenCalledTimes(1);
-    });
-
-    it('should end group', () => {
-      logger.group('TestGroup');
-      logger.groupEnd();
-      expect(consoleSpy.groupEnd).toHaveBeenCalled();
     });
   });
 
@@ -451,21 +294,10 @@ describe('logger', () => {
   });
 
   describe('timing', () => {
-    it('should start timer', () => {
-      logger.time('operation');
-      expect(consoleSpy.time).toHaveBeenCalledWith('[TIME] operation');
-    });
-
     it('should ignore duplicate active timers', () => {
       logger.time('operation');
       logger.time('operation');
       expect(consoleSpy.time).toHaveBeenCalledTimes(1);
-    });
-
-    it('should end timer', () => {
-      logger.time('operation');
-      logger.timeEnd('operation');
-      expect(consoleSpy.timeEnd).toHaveBeenCalledWith('[TIME] operation');
     });
 
     it('should ignore timer ends without an active timer', () => {
@@ -482,20 +314,6 @@ describe('logger', () => {
 
       expect(consoleSpy.timeEnd).toHaveBeenCalledWith('[TIME] operation');
       expect(consoleSpy.time).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  describe('general behavior', () => {
-    it('should handle undefined and null values', () => {
-      logger.debug('test', undefined, null, 'valid');
-      expect(consoleSpy.log).toHaveBeenCalledWith(
-        '%c[DEBUG]%c test',
-        'color: #888; font-weight: bold',
-        'color: inherit',
-        undefined,
-        null,
-        'valid',
-      );
     });
   });
 

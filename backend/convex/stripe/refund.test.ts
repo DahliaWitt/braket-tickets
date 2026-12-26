@@ -80,12 +80,14 @@ describe('processStripeRefund', () => {
 
     expect(stripeCtor).toHaveBeenCalledWith('sk_test_123');
     expect(refundsCreateMock).toHaveBeenCalledTimes(1);
+    // Exact params: a platform refund must not send reverse_transfer or
+    // refund_application_fee.
     expect(refundsCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
+      {
         payment_intent: 'pi_123',
         amount: 1234,
         expand: ['balance_transaction'],
-      }),
+      },
       {
         idempotencyKey: 'stripe-refund-key-123',
       },
@@ -137,43 +139,20 @@ describe('processStripeRefund', () => {
     });
 
     expect(refundsCreateMock).toHaveBeenCalledTimes(1);
+    // Exact params: a direct charge has no transfer to reverse, so no
+    // reverse_transfer.
     expect(refundsCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
+      {
         payment_intent: 'pi_connect_456',
         amount: 5000,
         expand: ['balance_transaction'],
         refund_application_fee: true,
-      }),
+      },
       {
         idempotencyKey: 'stripe-connect-refund-key',
         stripeAccount: 'acct_connect_456',
       },
     );
-    // Direct charges: no reverse_transfer — there is no transfer to reverse.
-    const [refundParams] = refundsCreateMock.mock.calls[0] ?? [];
-    expect(refundParams).not.toHaveProperty('reverse_transfer');
-  });
-
-  it('omits reverse_transfer and refund_application_fee for platform-only refunds', async () => {
-    const t = convexTest();
-
-    await t.action(internal.stripe.actions.processStripeRefund, {
-      paymentIntentId: 'pi_platform_789',
-      amountCents: 3000,
-      idempotencyKey: 'stripe-platform-refund-key',
-    });
-
-    expect(refundsCreateMock).toHaveBeenCalledTimes(1);
-    const [refundParams] = refundsCreateMock.mock.calls[0] ?? [];
-    expect(refundParams).toEqual(
-      expect.objectContaining({
-        payment_intent: 'pi_platform_789',
-        amount: 3000,
-        expand: ['balance_transaction'],
-      }),
-    );
-    expect(refundParams).not.toHaveProperty('reverse_transfer');
-    expect(refundParams).not.toHaveProperty('refund_application_fee');
   });
 
   it('returns refund balance transaction fields for payout settlement', async () => {

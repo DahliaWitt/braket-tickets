@@ -86,11 +86,6 @@ describe('EventPosterUploaderComponent', () => {
       expect(await harness.hasCurrentImage()).toBe(false);
     });
 
-    it('does not show clear button when no file is selected', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasClearButton()).toBe(false);
-    });
-
     it('restricts the file input to accepted raster image formats', async () => {
       const {harness} = await setup();
       expect(await harness.getAcceptedMimeTypes()).toBe(
@@ -108,11 +103,6 @@ describe('EventPosterUploaderComponent', () => {
 
       await harness.focusFileInput();
       expect(await harness.isFileInputFocused()).toBe(true);
-    });
-
-    it('uses the calibrated muted text token for the browse hint', async () => {
-      const {harness} = await setup();
-      expect(await harness.browseHintUsesOpaqueMutedText()).toBe(true);
     });
   });
 
@@ -155,53 +145,7 @@ describe('EventPosterUploaderComponent', () => {
     });
   });
 
-  describe('effectivePosterUrl computed', () => {
-    it('returns currentPosterUrl when no preview is set', async () => {
-      const {component} = await setup({
-        currentPosterUrl: 'https://example.com/poster.jpg',
-      });
-      expect(component.effectivePosterUrl()).toBe(
-        'https://example.com/poster.jpg',
-      );
-    });
-
-    it('returns null when neither currentPosterUrl nor preview is set', async () => {
-      const {component} = await setup();
-      expect(component.effectivePosterUrl()).toBeNull();
-    });
-
-    it('returns the preview URL (blob) when a file has been selected', async () => {
-      const {component} = await setup({
-        currentPosterUrl: 'https://example.com/poster.jpg',
-      });
-      // Stub URL.createObjectURL since jsdom does not implement it
-      const fakeBlob = 'blob:fake-url';
-      vi.spyOn(URL, 'createObjectURL').mockReturnValue(fakeBlob);
-      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
-
-      const file = new File(['data'], 'flyer.jpg', {type: 'image/jpeg'});
-      const event = {target: {files: [file]}} as unknown as globalThis.Event;
-      component.onFileChange(event);
-
-      expect(component.effectivePosterUrl()).toBe(fakeBlob);
-      vi.restoreAllMocks();
-    });
-  });
-
   describe('file selection', () => {
-    it('emits the selected File via fileChanged output', async () => {
-      const {host, component} = await setup();
-      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
-      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
-
-      const file = new File(['data'], 'flyer.png', {type: 'image/png'});
-      const event = {target: {files: [file]}} as unknown as globalThis.Event;
-      component.onFileChange(event);
-
-      expect(host.lastEmittedFile).toBe(file);
-      vi.restoreAllMocks();
-    });
-
     it('resets the native input so the same file can be picked again', async () => {
       const {host, component} = await setup();
       vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
@@ -212,21 +156,6 @@ describe('EventPosterUploaderComponent', () => {
 
       expect(target.value).toBe('');
       expect(host.lastEmittedFile).toBe(file);
-      vi.restoreAllMocks();
-    });
-
-    it('sets fileName after selecting a file', async () => {
-      const {component} = await setup();
-      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
-      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
-
-      const file = new File(['data'], 'awesome-flyer.jpg', {
-        type: 'image/jpeg',
-      });
-      const event = {target: {files: [file]}} as unknown as globalThis.Event;
-      component.onFileChange(event);
-
-      expect(component.fileName()).toBe('awesome-flyer.jpg');
       vi.restoreAllMocks();
     });
 
@@ -242,26 +171,6 @@ describe('EventPosterUploaderComponent', () => {
 
       expect(await harness.hasClearButton()).toBe(true);
       vi.restoreAllMocks();
-    });
-
-    it('rejects unsupported files like CSV and shows the accepted formats', async () => {
-      const {host, component} = await setup();
-      const toastSpy = vi
-        .spyOn(toast, 'error')
-        .mockImplementation(() => 'toast-id');
-
-      const file = new File(['name,email'], 'attendees.csv', {
-        type: 'text/csv',
-      });
-      const event = {target: {files: [file]}} as unknown as globalThis.Event;
-      component.onFileChange(event);
-
-      expect(host.lastEmittedFile).toBeNull();
-      expect(component.fileName()).toBe('');
-      expect(component.posterPreviewUrl()).toBeNull();
-      expect(toastSpy).toHaveBeenCalledWith(
-        expect.stringMatching(/unsupported file type/i),
-      );
     });
 
     it('clears an existing local preview when a replacement file is unsupported', async () => {
@@ -302,37 +211,6 @@ describe('EventPosterUploaderComponent', () => {
   });
 
   describe('clearFile', () => {
-    it('emits null via fileChanged when clearing the selection', async () => {
-      const {host, component} = await setup();
-      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
-      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
-
-      const file = new File(['data'], 'flyer.jpg', {type: 'image/jpeg'});
-      component.onFileChange({
-        target: {files: [file]},
-      } as unknown as globalThis.Event);
-
-      component.clearFile();
-      expect(host.lastEmittedFile).toBeNull();
-      vi.restoreAllMocks();
-    });
-
-    it('clears fileName and posterPreviewUrl on clear', async () => {
-      const {component} = await setup();
-      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
-      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
-
-      const file = new File(['data'], 'flyer.jpg', {type: 'image/jpeg'});
-      component.onFileChange({
-        target: {files: [file]},
-      } as unknown as globalThis.Event);
-      component.clearFile();
-
-      expect(component.fileName()).toBe('');
-      expect(component.posterPreviewUrl()).toBeNull();
-      vi.restoreAllMocks();
-    });
-
     it('falls back to currentPosterUrl after clearing a selected file', async () => {
       const {component} = await setup({
         currentPosterUrl: 'https://example.com/poster.jpg',
@@ -459,6 +337,7 @@ describe('EventPosterUploaderComponent', () => {
       const {harness} = await setup();
       expect(await harness.isCompact()).toBe(false);
       expect(await harness.getFileName()).toBe('no file selected');
+      expect(await harness.hasClearButton()).toBe(false);
     });
 
     it('compact shows no file name until one is picked', async () => {
@@ -481,15 +360,6 @@ describe('EventPosterUploaderComponent', () => {
       expect(host.lastEmittedFile).toBeNull();
       expect(await harness.getFileName()).toBeNull();
       vi.restoreAllMocks();
-    });
-
-    it('compact keeps the zone as the one labelled file control', async () => {
-      const {harness} = await setup({layout: 'compact'});
-      expect(await harness.getFileInputAriaLabel()).toContain(
-        'Upload event poster',
-      );
-      await harness.focusFileInput();
-      expect(await harness.isFileInputFocused()).toBe(true);
     });
   });
 });

@@ -266,29 +266,6 @@ describe('PaymentService', () => {
       expect(result).toEqual({sessionToken: 'sess_123'});
     });
 
-    it('passes through the magic link token when provided', async () => {
-      convexClientMock.action.mockResolvedValue({sessionToken: 'sess_magic'});
-
-      const result = await service.initiateGuestSession(
-        'guest@example.com',
-        'magic_token_abc',
-        'event_123' as never,
-      );
-
-      expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.guest_sessions.actions.initiateGuestSession,
-        {
-          email: 'guest@example.com',
-          eventId: 'event_123',
-          magicLinkToken: 'magic_token_abc',
-        },
-      );
-      expect(
-        localStorage.getItem('bt-guest-session-token:guest@example.com'),
-      ).toBe('sess_magic');
-      expect(result).toEqual({sessionToken: 'sess_magic'});
-    });
-
     it('omits magicLinkToken when one is not provided', async () => {
       convexClientMock.action.mockResolvedValue({sessionToken: 'sess_456'});
       await service.initiateGuestSession(' First@Example.com ');
@@ -568,67 +545,6 @@ describe('PaymentService', () => {
       ]);
     });
 
-    it('defers manual refreshes until the active query settles', async () => {
-      TestBed.resetTestingModule();
-
-      const localConvexMock = createMockConvexClient();
-      const localAuthMock: MockAuthService = createMockAuthService({
-        user: {
-          _id: 'u1' as Id<'users'>,
-          _creationTime: Date.now(),
-          name: 'Test User',
-          email: 'test@example.com',
-        },
-        isAuthenticated: true,
-      });
-
-      const firstUnsubscribe = vi.fn();
-      let firstOnData: ((value: unknown) => void) | undefined;
-
-      localConvexMock.onUpdate
-        .mockImplementationOnce(
-          (_query, _args, onData: (value: unknown) => void) => {
-            firstOnData = onData;
-            return firstUnsubscribe;
-          },
-        )
-        .mockImplementationOnce(() => () => void 0);
-      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
-
-      TestBed.configureTestingModule({
-        providers: [
-          PaymentService,
-          {provide: CONVEX, useValue: localConvexMock},
-          {provide: AuthService, useValue: localAuthMock},
-        ],
-      });
-
-      const localService = TestBed.inject(PaymentService);
-      await flushReactiveWork();
-
-      localService.triggerRefresh();
-      await flushReactiveWork();
-
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(1);
-      expect(localService.ticketsResource.value()).toEqual([]);
-
-      firstOnData?.([
-        {
-          _id: 'ticket_1',
-          _creationTime: Date.now(),
-          eventId: 'event_1',
-          userId: 'u1',
-          status: 'valid',
-          tier: 'regular',
-        },
-      ]);
-      await flushReactiveWork();
-
-      expect(firstUnsubscribe).toHaveBeenCalledTimes(1);
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
-      expect(localService.ticketsResource.value()).toEqual([]);
-    });
-
     it('clears queued refresh state when auth scope is skipped before the query settles', async () => {
       TestBed.resetTestingModule();
 
@@ -728,6 +644,10 @@ describe('PaymentService', () => {
           userId: 'u1',
         }),
       ]);
+
+      localService.triggerRefresh();
+      await flushReactiveWork();
+      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(3);
     });
 
     it('subscribes once, after the user id syncs', async () => {

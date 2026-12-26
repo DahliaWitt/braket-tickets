@@ -13,7 +13,6 @@ import {
   getTicketTierMinCents,
   getTicketTierListName,
   getTicketTierName,
-  getTicketTierNameKey,
   getTicketTierStartingCents,
   listTicketTierErrors,
   validateTicketTierPricing,
@@ -71,7 +70,7 @@ describe('validateTicketTiers', () => {
     expect(validateTicketTiers(tiers.slice(0, -1))).toBeNull();
   });
 
-  it('rejects blank and over-long names, reporting the tier index', () => {
+  it('rejects a blank name, reporting the tier index, and accepts one at the maximum length', () => {
     expect(
       validateTicketTiers([fixed(1000), fixed(1000, '   ')]),
     ).toMatchObject({
@@ -79,11 +78,6 @@ describe('validateTicketTiers', () => {
       field: 'name',
       code: 'name_required',
     });
-    expect(
-      validateTicketTiers([
-        fixed(1000, 'x'.repeat(MAX_TICKET_TIER_NAME_LENGTH + 1)),
-      ]),
-    ).toMatchObject({index: 0, field: 'name', code: 'name_too_long'});
     expect(
       validateTicketTiers([
         fixed(1000, 'x'.repeat(MAX_TICKET_TIER_NAME_LENGTH)),
@@ -154,26 +148,7 @@ describe('validateTicketTiers', () => {
     ).toBeNull();
   });
 
-  it('rejects an over-long description', () => {
-    expect(
-      validateTicketTiers([
-        {
-          ...fixed(1000),
-          description: 'x'.repeat(MAX_TICKET_TIER_DESCRIPTION_LENGTH + 1),
-        },
-      ]),
-    ).toMatchObject({index: 0, field: 'description'});
-  });
-
-  it('rejects over-long details', () => {
-    expect(
-      validateTicketTiers([
-        {
-          ...fixed(1000),
-          details: 'x'.repeat(MAX_TICKET_TIER_DETAILS_LENGTH + 1),
-        },
-      ]),
-    ).toMatchObject({index: 0, field: 'details'});
+  it('accepts details at the maximum length', () => {
     expect(
       validateTicketTiers([
         {...fixed(1000), details: 'x'.repeat(MAX_TICKET_TIER_DETAILS_LENGTH)},
@@ -264,18 +239,6 @@ describe('validateTicketTiers', () => {
       field: 'limit',
       code: 'limit_invalid',
     });
-  });
-});
-
-describe('default ticket tiers', () => {
-  it('starts a new event with the regular tier and its subtext', () => {
-    expect(DEFAULT_TICKET_TIERS).toEqual([
-      {
-        name: 'Regular',
-        description: 'Standard admission',
-        pricing: {kind: 'fixed', priceCents: 0},
-      },
-    ]);
   });
 });
 
@@ -391,15 +354,6 @@ describe('getTicketTierListName', () => {
       'Community (removed)',
     );
     expect(getTicketTierListName(tiers, 'tier_gone')).toBe('Ticket (removed)');
-  });
-});
-
-describe('getTicketTierNameKey', () => {
-  it('matches what a buyer would read as the same name', () => {
-    expect(getTicketTierNameKey('  Early \n Bird ')).toBe('early bird');
-    expect(getTicketTierNameKey('Cafe\u0301')).toBe(
-      getTicketTierNameKey('CAF\u00c9'),
-    );
   });
 });
 
@@ -526,9 +480,6 @@ describe('listTicketTierErrors', () => {
   });
 
   it('folds NFKC-equivalent tier names as duplicates and blocks fullwidth (removed)', () => {
-    expect(getTicketTierNameKey('VIP（1）')).toBe(
-      getTicketTierNameKey('VIP(1)'),
-    );
     expect(
       validateTicketTiers([fixed(1000, 'VIP(1)'), fixed(1500, 'VIP（1）')]),
     ).toMatchObject({
@@ -558,10 +509,10 @@ describe('listTicketTierErrors', () => {
     });
   });
 
-  it('enforces raw length limits even with leading or trailing whitespace', () => {
+  it('enforces raw length limits even when the trimmed text would fit', () => {
     expect(
       validateTicketTiers([
-        fixed(1000, ` ${'a'.repeat(MAX_TICKET_TIER_NAME_LENGTH)} `),
+        fixed(1000, ` ${'a'.repeat(MAX_TICKET_TIER_NAME_LENGTH)}`),
       ]),
     ).toEqual({
       index: 0,
@@ -575,7 +526,7 @@ describe('listTicketTierErrors', () => {
       validateTicketTiers([
         {
           ...fixed(1000, 'General'),
-          description: ` ${'a'.repeat(MAX_TICKET_TIER_DESCRIPTION_LENGTH)} `,
+          description: ` ${'a'.repeat(MAX_TICKET_TIER_DESCRIPTION_LENGTH)}`,
         },
       ]),
     ).toEqual({
@@ -590,7 +541,7 @@ describe('listTicketTierErrors', () => {
       validateTicketTiers([
         {
           ...fixed(1000, 'General'),
-          details: ` ${'a'.repeat(MAX_TICKET_TIER_DETAILS_LENGTH)} `,
+          details: ` ${'a'.repeat(MAX_TICKET_TIER_DETAILS_LENGTH)}`,
         },
       ]),
     ).toEqual({

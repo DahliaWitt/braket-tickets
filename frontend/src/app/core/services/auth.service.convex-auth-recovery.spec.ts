@@ -120,12 +120,6 @@ describe('AuthService Convex auth recovery', () => {
               data: {requiresAuth: true},
             },
             {
-              path: 'tickets',
-              component: ProtectedPage,
-              canActivate: [authGuard],
-              data: {requiresAuth: true},
-            },
-            {
               path: 'admin',
               canActivate: [authGuard],
               data: {requiresAuth: true},
@@ -293,7 +287,7 @@ describe('AuthService Convex auth recovery', () => {
     expect(auth.status()).toBe('authenticated');
   });
 
-  it.each(['/account', '/tickets', '/admin/edit'])(
+  it.each(['/account', '/admin/edit'])(
     'unmounts %s when the session expires',
     async (url) => {
       const service = TestBed.inject(AuthService);
@@ -524,7 +518,6 @@ describe('AuthService Convex auth recovery', () => {
   });
 
   it.each([
-    ['user-2', 'session-2'],
     ['user-2', 'session-1'],
     ['user-1', 'session-2'],
   ])(

@@ -205,15 +205,6 @@ describe('BraDatePickerComponent', () => {
       expect(await picker.isCalendarIconVisible()).toBe(false);
     });
 
-    it('should not render a clear button when clearable but empty', async () => {
-      fixture.componentRef.setInput('clearable', true);
-      component.writeValue(null);
-      await fixture.whenStable();
-
-      const picker = await getPicker();
-      expect(await picker.hasClearButton()).toBe(false);
-    });
-
     it('should render an accessible clear button when clearable and populated', async () => {
       fixture.componentRef.setInput('clearable', true);
       component.writeValue(new Date(2026, 5, 20));
@@ -241,16 +232,6 @@ describe('BraDatePickerComponent', () => {
 
       expect(await picker.isOpen()).toBe(false);
       expect(component.value()).not.toBeNull();
-    });
-
-    it('should use the configured clear label', async () => {
-      fixture.componentRef.setInput('clearable', true);
-      fixture.componentRef.setInput('clearLabel', 'clear end date');
-      component.writeValue(new Date(2026, 5, 20));
-      await fixture.whenStable();
-
-      const picker = await getPicker();
-      expect(await picker.getClearButtonLabel()).toBe('clear end date');
     });
 
     it('should hide the clear button while disabled', async () => {

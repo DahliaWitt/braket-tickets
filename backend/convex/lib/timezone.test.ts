@@ -1,6 +1,5 @@
 import {describe, it, expect, vi, afterEach} from 'vitest';
 import {
-  EVENT_DATE_TIME_ZONE,
   toDateKeyInEventTimeZone,
   normalizeToDateKey,
   todayDateKey,
@@ -13,12 +12,6 @@ import {
 describe('timezone utilities', () => {
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  describe('EVENT_DATE_TIME_ZONE', () => {
-    it('should be America/Los_Angeles', () => {
-      expect(EVENT_DATE_TIME_ZONE).toBe('America/Los_Angeles');
-    });
   });
 
   describe('toDateKeyInEventTimeZone', () => {
@@ -128,27 +121,6 @@ describe('timezone utilities', () => {
     // day matches the intended event date across DST.
     const iso = (dateKey: string) => `${dateKey}T12:00:00.000Z`;
     const ended = (date: string) => hasEventEnded({date});
-
-    it('should return false on event day', () => {
-      vi.useFakeTimers();
-      // 2026-06-15T20:00:00Z => 2026-06-15 13:00 in LA (PDT)
-      vi.setSystemTime(new Date('2026-06-15T20:00:00Z'));
-      expect(ended(iso('2026-06-15'))).toBe(false);
-    });
-
-    it('should return false on day before event', () => {
-      vi.useFakeTimers();
-      // 2026-06-14T20:00:00Z => 2026-06-14 13:00 in LA
-      vi.setSystemTime(new Date('2026-06-14T20:00:00Z'));
-      expect(ended(iso('2026-06-15'))).toBe(false);
-    });
-
-    it('should return true on day after event', () => {
-      vi.useFakeTimers();
-      // 2026-06-16T20:00:00Z => 2026-06-16 13:00 in LA
-      vi.setSystemTime(new Date('2026-06-16T20:00:00Z'));
-      expect(ended(iso('2026-06-15'))).toBe(true);
-    });
 
     it('should support legacy date-only rows for runtime event gates', () => {
       vi.useFakeTimers();

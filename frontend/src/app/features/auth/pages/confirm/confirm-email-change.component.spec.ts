@@ -79,22 +79,6 @@ describe('ConfirmEmailChangeComponent', () => {
     );
   }
 
-  it('should show error when no ott token is provided', async () => {
-    await setupComponent();
-    authServiceMock.user.set({});
-    await renderAndSettle();
-
-    expect(await harness.isError()).toBe(true);
-  });
-
-  it('should not call auth services when no ott token is provided', async () => {
-    await setupComponent();
-    authServiceMock.user.set({});
-    await renderAndSettle();
-
-    expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
-  });
-
   it('should not claim "no token provided" when an unrecognized token param is present', async () => {
     await setupComponent({token: 'not-real'});
     authServiceMock.user.set({});
@@ -186,13 +170,6 @@ describe('ConfirmEmailChangeComponent', () => {
     await renderAndSettle();
 
     expect(await harness.isSuccess()).toBe(true);
-  });
-
-  it('should show account link on success', async () => {
-    await setupComponent({ott: 'valid-token'});
-    authServiceMock.user.set({});
-    await renderAndSettle();
-
     expect(await harness.hasAccountLink()).toBe(true);
   });
 
@@ -249,18 +226,12 @@ describe('ConfirmEmailChangeComponent', () => {
     expect(mockRouter.navigate).toHaveBeenCalledWith(['/account']);
   });
 
-  it('should show mapped error for token_expired', async () => {
-    await setupComponent({error: 'token_expired'});
-    await renderAndSettle();
-
-    expect(await harness.getErrorText()).toContain('expired');
-  });
-
   it('should show mapped error for invalid_token', async () => {
     await setupComponent({error: 'invalid_token'});
     await renderAndSettle();
 
     expect(await harness.getErrorText()).toContain('Invalid email change link');
+    expect(await harness.hasBackLink()).toBe(true);
   });
 
   it('should show mapped error for uppercase Better Auth error codes', async () => {
@@ -284,12 +255,5 @@ describe('ConfirmEmailChangeComponent', () => {
     await renderAndSettle();
 
     expect(await harness.getErrorText()).toBe('Failed to change email');
-  });
-
-  it('should show back to account link in error state', async () => {
-    await setupComponent({error: 'invalid_token'});
-    await renderAndSettle();
-
-    expect(await harness.hasBackLink()).toBe(true);
   });
 });

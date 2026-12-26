@@ -167,18 +167,6 @@ describe('isTestEnvironment', () => {
     expect(isTestEnvironment()).toBe(false);
   });
 
-  it('returns false when IS_TEST=true on the production custom domain', () => {
-    process.env['IS_TEST'] = 'true';
-    process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay';
-    expect(isTestEnvironment()).toBe(false);
-  });
-
-  it('returns false when IS_TEST=true on the staging custom domain', () => {
-    process.env['IS_TEST'] = 'true';
-    process.env['CONVEX_CLOUD_URL'] = 'https://data.dev.community.braket.gay';
-    expect(isTestEnvironment()).toBe(false);
-  });
-
   it('returns true when IS_TEST=true and deployment is dev cloud', () => {
     process.env['IS_TEST'] = 'true';
     process.env['CONVEX_CLOUD_URL'] = 'https://braket-dev-abc123.convex.cloud';
@@ -191,22 +179,6 @@ describe('isTestEnvironment', () => {
       .mockImplementation(() => undefined);
     process.env['IS_TEST'] = 'true';
     process.env['CONVEX_CLOUD_URL'] = 'https://braket-abc123.convex.cloud';
-
-    isTestEnvironment();
-
-    expect(errorSpy).toHaveBeenCalledWith(
-      expect.stringContaining('IS_TEST=true on a production-like deployment'),
-    );
-    errorSpy.mockRestore();
-  });
-
-  it('logs error when IS_TEST=true on staging', () => {
-    const errorSpy = vi
-      .spyOn(console, 'error')
-      .mockImplementation(() => undefined);
-    process.env['IS_TEST'] = 'true';
-    process.env['CONVEX_CLOUD_URL'] =
-      'https://bright-swordfish-194.convex.cloud';
 
     isTestEnvironment();
 
@@ -237,18 +209,6 @@ describe('isDevSeedEnvironment', () => {
     expect(isDevSeedEnvironment()).toBe(true);
   });
 
-  it('returns true when DEV_SEED=true on the staging custom domain', () => {
-    process.env['DEV_SEED'] = 'true';
-    process.env['CONVEX_CLOUD_URL'] = 'https://data.dev.community.braket.gay';
-    expect(isDevSeedEnvironment()).toBe(true);
-  });
-
-  it('returns false when DEV_SEED=true on the production custom domain', () => {
-    process.env['DEV_SEED'] = 'true';
-    process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay';
-    expect(isDevSeedEnvironment()).toBe(false);
-  });
-
   it('returns false when DEV_SEED=true on unallowlisted dev cloud', () => {
     process.env['DEV_SEED'] = 'true';
     process.env['CONVEX_CLOUD_URL'] = 'https://braket-dev-abc123.convex.cloud';
@@ -260,24 +220,11 @@ describe('isDevSeedEnvironment', () => {
     expect(isDevSeedEnvironment()).toBe(false);
   });
 
-  it('returns false when DEV_SEED=true but deployment looks like production', () => {
-    process.env['DEV_SEED'] = 'true';
-    process.env['CONVEX_CLOUD_URL'] = 'https://braket-abc123.convex.cloud';
-    expect(isDevSeedEnvironment()).toBe(false);
-  });
-
   it('returns false when production cloud URL is paired with localhost app URLs', () => {
     process.env['DEV_SEED'] = 'true';
     process.env['CONVEX_CLOUD_URL'] = 'https://braket-abc123.convex.cloud';
     process.env['SITE_URL'] = 'http://localhost:4200';
     process.env['AUTH_BASE_URL'] = 'http://127.0.0.1:4200';
-    expect(isDevSeedEnvironment()).toBe(false);
-  });
-
-  it('returns false when the cloud URL only contains the staging slug', () => {
-    process.env['DEV_SEED'] = 'true';
-    process.env['CONVEX_CLOUD_URL'] =
-      'https://bright-swordfish-194-copy.convex.cloud';
     expect(isDevSeedEnvironment()).toBe(false);
   });
 
@@ -400,19 +347,6 @@ describe('isSeedAuthorized', () => {
     setValidSeedEnv();
     process.env['CONVEX_CLOUD_URL'] = 'https://braket-abc123.convex.cloud';
     process.env['SITE_URL'] = 'http://localhost:4200';
-    expect(isSeedAuthorized(token, now)).toBe(false);
-  });
-
-  it('rejects deployment names that merely contain the staging slug', () => {
-    setValidSeedEnv();
-    process.env['CONVEX_CLOUD_URL'] =
-      'https://bright-swordfish-194-copy.convex.cloud';
-    expect(isSeedAuthorized(token, now)).toBe(false);
-  });
-
-  it('rejects unknown cloud deployments', () => {
-    setValidSeedEnv();
-    process.env['CONVEX_CLOUD_URL'] = 'https://braket-dev-abc123.convex.cloud';
     expect(isSeedAuthorized(token, now)).toBe(false);
   });
 

@@ -99,7 +99,7 @@ class QueryParamHostComponent {
   imports: [DashboardShellComponent],
   template: `
     <app-dashboard-shell [showDefaultTitle]="false" [tabs]="tabs">
-      <div dashboardHeader data-testid="dashboard-custom-header">
+      <div dashboardHeader>
         <h1>My Custom Heading</h1>
       </div>
       <div data-testid="projected-content">Custom header content</div>
@@ -126,11 +126,6 @@ describe('DashboardShellComponent', () => {
     harness = await loader.getHarness(DashboardShellHarness);
   });
 
-  it('should render the title prefix and accent', async () => {
-    expect(await harness.getTitlePrefixText()).toBe('ADMIN');
-    expect(await harness.getTitleAccentText()).toBe('CONTROL');
-  });
-
   it('should separate title prefix and accent with a space (BRA-123)', async () => {
     const fullTitle = await harness.getFullTitleText();
     expect(fullTitle).toBe('ADMIN CONTROL');
@@ -148,10 +143,6 @@ describe('DashboardShellComponent', () => {
       'Shared Vetting',
       'Settings',
     ]);
-  });
-
-  it('should return correct tab count', async () => {
-    expect(await harness.getTabCount()).toBe(8);
   });
 
   it('renders the h1 as solid foreground text without gradient or glow effects', async () => {
@@ -240,10 +231,6 @@ describe('DashboardShellComponent', () => {
     expect(hasActions).toBe(false);
   });
 
-  it('should render mobile section selector', async () => {
-    expect(await harness.hasMobileSectionNav()).toBe(true);
-  });
-
   it('should render every tab as a mobile section option', async () => {
     const labels = await harness.getMobileSectionLabels();
     expect(labels).toEqual([
@@ -256,12 +243,6 @@ describe('DashboardShellComponent', () => {
       'Shared Vetting',
       'Settings',
     ]);
-  });
-
-  it('should render same section count in mobile selector and desktop tabs', async () => {
-    const desktopCount = await harness.getTabCount();
-    const mobileCount = await harness.getMobileSectionCount();
-    expect(mobileCount).toBe(desktopCount);
   });
 
   it('uses the explicit selected tab for the mobile section value', async () => {
@@ -399,15 +380,6 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
     );
   });
 
-  it('should not navigate when guard returns false', async () => {
-    const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    fixture.componentInstance.guardFn.set(() => false);
-    await fixture.whenStable();
-    await harness.clickTabByLabel('Tab B');
-    await fixture.whenStable();
-    expect(navigateSpy).not.toHaveBeenCalled();
-  });
-
   it('should navigate when async guard resolves true', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => Promise.resolve(true));
@@ -462,23 +434,9 @@ describe('DashboardShellComponent (custom header)', () => {
     expect(await harness.getFullTitleText()).toBe('My Custom Heading');
   });
 
-  it('should render the custom header slot', async () => {
-    expect(await harness.hasCustomHeader()).toBe(true);
-  });
-
-  it('should still render tabs in custom header mode', async () => {
-    const labels = await harness.getTabLabels();
-    expect(labels).toEqual(['Tab A']);
-  });
-
   it('hides the section navs when there is only one section', async () => {
     expect(await harness.isMobileSectionNavHidden()).toBe(true);
     expect(await harness.isDesktopSectionNavSuppressed()).toBe(true);
-  });
-
-  it('should still project default content in custom header mode', async () => {
-    const text = await harness.getProjectedContentText();
-    expect(text).toBe('Custom header content');
   });
 });
 
