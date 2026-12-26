@@ -55,8 +55,7 @@ export class BraCodeOfConductLinkComponent {
       zOkText: 'Close',
       zCancelText: null,
       zWidth: 'min(600px, calc(100vw - 2rem))',
-      // Let long policies scroll between the title and the Close button.
-      zCustomClasses: 'flex flex-col wrap-anywhere whitespace-pre-wrap',
+      zCustomClasses: 'wrap-anywhere whitespace-pre-wrap',
     });
   }
 }
