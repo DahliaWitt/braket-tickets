@@ -607,6 +607,15 @@ function getAuthConfig() {
 }
 
 /**
+ * Env-backed trusted-origins computation matching `createAuth`'s Better Auth
+ * config, exposed so `http.ts` can pass `trustedOrigins` to
+ * `registerRoutesLazy` without eagerly instantiating `createAuth({})`.
+ */
+export function resolveAuthTrustedOrigins(): string[] {
+  return getAuthConfig().trustedOrigins;
+}
+
+/**
  * Better Auth paths guarded by the haveIBeenPwned breach check.
  *
  * Both are served through Better Auth HTTP routes registered as Convex

@@ -1,5 +1,5 @@
 import type {QueryCtx} from '../../_generated/server';
-import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../../lib/orders/refund_confirmation';
+import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../../lib/orders/validators';
 import {
   EMAIL_DELIVERY_SOURCES,
   type EmailDeliverySource,
@@ -156,12 +156,19 @@ async function checkExhaustedRefundConfirmations(db: Db) {
 }
 
 async function checkEmailDeliveryFailures(db: Db, now: number) {
+  const windowStart = now - EMAIL_FAILURE_WINDOW_MS;
+  const anyRecentFailure = await db
+    .query('emailDeliveryFailures')
+    .withIndex('by_failedAt', (q) => q.gt('failedAt', windowStart))
+    .first();
+  if (anyRecentFailure === null) return null;
+
   let matches = 0;
   for (const source of COUNTED_EMAIL_SOURCES) {
     const rows = await db
       .query('emailDeliveryFailures')
       .withIndex('by_source_and_failedAt', (q) =>
-        q.eq('source', source).gt('failedAt', now - EMAIL_FAILURE_WINDOW_MS),
+        q.eq('source', source).gt('failedAt', windowStart),
       )
       .take(INVARIANT_SCAN_CAP + 1 - matches);
     matches += rows.length;

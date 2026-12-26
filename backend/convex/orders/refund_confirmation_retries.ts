@@ -2,10 +2,8 @@ import {v} from 'convex/values';
 import {internal} from '../_generated/api';
 import {internalMutation} from '../_generated/server';
 import {logger} from '../lib/logger';
-import {
-  REFUND_CONFIRMATION_MAX_ATTEMPTS,
-  guardAndEnqueueRefundConfirmation,
-} from '../lib/orders/refund_confirmation';
+import {guardAndEnqueueRefundConfirmation} from '../lib/orders/refund_confirmation';
+import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../lib/orders/validators';
 
 const RETRY_BATCH_SIZE = 25;
 

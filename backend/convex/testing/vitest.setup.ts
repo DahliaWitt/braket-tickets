@@ -144,7 +144,9 @@ async function mockRequireUser(ctx: TestCtx): Promise<TestUser> {
   return user;
 }
 
-async function mockGetAuthUserInAction(ctx: TestCtx): Promise<TestUser | null> {
+async function mockGetAuthUserInAction(
+  ctx: TestCtx,
+): Promise<{_id: string} | null> {
   if (!ctx.auth) {
     return null;
   }
@@ -154,12 +156,20 @@ async function mockGetAuthUserInAction(ctx: TestCtx): Promise<TestUser | null> {
     return null;
   }
 
-  return {
-    _id: identity.subject,
-    email: identity.email ?? `${identity.subject}@test.local`,
-    name: identity.name ?? 'Test User',
-  };
+  return {_id: identity.subject};
 }
+
+vi.mock('../lib/auth_identity', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/auth_identity')>();
+
+  return {
+    ...actual,
+    getAuthUser: getTestUser,
+    getAuthUserId: getTestUserId,
+    getAuthUserInAction: mockGetAuthUserInAction,
+    requireUser: mockRequireUser,
+  };
+});
 
 vi.mock('../lib/auth_helpers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/auth_helpers')>();

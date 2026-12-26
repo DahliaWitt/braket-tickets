@@ -1,11 +1,15 @@
 import {components} from '../_generated/api';
-import type {ActionCtx, MutationCtx} from '../_generated/server';
+import type {ActionCtx, MutationCtx, QueryCtx} from '../_generated/server';
 import type {FunctionArgs} from 'convex/server';
 import {isRecord} from '@shared/type-guards';
 
-type AdapterCtx =
-  | Pick<ActionCtx, 'runQuery' | 'runMutation'>
-  | Pick<MutationCtx, 'runQuery' | 'runMutation'>;
+type AdapterReadCtx =
+  | Pick<QueryCtx, 'runQuery'>
+  | Pick<MutationCtx, 'runQuery'>
+  | Pick<ActionCtx, 'runQuery'>;
+
+type AdapterWriteCtx =
+  Pick<ActionCtx, 'runMutation'> | Pick<MutationCtx, 'runMutation'>;
 
 /**
  * Thin wrappers over the Better Auth component's adapter functions.
@@ -31,7 +35,7 @@ type DeleteOneInput = FunctionArgs<
 >['input'];
 
 export async function adapterFindMany(
-  ctx: AdapterCtx,
+  ctx: AdapterReadCtx,
   input: FindManyArgs,
 ): Promise<Record<string, unknown>[]> {
   const result = await ctx.runQuery(
@@ -45,7 +49,7 @@ export async function adapterFindMany(
 }
 
 export async function adapterFindOne(
-  ctx: AdapterCtx,
+  ctx: AdapterReadCtx,
   input: FindOneArgs,
 ): Promise<Record<string, unknown> | null> {
   const result = await ctx.runQuery(
@@ -56,14 +60,14 @@ export async function adapterFindOne(
 }
 
 export async function adapterDeleteOne(
-  ctx: AdapterCtx,
+  ctx: AdapterWriteCtx,
   input: DeleteOneInput,
 ): Promise<void> {
   await ctx.runMutation(components.betterAuth.adapter.deleteOne, {input});
 }
 
 export async function adapterUpdateOne(
-  ctx: AdapterCtx,
+  ctx: AdapterWriteCtx,
   input: UpdateOneInput,
 ): Promise<void> {
   await ctx.runMutation(components.betterAuth.adapter.updateOne, {input});
