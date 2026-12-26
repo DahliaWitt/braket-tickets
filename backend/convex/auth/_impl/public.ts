@@ -353,11 +353,9 @@ export async function setPasswordHandler(
   validateStringLength(args.newPassword, 'New password', MAX_PASSWORD_LENGTH);
   await requireUser(ctx);
 
-  // Better Auth hashes the new password with scrypt. Queries and mutations
-  // bundle the pure-JS scrypt fallback and have a one-second execution
-  // budget, which the hash exceeds in production. Keep the legacy function
-  // path present for stale generated clients, but fail closed with a refresh
-  // instruction instead of a timeout; only setPasswordV2 sets passwords.
+  // Password hashing runs in a Node action, which a mutation cannot call. Keep
+  // the legacy function path present for stale generated clients, but fail
+  // closed with a refresh instruction; only setPasswordV2 sets passwords.
   throwAppError(
     'AUTH_SET_PASSWORD_CLIENT_UPDATE_REQUIRED',
     'Refresh this page before adding a password',
