@@ -1517,6 +1517,12 @@ const schemaTables = {
     schedulerJobId: v.optional(v.id('_scheduled_functions')),
     recipientCount: v.optional(v.number()), // set at send time only
     sentAt: v.optional(v.number()),
+    // Legacy aggregate columns retained as optional during the widen/migrate
+    // stage. Live opens/clicks write to @convex-dev/sharded-counter;
+    // `migrations:backfillMarketingEmailShardedStats` (in
+    // `runPostDeployMigrations`) reconciles sharded counters from
+    // `marketingEmailDeliveries` and clears these fields so the follow-up PR
+    // can drop them.
     totalOpenCount: v.optional(v.number()),
     uniqueOpenCount: v.optional(v.number()),
     totalClickCount: v.optional(v.number()),
