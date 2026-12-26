@@ -1,6 +1,9 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {ActionCtx, MutationCtx, QueryCtx} from '../../_generated/server';
-import {internal} from '../../_generated/api';
+import {api, internal} from '../../_generated/api';
+import {ConvexError, type Infer} from 'convex/values';
+import {isRecord} from '@shared/type-guards';
+import type {beginCheckoutResultValidator} from '../../lib/orders/validators';
 import {getAuthUser, getAuthUserId} from '../../lib/auth_identity';
 import {resolveCallerIdentity} from '../../lib/caller_identity';
 import {requireGuestCheckoutAccess} from '../../lib/access';
@@ -547,6 +550,106 @@ export async function claimFreeTicketAsGuestHandler(
     note: 'free_ticket',
   });
   return {success: true, orderId: order._id};
+}
+
+type Purchase =
+  | ({kind: 'primary'} & OpenArgs)
+  | ({kind: 'guest'} & OpenForGuestArgs)
+  | ({kind: 'resale'} & OpenResaleArgs);
+
+async function reserveCheckout(ctx: ActionCtx, purchase: Purchase) {
+  switch (purchase.kind) {
+    case 'primary': {
+      const {kind: _, ...args} = purchase;
+      return ctx.runMutation(api.orders.core.open, args);
+    }
+    case 'guest': {
+      const {kind: _, ...args} = purchase;
+      return ctx.runMutation(api.orders.core.openForGuest, args);
+    }
+    case 'resale': {
+      const {kind: _, ...args} = purchase;
+      return ctx.runMutation(api.orders.core.openResale, args);
+    }
+  }
+}
+
+async function reconcilePreviousCheckout(
+  ctx: ActionCtx,
+  id: Id<'ticket_orders'>,
+): Promise<Doc<'ticket_orders'> | null> {
+  await ctx.runMutation(internal.lib.rate_limits.applyOrderActionRateLimit, {
+    name: 'orderStartCheckout',
+    key: id,
+  });
+  await ctx.runAction(internal.stripe.actions.reconcileCheckoutSession, {
+    orderId: id,
+  });
+  return ctx.runQuery(internal.orders.core.getInternal, {orderId: id});
+}
+
+export async function beginCheckoutHandler(
+  ctx: ActionCtx,
+  {
+    purchase,
+    checkoutTheme,
+  }: {purchase: Purchase; checkoutTheme: CheckoutThemeMode},
+): Promise<Infer<typeof beginCheckoutResultValidator>> {
+  // Never chase competing tabs. One reconciliation permits one fresh,
+  // transactional reservation check. Another conflict stops this request.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const reservation = await reserveCheckout(ctx, purchase);
+      const session = await startCheckoutHandler(ctx, {
+        orderId: reservation.orderId,
+        checkoutTheme,
+        ...(purchase.kind === 'guest'
+          ? {sessionToken: purchase.sessionToken}
+          : {}),
+      });
+      return {kind: 'checkout', session};
+    } catch (error: unknown) {
+      if (!(error instanceof ConvexError) || !isRecord(error.data)) throw error;
+      const {code, orderId, quantity, completedAt, stripeCheckoutSessionId} =
+        error.data;
+      if (typeof orderId !== 'string') throw error;
+      const id = orderId as Id<'ticket_orders'>;
+      if (
+        code === 'EXISTING_PAID_ORDER' &&
+        typeof quantity === 'number' &&
+        typeof completedAt === 'number'
+      ) {
+        return {
+          kind: 'already_paid',
+          order: {orderId: id, quantity, completedAt},
+        };
+      }
+      if (typeof stripeCheckoutSessionId !== 'string') throw error;
+      const previous = {orderId: id, stripeCheckoutSessionId};
+      if (code === 'ORDER_PAYMENT_CONFIRMING')
+        return {kind: 'pending_confirmation', ...previous};
+      if (code !== 'CHECKOUT_RECONCILIATION_REQUIRED') throw error;
+      if (attempt > 0) return {kind: 'unconfirmed', ...previous};
+      try {
+        const order = await reconcilePreviousCheckout(ctx, id);
+        if (order?.state === 'completed')
+          return {
+            kind: 'already_paid',
+            order: {
+              orderId: id,
+              quantity: order.quantity,
+              completedAt: order.completedAt ?? order._creationTime,
+            },
+          };
+        if (order?.stripeCheckoutSessionState === 'closed') continue;
+      } catch (err: unknown) {
+        logger.warn('orders', 'Could not confirm previous checkout', err, {
+          orderId: id,
+        });
+      }
+      return {kind: 'unconfirmed', ...previous};
+    }
+  }
 }
 
 export async function startCheckoutHandler(

@@ -12,15 +12,8 @@ import {toEventId} from '@/utils/convex-id';
 import {extractPaymentErrorMessage} from './payment-error-messages';
 import {GuestSessionTokenStoreService} from './guest-session-token-store.service';
 
-/**
- * Checkout session response shape — pulled from the backend contract so
- * the frontend stays locked to the V2 `orders.startCheckout` return
- * validator (including the new `connectedAccountId` field from Task 4).
- */
-export type CheckoutSessionResponse = FunctionReturnType<
-  typeof api.orders.core.startCheckout
->;
-
+type BeginCheckout = FunctionArgs<typeof api.orders.core.beginCheckout>;
+type CheckoutResult = FunctionReturnType<typeof api.orders.core.beginCheckout>;
 export type CheckoutStatusResponse = FunctionReturnType<
   typeof api.orders.core.syncCheckoutSession
 >;
@@ -34,13 +27,8 @@ export type LatestPaidOrder = NonNullable<
 type TicketQueryResult = FunctionReturnType<
   typeof api.tickets.public.getMyTickets
 >[number];
-type StartCheckoutArgs = FunctionArgs<typeof api.orders.core.startCheckout>;
-type CheckoutTheme = NonNullable<StartCheckoutArgs['checkoutTheme']>;
-/** Id of one of the event's ticket tiers, as the order mutations take it. */
-type CheckoutTierId = FunctionArgs<typeof api.orders.core.open>['tier'];
-interface CheckoutOrder {
-  orderId: StartCheckoutArgs['orderId'];
-}
+type CheckoutTheme = BeginCheckout['checkoutTheme'];
+type CheckoutTierId = BeginCheckout['purchase']['tier'];
 
 @Injectable({
   providedIn: 'root',
@@ -181,28 +169,18 @@ export class PaymentService {
     totalAmount: number,
     checkoutTheme: CheckoutTheme,
     acknowledgedPaidOrderId?: Id<'ticket_orders'>,
-  ): Promise<CheckoutSessionResponse> {
-    const convexEventId = toEventId(eventId);
-    logger.group('Checkout Session (Primary)');
-    logger.info('[startPrimaryCheckoutSession] Opening order', {
-      eventId,
-      quantity,
-      tier,
-      totalAmount,
-    });
-
-    return this.startCheckoutForOrder(
-      'startPrimaryCheckoutSession',
-      () =>
-        this.convex.mutation(api.orders.core.open, {
-          eventId: convexEventId,
-          quantity,
-          tier,
-          totalAmount,
-          ...(acknowledgedPaidOrderId ? {acknowledgedPaidOrderId} : {}),
-        }),
+  ): Promise<CheckoutResult> {
+    return this.beginCheckout({
       checkoutTheme,
-    );
+      purchase: {
+        kind: 'primary',
+        eventId: toEventId(eventId),
+        quantity,
+        tier,
+        totalAmount,
+        acknowledgedPaidOrderId,
+      },
+    });
   }
 
   async startGuestCheckoutSession(
@@ -214,31 +192,20 @@ export class PaymentService {
     checkoutTheme: CheckoutTheme,
     termsAccepted: boolean,
     acknowledgedPaidOrderId?: Id<'ticket_orders'>,
-  ): Promise<CheckoutSessionResponse> {
-    const convexEventId = toEventId(eventId);
-    logger.group('Checkout Session (Guest)');
-    logger.info('[startGuestCheckoutSession] Opening guest order', {
-      eventId,
-      quantity,
-      tier,
-      totalAmount,
-    });
-
-    return this.startCheckoutForOrder(
-      'startGuestCheckoutSession',
-      () =>
-        this.convex.mutation(api.orders.core.openForGuest, {
-          sessionToken,
-          eventId: convexEventId,
-          quantity,
-          tier,
-          totalAmount,
-          termsAccepted,
-          ...(acknowledgedPaidOrderId ? {acknowledgedPaidOrderId} : {}),
-        }),
+  ): Promise<CheckoutResult> {
+    return this.beginCheckout({
       checkoutTheme,
-      sessionToken,
-    );
+      purchase: {
+        kind: 'guest',
+        eventId: toEventId(eventId),
+        quantity,
+        sessionToken,
+        termsAccepted,
+        tier,
+        totalAmount,
+        acknowledgedPaidOrderId,
+      },
+    });
   }
 
   async startResaleCheckoutSession(
@@ -247,56 +214,25 @@ export class PaymentService {
     totalAmount: number,
     checkoutTheme: CheckoutTheme,
     acknowledgedPaidOrderId?: Id<'ticket_orders'>,
-  ): Promise<CheckoutSessionResponse> {
-    const convexEventId = toEventId(eventId);
-    logger.group('Checkout Session (Resale)');
-    logger.info('[startResaleCheckoutSession] Opening resale order', {
-      eventId,
-      tier,
-      totalAmount,
-    });
-
-    return this.startCheckoutForOrder(
-      'startResaleCheckoutSession',
-      () =>
-        this.convex.mutation(api.orders.core.openResale, {
-          eventId: convexEventId,
-          tier,
-          totalAmount,
-          ...(acknowledgedPaidOrderId ? {acknowledgedPaidOrderId} : {}),
-        }),
+  ): Promise<CheckoutResult> {
+    return this.beginCheckout({
       checkoutTheme,
-    );
+      purchase: {
+        kind: 'resale',
+        eventId: toEventId(eventId),
+        tier,
+        totalAmount,
+        acknowledgedPaidOrderId,
+      },
+    });
   }
 
-  private async startCheckoutForOrder(
-    methodName: string,
-    openOrder: () => Promise<CheckoutOrder>,
-    checkoutTheme: CheckoutTheme,
-    sessionToken?: string,
-  ): Promise<CheckoutSessionResponse> {
+  private async beginCheckout(args: BeginCheckout): Promise<CheckoutResult> {
     try {
-      const order = await openOrder();
-      const startCheckoutArgs: StartCheckoutArgs = sessionToken
-        ? {orderId: order.orderId, checkoutTheme, sessionToken}
-        : {orderId: order.orderId, checkoutTheme};
-      const session = await this.convex.action(
-        api.orders.core.startCheckout,
-        startCheckoutArgs,
-      );
-
-      logger.info(`[${methodName}] Session ready`, {
-        orderId: session.orderId,
-        stripeCheckoutSessionId: session.stripeCheckoutSessionId,
-        connectedAccountId: session.connectedAccountId,
-      });
-
-      return session;
+      return await this.convex.action(api.orders.core.beginCheckout, args);
     } catch (error: unknown) {
-      logger.error(`[${methodName}] Failed`, error);
+      logger.error('[beginCheckout] Failed', error);
       throw new Error(extractPaymentErrorMessage(error), {cause: error});
-    } finally {
-      logger.groupEnd();
     }
   }
 
