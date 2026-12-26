@@ -2585,28 +2585,12 @@ export declare const api: {
         "public",
         {
           email: string;
-          includeAuthArtifacts?: boolean;
           name: string;
           password: string;
           seedToken: string;
           verifyBetterAuth?: boolean;
         },
-        {
-          cookies: Array<{
-            domain: string;
-            expires: number;
-            httpOnly: boolean;
-            name: string;
-            path: string;
-            sameSite?: "Strict" | "Lax" | "None";
-            secure: boolean;
-            value: string;
-          }>;
-          email: string;
-          refreshToken: string;
-          token: string;
-          userId: Id<"users">;
-        }
+        { email: string; userId: Id<"users"> }
       >;
     };
     ops: {
@@ -3681,27 +3665,11 @@ export declare const api: {
         "public",
         {
           email: string;
-          includeAuthArtifacts?: boolean;
           name: string;
           password: string;
           verifyBetterAuth?: boolean;
         },
-        {
-          cookies: Array<{
-            domain: string;
-            expires: number;
-            httpOnly: boolean;
-            name: string;
-            path: string;
-            sameSite?: "Strict" | "Lax" | "None";
-            secure: boolean;
-            value: string;
-          }>;
-          email: string;
-          refreshToken: string;
-          token: string;
-          userId: Id<"users">;
-        }
+        { email: string; userId: Id<"users"> }
       >;
     };
     utilities: {
