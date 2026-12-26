@@ -61,7 +61,7 @@ import {
   parkRefundConfirmationForRetry,
 } from '../../lib/orders/refund_confirmation';
 import {takeFromQuery} from '../../lib/query_scan';
-import {emailReplyTo} from '../../lib/resend_component';
+import {platformReplyToAddress} from '../../lib/email/reply_to';
 import {refundConfirmationTemplate} from '../../email/templates';
 import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
@@ -1651,7 +1651,7 @@ async function sendRefundConfirmationEmail(
       isFullRefund: args.isFullRefund,
       isOrderFullyRefunded: args.isOrderFullyRefunded,
       isFreeOrder: order.amountCents === 0,
-      supportEmail: emailReplyTo()?.[0],
+      supportEmail: platformReplyToAddress(),
     }));
   } catch (error) {
     logger.error(

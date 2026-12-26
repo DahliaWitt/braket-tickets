@@ -7,7 +7,7 @@ import {
   sanitizeReplyToAddress,
 } from './reply_to';
 
-const ENV_KEYS = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+const ENV_KEYS = ['EMAIL_REPLY_TO'] as const;
 const PLATFORM = 'contact@braket.example';
 
 let env: Partial<Record<(typeof ENV_KEYS)[number], string>>;
@@ -15,7 +15,6 @@ let env: Partial<Record<(typeof ENV_KEYS)[number], string>>;
 beforeEach(() => {
   env = snapshotEnv(ENV_KEYS);
   delete process.env['EMAIL_REPLY_TO'];
-  delete process.env['SMTP_REPLY_TO'];
 });
 
 afterEach(() => {
@@ -120,15 +119,6 @@ describe('platformReplyToAddress', () => {
   it('reads EMAIL_REPLY_TO', () => {
     process.env['EMAIL_REPLY_TO'] = PLATFORM;
     expect(platformReplyToAddress()).toBe(PLATFORM);
-  });
-
-  it('falls back to SMTP_REPLY_TO when EMAIL_REPLY_TO is unset, empty or blank', () => {
-    process.env['SMTP_REPLY_TO'] = 'smtp-reply@braket.example';
-    expect(platformReplyToAddress()).toBe('smtp-reply@braket.example');
-    process.env['EMAIL_REPLY_TO'] = '';
-    expect(platformReplyToAddress()).toBe('smtp-reply@braket.example');
-    process.env['EMAIL_REPLY_TO'] = '   ';
-    expect(platformReplyToAddress()).toBe('smtp-reply@braket.example');
   });
 
   it('returns undefined, never an empty string, when nothing is configured', () => {

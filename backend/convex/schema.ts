@@ -1591,11 +1591,6 @@ const schemaTables = {
     source: emailDeliverySourceValidator,
     sourceId: v.string(),
     recipient: v.string(),
-    // Legacy failover/dispatch flags — retained as optional until existing rows
-    // expire via the 30-day cleanupOldDeliveries cron.
-    critical: v.optional(v.boolean()),
-    manual: v.optional(v.boolean()),
-    fallback: v.optional(v.boolean()),
     provider: v.union(v.literal('resend'), v.literal('smtp')),
     sentAt: v.number(),
   })

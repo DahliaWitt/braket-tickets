@@ -176,7 +176,6 @@ delivery. Production-like Convex deployments use Resend mode; a missing
 - **`EMAIL_FROM`**: Sender address displayed to recipients (for example `tickets@braket.gay`).
 - **`EMAIL_REPLY_TO`**: Optional platform reply-to address (for example `contact@braket.gay`). Emails sent in a community's voice reply to that community's contact email instead, falling back to this address when the community has none or its address fails the Reply-To check. See [Email Delivery](./runbooks/email-delivery.md#replies-reach-the-wrong-inbox).
 - **`SMTP_HOST`**, **`SMTP_PORT`**, **`SMTP_USER`**, **`SMTP_PASS`**: Ethereal preview credentials in local/staging only (not synced to production).
-- **`SMTP_FROM`**, **`SMTP_REPLY_TO`**: Temporary sender/reply-to runtime fallbacks if `EMAIL_FROM` / `EMAIL_REPLY_TO` are not set (not synced to production; production uses `EMAIL_*`).
 
 Example production settings with placeholder values only:
 
@@ -194,7 +193,6 @@ SMTP_HOST=smtp.ethereal.email
 SMTP_PORT=587
 SMTP_USER=ethereal_user@example.com
 SMTP_PASS=ethereal_password
-SMTP_FROM=ethereal_user@example.com
 ```
 
 ## 💳 Payment Provider Variables
@@ -275,7 +273,7 @@ Convex environment variables are derived from Doppler-managed values:
   `convex.config.ts`. Declaring first bricks deploys for any deployment that
   lacks the var.
 - Optional vars are declared for typing/documentation; runtime fallback chains
-  (e.g. `EMAIL_FROM` → `SMTP_FROM` → `SMTP_USER`) stay in code.
+  (e.g. `EMAIL_FROM` → `SMTP_USER` for preview mail) stay in code.
 
 ### Verification
 
