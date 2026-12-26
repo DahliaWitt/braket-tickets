@@ -5,7 +5,6 @@ export class FooterHarness extends ComponentHarness {
 
   private readonly getFooterElement = this.locatorFor('footer');
   private readonly getNavElement = this.locatorFor('nav');
-  private readonly getNavActions = this.locatorForAll('nav a, nav button');
   private readonly getFeedbackButton = this.locatorFor(
     'nav button[type="button"]',
   );
@@ -22,26 +21,6 @@ export class FooterHarness extends ComponentHarness {
     const nav = await this.getNavElement();
     const ariaLabel = await nav.getAttribute('aria-label');
     return ariaLabel === 'Footer';
-  }
-
-  async navActionsUseForegroundToken(): Promise<boolean> {
-    const actions = await this.getNavActions();
-    const classNames = await Promise.all(
-      actions.map((action) => action.getAttribute('class')),
-    );
-    return classNames.every((classes) =>
-      classes?.split(/\s+/u).includes('text-foreground'),
-    );
-  }
-
-  async navActionsHaveHoverAffordance(): Promise<boolean> {
-    const actions = await this.getNavActions();
-    const classNames = await Promise.all(
-      actions.map((action) => action.getAttribute('class')),
-    );
-    return classNames.every((classes) =>
-      classes?.split(/\s+/u).includes('hover:underline'),
-    );
   }
 
   async getAboutHref(): Promise<string | null> {

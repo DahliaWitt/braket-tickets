@@ -45,16 +45,6 @@ export class TicketReminderTabHarness extends ComponentHarness {
     return this.getMessageEditor();
   }
 
-  /** True when the rich-text message editor is rendered in the compose form. */
-  async hasMessageEditor(): Promise<boolean> {
-    try {
-      await this.getMessageEditor();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   /** Serialized ProseMirror JSON currently held by the message editor. */
   async getMessageJson(): Promise<string> {
     return (await this.getMessageEditor()).getSerializedJson();

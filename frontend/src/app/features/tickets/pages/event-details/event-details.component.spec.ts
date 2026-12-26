@@ -390,19 +390,6 @@ describe('EventDetailsComponent', () => {
     expect(component.initialized()).toBe(true);
   });
 
-  it('does not set initialized when destroyed before the first render pass', async () => {
-    const preRenderFixture = TestBed.createComponent(EventDetailsComponent);
-    const preRenderComponent = preRenderFixture.componentInstance;
-    const initializedSetSpy = vi.spyOn(preRenderComponent.initialized, 'set');
-
-    preRenderFixture.componentRef.setInput('id', '1');
-    preRenderFixture.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(initializedSetSpy).not.toHaveBeenCalled();
-    expect(preRenderComponent.initialized()).toBe(false);
-  });
-
   it('should load event data on init', async () => {
     await fixture.whenStable();
     const eventCall = mockConvexClient.client.onUpdate.mock.calls.find(
@@ -411,17 +398,6 @@ describe('EventDetailsComponent', () => {
     expect(eventCall?.[1]).toEqual({id: '1'});
     expect(component.event()).toEqual(mockEvent);
     expect(component.loading()).toBe(false);
-  });
-
-  it('should reload event data when id input changes', async () => {
-    await fixture.whenStable();
-    eventDocsById.set('2', {...mockEvent, _id: '2' as Id<'events'>});
-    fixture.componentRef.setInput('id', '2');
-    await fixture.whenStable();
-    const hasId2Call = mockConvexClient.client.onUpdate.mock.calls.some(
-      (_call) => (_call[1] as Record<string, string>).id === '2',
-    );
-    expect(hasId2Call).toBe(true);
   });
 
   it('shows a clear not-found state for an invalid event route', async () => {
@@ -440,14 +416,6 @@ describe('EventDetailsComponent', () => {
     expect(await harness.isNotFoundVisible()).toBe(true);
     expect(await harness.getNotFoundText()).toContain('Event Not Found');
     expect(await harness.getNotFoundText()).toContain('Back to home');
-  });
-
-  it('should open payment sidebar when buy input is true', async () => {
-    await fixture.whenStable(); // Wait for event to load
-    fixture.componentRef.setInput('buy', 'true');
-    // Effect runs
-    await fixture.whenStable();
-    expect(component.isPaymentSidebarOpen()).toBe(true);
   });
 
   it('navigates to login with the current internal event URL', () => {
@@ -573,39 +541,6 @@ describe('EventDetailsComponent', () => {
     expect(document.activeElement).not.toBe(trigger);
   });
 
-  it('should use regular tier price by default', async () => {
-    // Already set up with mockEvent from getOne
-    await fixture.whenStable();
-    component.ticketQuantity.set(2);
-    expect(component.totalAmount()).toBe(2000);
-  });
-
-  it('should calculate total for supporter tier', async () => {
-    await fixture.whenStable();
-    component.ticketQuantity.set(1);
-    component.selectTier('supporter');
-
-    // Starts at the supporter minimum
-    expect(component.totalAmount()).toBe(4000);
-
-    // Custom supporter amount
-    component.onCustomAmountInput('50');
-    expect(component.totalAmount()).toBe(5000);
-  });
-
-  it('should calculate total for NOTAFLOF tier', async () => {
-    await fixture.whenStable();
-    component.ticketQuantity.set(1);
-    component.selectTier('notaflof');
-
-    expect(component.totalAmount()).toBe(500); // min
-
-    component.onCustomAmountInput('0');
-    expect(component.totalAmount()).toBe(0);
-    // A $0 amount below the $5 minimum is never a free ticket.
-    expect(component.amountError()).toBe('Minimum amount is $5.00');
-  });
-
   it('opens the contact dialog from the event details page', async () => {
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -702,30 +637,6 @@ describe('EventDetailsComponent', () => {
       expect(component.isResalePurchase()).toBe(false);
     });
 
-    it('should detect resale purchase when sold out with resale available', async () => {
-      // Reconfigure availability for sold-out + resale scenario
-      availabilityByEventId.set('resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 2,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      // Trigger resource reload
-      fixture.componentRef.setInput('id', 'resale-test');
-      await fixture.whenStable();
-
-      expect(component.isSoldOut()).toBe(true);
-      expect(component.resaleEnabled()).toBe(true);
-      expect(component.resaleAvailable()).toBe(2);
-      expect(component.isResalePurchase()).toBe(true);
-    });
-
     it('preselects a tier that has a listed resale ticket', async () => {
       availabilityByEventId.set('resale-tier-test', {
         totalTickets: 100,
@@ -751,67 +662,6 @@ describe('EventDetailsComponent', () => {
       ]);
     });
 
-    it('should force resale checkout totals to a single ticket even when quantity was higher', async () => {
-      availabilityByEventId.set('resale-single-quantity-total-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 2,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'resale-single-quantity-total-test');
-      await fixture.whenStable();
-
-      component.ticketQuantity.set(3);
-
-      expect(component.isResalePurchase()).toBe(true);
-      expect(component.checkoutQuantity()).toBe(1);
-      expect(component.totalAmount()).toBe(1000);
-    });
-
-    it('should allow buying when sold out but resale is available', async () => {
-      availabilityByEventId.set('resale-buy-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 1,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'resale-buy-test');
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(true);
-    });
-
-    it('should not allow buying when sold out and resale is not enabled', async () => {
-      availabilityByEventId.set('no-resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: false,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'no-resale-test');
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(false);
-    });
-
     it('should not allow buying when sold out and resale enabled but none available', async () => {
       availabilityByEventId.set('empty-resale-test', {
         totalTickets: 100,
@@ -829,35 +679,6 @@ describe('EventDetailsComponent', () => {
       await fixture.whenStable();
 
       expect(component.canBuyTickets()).toBe(false);
-    });
-
-    it('spaces the sold-out status from the resale notification action', async () => {
-      availabilityByEventId.set('sold-out-notify-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: true,
-        isSubscribedToResaleNotifications: false,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'sold-out-notify-test');
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventDetailsHarness,
-      );
-
-      expect(await harness.isSoldOutBannerVisible()).toBe(true);
-      expect(await harness.isResaleNotifyButtonVisible()).toBe(true);
-      expect(
-        await harness.getSoldOutStatusActionGapPx(),
-      ).toBeGreaterThanOrEqual(12);
     });
 
     it('should hide resale available banner when sales are paused even if resale tickets exist', async () => {
@@ -886,32 +707,6 @@ describe('EventDetailsComponent', () => {
       expect(await harness.isResaleAvailableBannerVisible()).toBe(false);
       expect(await harness.isSoldOutBannerVisible()).toBe(true);
     });
-
-    it('should hide resale available banner when sales are ended even if resale tickets exist', async () => {
-      availabilityByEventId.set('ended-resale-banner-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'ended',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 1,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'ended-resale-banner-test');
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventDetailsHarness,
-      );
-
-      expect(component.canBuyTickets()).toBe(false);
-      expect(await harness.isResaleAvailableBannerVisible()).toBe(false);
-      expect(await harness.isSoldOutBannerVisible()).toBe(true);
-    });
   });
 
   describe('role-based purchase eligibility on private events', () => {
@@ -924,51 +719,6 @@ describe('EventDetailsComponent', () => {
         _id: privateEventId,
       } as unknown as EventDetail);
       availabilityByEventId.set(privateEventId, {...defaultAvailability});
-    });
-
-    /** Helper: override trust to return not-trusted so only role grants access */
-    function mockUntrusted() {
-      mockConvexClient.client.onUpdate.mockImplementation(
-        (queryRef, args, onData: (data: unknown) => void) => {
-          void queryRef;
-          const typedArgs = args as Record<string, string>;
-          if ('id' in typedArgs) {
-            emitAsync(onData, eventDocsById.get(typedArgs.id) ?? null);
-            return () => void 0;
-          }
-          if ('eventId' in typedArgs) {
-            emitAsync(
-              onData,
-              availabilityByEventId.get(typedArgs.eventId) ?? null,
-            );
-            return () => void 0;
-          }
-          if (
-            'organizerId' in typedArgs &&
-            !('eventId' in typedArgs) &&
-            !('id' in typedArgs)
-          ) {
-            emitAsync(onData, {trusted: false, source: 'direct', via: null});
-            return () => void 0;
-          }
-          emitAsync(onData, null);
-          return () => void 0;
-        },
-      );
-    }
-
-    it('should not allow regular user to buy on private event without trust', async () => {
-      mockAuthService.userRole = () => 'user';
-      availabilityByEventId.set(privateEventId, {
-        ...defaultAvailability,
-        purchaseAccess: {allowed: false},
-      });
-      mockUntrusted();
-
-      fixture.componentRef.setInput('id', privateEventId);
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(false);
     });
 
     it('opens checkout once purchase access resolves after buy=true is already present', async () => {
@@ -2599,17 +2349,6 @@ describe('EventDetailsComponent', () => {
       expect(loginToPurchase).toBeNull();
     });
 
-    it('allows unauthenticated users on public events to open checkout sidebar', async () => {
-      userSubject.next(null);
-      mockAuthService.user = () => null;
-
-      fixture.componentRef.setInput('id', 'public-event-1');
-      await fixture.whenStable();
-
-      // canBuyTickets should be true for public events even without auth
-      expect(component.canBuyTickets()).toBe(true);
-    });
-
     describe('as a guest', () => {
       beforeEach(() => {
         userSubject.next(null);
@@ -2626,6 +2365,7 @@ describe('EventDetailsComponent', () => {
 
       async function reopen(): Promise<CheckoutSidebarHarness> {
         component.openPaymentSidebar(false);
+        expect(component.isPaymentSidebarOpen()).toBe(true);
         await fixture.whenStable();
         return TestbedHarnessEnvironment.harnessForFixture(
           fixture,

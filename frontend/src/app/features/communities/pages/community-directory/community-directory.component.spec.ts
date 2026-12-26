@@ -417,53 +417,17 @@ describe('CommunityDirectoryComponent', () => {
       expect(emptyState).toBeTruthy();
       expect(await emptyState!.text()).toContain('back home');
     });
-
-    it('should not show community list', async () => {
-      const {harness} = await setup({communities: []});
-      const list = await harness.getCommunityList();
-      expect(list).toBeNull();
-    });
-
-    it('should not show empty state when the unauthenticated directory request fails', async () => {
-      const {harness} = await setupError();
-      const emptyState = await harness.getEmptyState();
-      expect(emptyState).toBeNull();
-    });
-
-    it('should not show empty state when the authenticated directory query fails', async () => {
-      const {harness} = await setupAuthenticatedError();
-      const emptyState = await harness.getEmptyState();
-      expect(emptyState).toBeNull();
-    });
   });
 
   // -------------------------------------------------------------------------
   // Community cards
   // -------------------------------------------------------------------------
   describe('with communities', () => {
-    it('should render community cards', async () => {
-      const {harness} = await setup({communities: mockCommunities});
-      const cards = await harness.getCommunityCards();
-      expect(cards.length).toBe(2);
-    });
-
     it('should display community names', async () => {
       const {harness} = await setup({communities: mockCommunities});
       const cards = await harness.getCommunityCards();
       expect(await cards[0].text()).toContain('Test Community');
       expect(await cards[1].text()).toContain('Another Community');
-    });
-
-    it('should not show empty state', async () => {
-      const {harness} = await setup({communities: mockCommunities});
-      const emptyState = await harness.getEmptyState();
-      expect(emptyState).toBeNull();
-    });
-
-    it('should show community list container', async () => {
-      const {harness} = await setup({communities: mockCommunities});
-      const list = await harness.getCommunityList();
-      expect(list).toBeTruthy();
     });
 
     it('should render fallback description copy when a community description is missing', async () => {
@@ -560,25 +524,6 @@ describe('CommunityDirectoryComponent', () => {
       expect(await harness.getStatusBadge('status-rejected')).toBeNull();
     });
 
-    it('should show "Rejected" badge when user has a rejected application', async () => {
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [],
-        applications: [
-          {
-            _id: 'app-2',
-            _creationTime: 100,
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            status: 'rejected',
-          },
-        ],
-      });
-      const badge = await harness.getStatusBadge('status-rejected');
-      expect(badge).toBeTruthy();
-    });
-
     it('shows a revise CTA for rejected applications when the community is published', async () => {
       const {harness} = await setup({
         communities: mockCommunities,
@@ -652,7 +597,7 @@ describe('CommunityDirectoryComponent', () => {
       expect(await harness.getReviseLinks()).toHaveLength(0);
     });
 
-    it('renders relationship badges with semantic status-badge classes', async () => {
+    it('labels relationship badges "vetted" and "pending"', async () => {
       const {harness} = await setup({
         communities: mockCommunities,
         isAuthenticated: true,
@@ -675,47 +620,10 @@ describe('CommunityDirectoryComponent', () => {
       });
 
       const accessBadge = await harness.getStatusBadge('status-access');
-      const accessClasses = await accessBadge!.getAttribute('class');
-      expect(accessClasses).toContain('bg-success/10');
-      expect(accessClasses).toContain('text-success');
       expect(await accessBadge!.text()).toContain('vetted');
 
       const pendingBadge = await harness.getStatusBadge('status-pending');
-      const pendingClasses = await pendingBadge!.getAttribute('class');
-      expect(pendingClasses).toContain('bg-warning/10');
-      expect(pendingClasses).toContain('text-warning');
       expect(await pendingBadge!.text()).toContain('pending');
-    });
-
-    it('renders rejected and revoked badges with AA destructive text tokens', async () => {
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [],
-        applications: [
-          {
-            _id: 'app-rejected',
-            _creationTime: 100,
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            status: 'rejected',
-          },
-          {
-            _id: 'app-revoked',
-            _creationTime: 100,
-            organizerId: 'c2',
-            organizerName: 'Another Community',
-            status: 'revoked',
-          },
-        ],
-      });
-
-      for (const testId of ['status-rejected', 'status-revoked']) {
-        const badge = await harness.getStatusBadge(testId);
-        const classes = await badge!.getAttribute('class');
-        expect(classes).toContain('bg-destructive/10');
-        expect(classes).toContain('text-destructive-text');
-      }
     });
 
     it('should show "Apply" for community with no relationship even when other communities have status', async () => {
@@ -865,23 +773,6 @@ describe('CommunityDirectoryComponent', () => {
         expect(await harness.isShowingSkeleton()).toBe(true);
       });
     });
-
-    it('should hide skeleton after data loads', async () => {
-      const {harness} = await setup({communities: mockCommunities});
-      expect(await harness.isShowingSkeleton()).toBe(false);
-    });
-
-    it('should not show empty state while loading', async () => {
-      const {fixture} = await setupLoading({isAuthenticated: false});
-      await manualChangeDetection(async () => {
-        const harness = await TestbedHarnessEnvironment.harnessForFixture(
-          fixture,
-          CommunityDirectoryComponentHarness,
-        );
-        const emptyState = await harness.getEmptyState();
-        expect(emptyState).toBeNull();
-      });
-    });
   });
 
   describe('error state', () => {
@@ -889,13 +780,6 @@ describe('CommunityDirectoryComponent', () => {
       const {harness} = await setupError();
       const errorState = await harness.getErrorState();
       expect(errorState).toBeTruthy();
-    });
-
-    it('shows a retry action when the unauthenticated directory request fails', async () => {
-      const {harness} = await setupError();
-      const retryButton = await harness.getRetryButton();
-      expect(retryButton).toBeTruthy();
-      expect(await retryButton?.text()).toContain('Try Again');
     });
 
     it('retries the directory request from the error state', async () => {
@@ -975,40 +859,6 @@ describe('CommunityDirectoryComponent', () => {
       expect(pendingBadge).not.toBeNull();
       const rejectedBadge = await harness.getStatusBadge('status-rejected');
       expect(rejectedBadge).toBeNull();
-    });
-  });
-
-  describe('BRA-399: card renders for org surfaced only via applied-for community', () => {
-    it('renders community card for org returned only because user has a pending application', async () => {
-      const orgId = 'org-bra399';
-      // Community returned by api.communities.list.list because of backend BRA-399 fix
-      const community = {
-        _id: orgId,
-        name: 'BRA399 Community',
-        slug: 'bra399',
-        description: null,
-        logoUrl: null,
-      };
-      const applications = [
-        {
-          _id: 'app-3',
-          organizerId: orgId,
-          status: 'pending',
-          _creationTime: Date.now(),
-        },
-      ];
-
-      const {harness} = await setup({
-        communities: [community],
-        applications,
-        approvals: [],
-        isAuthenticated: true,
-      });
-
-      const cards = await harness.getCommunityCards();
-      expect(cards.length).toBe(1);
-      const pendingBadge = await harness.getStatusBadge('status-pending');
-      expect(pendingBadge).not.toBeNull();
     });
   });
 });

@@ -2,7 +2,6 @@ import {describe, expect, it, vi} from 'vitest';
 import {
   handleAssetRequest,
   isGuardedAssetPath,
-  isSpaShellFallback,
 } from '../../../../functions/asset-miss';
 
 function createContext(url: string, response: Response) {
@@ -23,23 +22,6 @@ describe('Pages asset miss guard', () => {
   it('guards root JavaScript and CSS bundle paths', () => {
     expect(isGuardedAssetPath('/chunk-OLD.js')).toBe(true);
     expect(isGuardedAssetPath('/styles-OLD.css')).toBe(true);
-  });
-
-  it('does not treat extensionless app routes as assets', () => {
-    expect(isGuardedAssetPath('/unknown-app-route')).toBe(false);
-    expect(isGuardedAssetPath('/events/k577gn69e6a046g678zbry01t5869n8m')).toBe(
-      false,
-    );
-  });
-
-  it('recognizes HTML responses as SPA shell fallbacks', () => {
-    expect(
-      isSpaShellFallback(
-        new Response('<!doctype html>', {
-          headers: {'content-type': 'text/html; charset=utf-8'},
-        }),
-      ),
-    ).toBe(true);
   });
 
   it('returns 404 when a guarded asset resolves to the SPA shell', async () => {

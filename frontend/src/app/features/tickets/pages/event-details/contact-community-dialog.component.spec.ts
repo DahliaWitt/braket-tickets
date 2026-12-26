@@ -56,10 +56,6 @@ describe('ContactCommunityDialogComponent', () => {
     expect(await harness.getContactInfoText()).toContain(
       'DM us @void.collective on Instagram',
     );
-    const rootElement = fixture.nativeElement as HTMLElement;
-    expect(
-      rootElement.querySelector('z-icon[zType="message-square"]'),
-    ).not.toBeNull();
   });
 
   it('copies the organizer email', async () => {

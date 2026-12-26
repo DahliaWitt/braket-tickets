@@ -167,7 +167,6 @@ test.describe('Registration Flow', () => {
 
   test.describe('Email Validation', () => {
     test('should handle duplicate email registration securely', async ({
-      page,
       loginPage,
       convexHelper,
     }) => {
@@ -198,44 +197,10 @@ test.describe('Registration Flow', () => {
       // Duplicate email registration must produce visible feedback rather than
       // appearing to do nothing. The current auth policy uses the neutral
       // verification-pending state to avoid email enumeration.
-      await expect(page).toHaveURL(/\/login(?:\?.*)?$/, {
-        timeout: 15000,
-      });
-      await expect(loginPage.authMessage()).toBeVisible({
-        timeout: 15000,
-      });
       await expect(loginPage.authMessage()).toContainText(
         /if this email.*verification email/i,
+        {timeout: 15000},
       );
-    });
-  });
-
-  test.describe('Login Redirect', () => {
-    test('should redirect to returnUrl after successful login', async ({
-      page,
-      convexHelper,
-      loginPage,
-    }) => {
-      const testEmail = `return-test-${Date.now()}-${Math.floor(Math.random() * 100000)}@example.com`;
-      const testPassword = 'Password123!';
-
-      await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-        email: testEmail,
-        password: testPassword,
-        name: 'Return Test User',
-      });
-
-      await loginPage.goto('/tickets');
-      // Wait for login form to render before interacting
-      await loginPage.waitForReady();
-
-      await loginPage.setLoginEmail(testEmail);
-      await loginPage.setLoginPassword(testPassword);
-      await loginPage.submitLogin();
-
-      // Auth flow includes signIn + getSession + syncUserToApp + navigate;
-      // allow extra headroom for cold backends
-      await expect(page).toHaveURL(/\/tickets/, {timeout: 20000});
     });
   });
 

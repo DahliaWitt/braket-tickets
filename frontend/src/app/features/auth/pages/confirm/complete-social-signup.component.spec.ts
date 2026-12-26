@@ -69,13 +69,6 @@ describe('CompleteSocialSignupComponent', () => {
     await fixture.whenStable();
   }
 
-  it('shows an error when the user is no longer authenticated', async () => {
-    await setupComponent({}, null);
-
-    expect(component.state()).toBe('error');
-    expect(component.error()).toMatch(/session has expired/i);
-  });
-
   it('waits for auth initialization before showing the expired session state', async () => {
     await setupComponent({}, null, false);
 

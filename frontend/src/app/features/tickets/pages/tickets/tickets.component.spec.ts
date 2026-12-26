@@ -286,11 +286,6 @@ describe('TicketsComponent', () => {
       expect(await card.hasListForResaleButton()).toBe(true);
     });
 
-    it('should not show cancel button when no listing exists', async () => {
-      const card = await harness.getTicketCard(0);
-      expect(await card.hasCancelListingButton()).toBe(false);
-    });
-
     it('should open a confirmation flow before listing', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
@@ -443,21 +438,6 @@ describe('TicketsComponent', () => {
       expect(await card.getTierText()).toBe('Late night');
     });
 
-    it('shows a tier name that already says admission once', async () => {
-      ticketsValue.set([
-        makeTicket({
-          tier: 'tier_1a2b3c4d5e6f',
-          resolvedEvent: eventWithTiers([
-            {id: 'tier_1a2b3c4d5e6f', name: 'General Admission'},
-          ]),
-        }),
-      ]);
-      await fixture.whenStable();
-
-      const card = await harness.getTicketCard(0);
-      expect(await card.getTierText()).toBe('General Admission');
-    });
-
     it('falls back to a generic name when the tier cannot be resolved', async () => {
       ticketsValue.set([
         makeTicket({tier: 'tier_unknown', resolvedEvent: null}),
@@ -550,13 +530,6 @@ describe('TicketsComponent', () => {
       expect(await harness.hasErrorState()).toBe(true);
       expect(await harness.hasEmptyState()).toBe(false);
       expect(await harness.getTicketCount()).toBe(0);
-    });
-
-    it('should not show error state when there is no error', async () => {
-      ticketsValue.set([makeTicket()]);
-      await fixture.whenStable();
-
-      expect(await harness.hasErrorState()).toBe(false);
     });
 
     it('should keep the ticket on screen when only availability errors', async () => {

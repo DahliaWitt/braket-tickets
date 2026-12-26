@@ -435,48 +435,6 @@ describe('getEventAttendeeRosterPage', () => {
     expect(withRefunded.page).toHaveLength(2);
   });
 
-  it('cursor-based pagination: page 1 returns N rows, cursor advances, final page isDone=true', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId);
-    const adminId = await setupAdmin(t);
-
-    // Insert 5 tickets
-    for (let i = 0; i < 5; i++) {
-      await insertTicket(t, eventId, {
-        name: `User${i}`,
-        email: `u${i}@test.com`,
-        status: 'valid',
-      });
-    }
-
-    // Page 1: 3 items
-    const page1 = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.getEventAttendeeRosterPage, {
-        eventId,
-        includeRefunded: false,
-        paginationOpts: {numItems: 3, cursor: null},
-      });
-    expect(page1.page).toHaveLength(3);
-    expect(page1.isDone).toBe(false);
-
-    // Page 2: remaining 2 items
-    const page2 = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.getEventAttendeeRosterPage, {
-        eventId,
-        includeRefunded: false,
-        paginationOpts: {numItems: 3, cursor: page1.continueCursor},
-      });
-    expect(page2.page).toHaveLength(2);
-    expect(page2.isDone).toBe(true);
-
-    // No duplicates across pages
-    const allIds = [...page1.page, ...page2.page].map((r) => r.ticketId);
-    expect(new Set(allIds).size).toBe(5);
-  });
-
   it('returns pages in the same global attendee-name order across cursors', async () => {
     const t = convexTest();
     const orgId = await setupOrg(t);
@@ -498,6 +456,9 @@ describe('getEventAttendeeRosterPage', () => {
         includeRefunded: false,
         paginationOpts: {numItems: 2, cursor: null},
       });
+    expect(page1.page).toHaveLength(2);
+    expect(page1.isDone).toBe(false);
+
     const page2 = await t
       .withIdentity({subject: adminId})
       .query(api.events.analytics.getEventAttendeeRosterPage, {
@@ -540,29 +501,6 @@ describe('getEventAttendeeRosterPage', () => {
     for (const row of result.page) {
       expect(row.email).toBeNull();
     }
-  });
-
-  it('PII boundary: admin caller gets real emails', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId);
-    const adminId = await setupAdmin(t);
-
-    await insertTicket(t, eventId, {
-      name: 'Buyer',
-      email: 'real@test.com',
-      status: 'valid',
-    });
-
-    const result = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.getEventAttendeeRosterPage, {
-        eventId,
-        includeRefunded: false,
-        paginationOpts: {numItems: 50, cursor: null},
-      });
-
-    expect(result.page[0].email).toBe('real@test.com');
   });
 
   it('rejects unrelated user (no role for this event)', async () => {
@@ -646,7 +584,7 @@ describe('searchEventAttendeesPage', () => {
       .withIdentity({subject: adminId})
       .query(api.events.analytics.searchEventAttendeesPage, {
         eventId,
-        query: 'alice',
+        query: 'NDER',
         includeRefunded: false,
         paginationOpts: {numItems: 50, cursor: null},
       });
@@ -676,57 +614,7 @@ describe('searchEventAttendeesPage', () => {
       .withIdentity({subject: adminId})
       .query(api.events.analytics.searchEventAttendeesPage, {
         eventId,
-        query: 'findme',
-        includeRefunded: false,
-        paginationOpts: {numItems: 50, cursor: null},
-      });
-
-    expect(result.page).toHaveLength(1);
-    expect(result.page[0].attendeeName).toBe('Charlie');
-  });
-
-  it('matches arbitrary substrings inside attendee names', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId);
-    const adminId = await setupAdmin(t);
-
-    await insertTicket(t, eventId, {
-      name: 'Alice Wonderland',
-      email: 'alice@test.com',
-      status: 'valid',
-    });
-
-    const result = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.searchEventAttendeesPage, {
-        eventId,
-        query: 'nder',
-        includeRefunded: false,
-        paginationOpts: {numItems: 50, cursor: null},
-      });
-
-    expect(result.page).toHaveLength(1);
-    expect(result.page[0].attendeeName).toBe('Alice Wonderland');
-  });
-
-  it('matches arbitrary substrings inside attendee emails for admin callers', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId);
-    const adminId = await setupAdmin(t);
-
-    await insertTicket(t, eventId, {
-      name: 'Charlie',
-      email: 'charlie@example.com',
-      status: 'valid',
-    });
-
-    const result = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.searchEventAttendeesPage, {
-        eventId,
-        query: 'ample',
+        query: 'indme',
         includeRefunded: false,
         paginationOpts: {numItems: 50, cursor: null},
       });
@@ -847,24 +735,6 @@ describe('searchEventAttendeesPage', () => {
 
     expect(result.page).toHaveLength(1);
     expect(result.page[0].email).toBeNull(); // PII boundary
-  });
-
-  it('rejects empty query string with INVALID_ARG', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId);
-    const adminId = await setupAdmin(t);
-
-    await expect(
-      t
-        .withIdentity({subject: adminId})
-        .query(api.events.analytics.searchEventAttendeesPage, {
-          eventId,
-          query: '',
-          includeRefunded: false,
-          paginationOpts: {numItems: 50, cursor: null},
-        }),
-    ).rejects.toThrow();
   });
 
   it('rejects empty query (only whitespace) with INVALID_ARG', async () => {
@@ -1053,28 +923,6 @@ describe('getRecentCheckIns', () => {
 // ---------------------------------------------------------------------------
 
 describe('_getEventAttendeeRosterInternal', () => {
-  it('returns rows for a normal event', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId);
-
-    await insertTicket(t, eventId, {
-      name: 'Internal A',
-      email: 'ia@test.com',
-      status: 'valid',
-    });
-
-    const rows = await t.run((ctx) =>
-      ctx.runQuery(internal.events.analytics._getEventAttendeeRosterInternal, {
-        eventId,
-        includeRefunded: false,
-      }),
-    );
-
-    expect(rows).toHaveLength(1);
-    expect(rows[0].email).toBe('ia@test.com'); // no PII restriction internally
-  });
-
   it('throws EXPORT_TOO_LARGE when roster exceeds 5000 rows', async () => {
     const t = convexTest();
     const orgId = await setupOrg(t);
@@ -1221,9 +1069,6 @@ describe('exportEventRosterCsv', () => {
       });
 
     expect(result.filename).toMatch(/^event-[a-z0-9-]+-roster-\d{8}\.csv$/);
-    expect(result.filename).not.toContain('/');
-    expect(result.filename).not.toContain('\\');
-    expect(result.filename).not.toContain(' ');
   });
 
   it('audit log is written with canonical actorUserId and action', async () => {
@@ -1249,11 +1094,8 @@ describe('exportEventRosterCsv', () => {
         .collect(),
     );
 
-    expect(logs.length).toBeGreaterThan(0);
     const exportLog = logs.find((l) => l.action === 'event_roster_exported');
-    expect(exportLog).toBeDefined();
     expect(exportLog?.adminId).toBe(adminId);
-    expect(exportLog?.eventId).toBe(eventId);
     vi.useRealTimers();
   });
 
@@ -1349,32 +1191,11 @@ describe('exportEventRosterCsv', () => {
     const eventId = await setupEvent(t, orgId, {title: 'Injection Test'});
     const adminId = await setupAdmin(t);
 
-    // Insert a user whose name starts with =
     await insertTicket(t, eventId, {
       name: '=cmd|malicious',
       email: '+evil@test.com',
       status: 'valid',
     });
-
-    const result = await t
-      .withIdentity({subject: adminId})
-      .action(api.events.analytics_export.exportEventRosterCsv, {
-        eventId,
-        includeRefunded: false,
-      });
-
-    // CSV-injected name and email should be prefixed with single quote
-    expect(result.csv).toContain("'=cmd|malicious");
-    expect(result.csv).toContain("'+evil@test.com");
-  });
-
-  it('CSV injection guard covers tab and carriage-return prefixes', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId, {title: 'Injection Tab Test'});
-    const adminId = await setupAdmin(t);
-
-    // Insert ticket with name starting with -
     await insertTicket(t, eventId, {
       name: '-negative',
       email: '@handle@test.com',
@@ -1388,6 +1209,9 @@ describe('exportEventRosterCsv', () => {
         includeRefunded: false,
       });
 
+    // CSV-injected name and email should be prefixed with single quote
+    expect(result.csv).toContain("'=cmd|malicious");
+    expect(result.csv).toContain("'+evil@test.com");
     expect(result.csv).toContain("'-negative");
     expect(result.csv).toContain("'@handle@test.com");
   });

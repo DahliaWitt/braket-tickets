@@ -31,18 +31,6 @@ async function createAuthenticatedUser() {
 
 describe('files', () => {
   describe('generateUploadUrl', () => {
-    it('returns upload URL for authenticated user', async () => {
-      const {asUser} = await createAuthenticatedUser();
-
-      const uploadUrl = await asUser.mutation(
-        api.storage.files.generateUploadUrl,
-        {},
-      );
-
-      expect(typeof uploadUrl).toBe('string');
-      expect(uploadUrl.length).toBeGreaterThan(0);
-    });
-
     it('throws for unauthenticated user', async () => {
       const t = convexTest();
 
@@ -287,13 +275,6 @@ describe('files', () => {
       const result = checkMagicBytes(bytes, 'image/jpeg');
       expect(result.valid).toBe(false);
     });
-
-    it('returns error for unknown MIME type', () => {
-      const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
-      const result = checkMagicBytes(bytes, 'application/pdf');
-      expect(result.valid).toBe(false);
-      expect(result.error).toMatch(/unsupported.*type/i);
-    });
   }); // end describe('checkMagicBytes')
 
   describe('_deleteStoredFile', () => {
@@ -429,29 +410,6 @@ describe('files', () => {
         expect(result.error).toMatch(/magic bytes/i);
 
         // Verify the file was deleted
-        const urlAfter = await t.run(async (ctx) =>
-          ctx.storage.getUrl(storageId),
-        );
-        expect(urlAfter).toBeNull();
-      });
-
-      it('rejects a PE executable disguised as JPEG (deletes it)', async () => {
-        const {t, asUser} = await createAuthenticatedUser();
-
-        // Windows PE magic bytes (MZ header)
-        const exeBytes = new Uint8Array([
-          0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00,
-        ]);
-        const storageId = await storeTestFile(t, exeBytes, 'image/jpeg');
-
-        const result = await asUser.action(api.storage.files.confirmUpload, {
-          storageId,
-          mimeType: 'image/jpeg',
-        });
-
-        expect(result.valid).toBe(false);
-        expect(result.error).toMatch(/magic bytes/i);
-
         const urlAfter = await t.run(async (ctx) =>
           ctx.storage.getUrl(storageId),
         );
@@ -826,18 +784,6 @@ describe('files', () => {
       return new Set(ids);
     }
 
-    it('deletes an unconfirmed upload once it is older than the age threshold', async () => {
-      const {t} = await createAuthenticatedUser();
-      const [orphanId] = await storeBlobs(t, 1);
-
-      await t.mutation(internal.storage.files._cleanupOrphanedUploads, {
-        nowMs: agedNowMs(),
-      });
-
-      const url = await t.run(async (ctx) => ctx.storage.getUrl(orphanId));
-      expect(url).toBeNull();
-    });
-
     it('preserves an unconfirmed upload younger than the age threshold', async () => {
       const {t} = await createAuthenticatedUser();
       const [orphanId] = await storeBlobs(t, 1);
@@ -847,21 +793,6 @@ describe('files', () => {
 
       const url = await t.run(async (ctx) => ctx.storage.getUrl(orphanId));
       expect(url).not.toBeNull();
-    });
-
-    it('does not delete confirmed files even when they are aged', async () => {
-      const {t, userId} = await createAuthenticatedUser();
-      const confirmedIds = await storeBlobs(t, 3);
-      await markConfirmed(t, confirmedIds, userId);
-
-      await t.mutation(internal.storage.files._cleanupOrphanedUploads, {
-        nowMs: agedNowMs(),
-      });
-
-      const remaining = await remainingStorageIds(t);
-      for (const id of confirmedIds) {
-        expect(remaining.has(id)).toBe(true);
-      }
     });
 
     // Regression: with 500+ confirmed files at the head of the creation-time

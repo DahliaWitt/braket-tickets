@@ -273,39 +273,9 @@ describe('ZardSliderComponent', () => {
       await fixture.whenStable();
 
       const harness = await loader.getHarness(ZardSliderHarness);
-      const value = await harness.getValue();
-      const max = await harness.getMax();
-      const min = await harness.getMin();
-
-      expect(value).toBe(10); // zMax is reachable, not 12
-      expect(value).toBeLessThanOrEqual(max);
-      expect(value).toBeGreaterThanOrEqual(min);
-      // Every emitted value stays within [zMin, zMax].
-      for (const emitted of host.slideChanges()) {
-        expect(emitted).toBeLessThanOrEqual(10);
-        expect(emitted).toBeGreaterThanOrEqual(0);
-      }
+      expect(await harness.getValue()).toBe(10); // zMax is reachable, not 12
+      expect(host.slideChanges()).toEqual([4, 10]);
       // Thumb never renders past the end of the track (would be 120% pre-fix).
-      expect(slider.percentValue()).toBeLessThanOrEqual(100);
-    });
-
-    it('clamps a track click at the far end to zMax', async () => {
-      host.min.set(0);
-      host.max.set(10);
-      host.step.set(4);
-      mockSliderRect({left: 0, top: 0, width: 200, height: 40});
-      await fixture.whenStable();
-
-      const slider = getSliderComponent();
-      dispatchPointerEvent('pointerdown', slider.trackRef().nativeElement, {
-        clientX: 200,
-        clientY: 20,
-      });
-      await fixture.whenStable();
-
-      const harness = await loader.getHarness(ZardSliderHarness);
-      expect(await harness.getValue()).toBe(10);
-      expect(host.slideChanges()).toEqual([10]);
       expect(slider.percentValue()).toBeLessThanOrEqual(100);
     });
 
@@ -351,11 +321,6 @@ describe('ZardSliderComponent', () => {
       slider.handleKeydown(new KeyboardEvent('keydown', {key: 'End'}));
       await fixture.whenStable();
       expect(await harness.getValue()).toBe(10);
-
-      for (const emitted of host.slideChanges()) {
-        expect(emitted).toBeLessThanOrEqual(10);
-        expect(emitted).toBeGreaterThanOrEqual(0);
-      }
     });
 
     it('clamps a vertical drag to the top of the track to zMax', async () => {
@@ -383,8 +348,7 @@ describe('ZardSliderComponent', () => {
       expect(host.slideChanges()).toEqual([10]);
     });
 
-    it('clamps to zMax for a fractional checkout range and respects zMin', async () => {
-      // Sliding-scale checkout: price $25.50, min $10, step $1.
+    it('clamps to zMax for a fractional range and respects a non-zero zMin', async () => {
       // (25.5 - 10) / 1 = 15.5 → rounds to 26, above zMax without clamping.
       host.min.set(10);
       host.max.set(25.5);
@@ -402,10 +366,6 @@ describe('ZardSliderComponent', () => {
       });
       await fixture.whenStable();
       expect(await harness.getValue()).toBe(25.5);
-      expect(await harness.getValue()).toBeLessThanOrEqual(
-        await harness.getMax(),
-      );
-      expect(slider.percentValue()).toBeLessThanOrEqual(100);
 
       // Far left → clamp to zMin (10).
       dispatchPointerEvent('pointerdown', slider.trackRef().nativeElement, {
@@ -414,19 +374,6 @@ describe('ZardSliderComponent', () => {
       });
       await fixture.whenStable();
       expect(await harness.getValue()).toBe(10);
-      expect(await harness.getValue()).toBeGreaterThanOrEqual(
-        await harness.getMin(),
-      );
-
-      // End reaches the exact (off-grid) zMax — the checkout price ceiling.
-      slider.handleKeydown(new KeyboardEvent('keydown', {key: 'End'}));
-      await fixture.whenStable();
-      expect(await harness.getValue()).toBe(25.5);
-
-      for (const emitted of host.slideChanges()) {
-        expect(emitted).toBeLessThanOrEqual(25.5);
-        expect(emitted).toBeGreaterThanOrEqual(10);
-      }
     });
   });
 

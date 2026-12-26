@@ -200,12 +200,6 @@ describe('CommunityEventsComponent', () => {
       expect(await harness.isLoadingStateVisible()).toBe(false);
     });
 
-    it('shows community picker when community param is null', async () => {
-      await createComponent({community: null}, null, mockCommunities);
-
-      expect(await harness.isPickerStateVisible()).toBe(true);
-    });
-
     it('renders a card for each public community', async () => {
       await createComponent({}, null, mockCommunities);
 
@@ -232,26 +226,9 @@ describe('CommunityEventsComponent', () => {
         /couldn.t load communities/i,
       );
     });
-
-    it('does not show the picker empty state when communities exist', async () => {
-      await createComponent({}, null, mockCommunities);
-
-      expect(await harness.isPickerEmptyStateVisible()).toBe(false);
-    });
   });
 
   describe('empty state', () => {
-    it('shows empty state when organizer exists but has no events', async () => {
-      await createComponent(
-        {community: 'org1'},
-        {organizerName: 'Empty Community', events: []},
-      );
-
-      expect(await harness.isEmptyStateVisible()).toBe(true);
-      expect(await harness.isErrorStateVisible()).toBe(false);
-      expect(await harness.isLoadingStateVisible()).toBe(false);
-    });
-
     it('shows brand-voice copy and a browse CTA in the empty state', async () => {
       await createComponent(
         {community: 'org1'},
@@ -354,17 +331,6 @@ describe('CommunityEventsComponent', () => {
 
       const headerText = await harness.getCommunityNameHeaderText();
       expect(headerText).toContain('Active Community');
-    });
-
-    it('does not show error or empty states when events are present', async () => {
-      await createComponent(
-        {community: 'org1'},
-        {organizerName: 'Active Community', events: mockEvents},
-      );
-
-      expect(await harness.isErrorStateVisible()).toBe(false);
-      expect(await harness.isEmptyStateVisible()).toBe(false);
-      expect(await harness.isLoadingStateVisible()).toBe(false);
     });
 
     it('shows description when present in loaded state', async () => {

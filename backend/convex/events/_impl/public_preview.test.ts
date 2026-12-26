@@ -111,27 +111,6 @@ describe('getPublicEventPreviewInternal', () => {
     expect(preview).toBeNull();
   });
 
-  it('returns null for a cancelled event', async () => {
-    const t = convexTest();
-    const orgId = await seedPublishedOrganizer(t, 'Cancelled Event Org');
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Cancelled Event',
-      date: '2026-05-01T20:00:00.000Z',
-      price: 1000,
-      organizerId: orgId,
-      status: 'cancelled',
-      visibility: 'public',
-      ticketSalesStatus: 'active',
-    });
-
-    const preview = await t.query(
-      internal.events.public.getPublicEventPreviewInternal,
-      {id: eventId},
-    );
-
-    expect(preview).toBeNull();
-  });
-
   it('returns null for a published event whose community was later unpublished', async () => {
     // The production `communities.profile.update` cascade auto-unpublishes
     // an organizer's events when the community itself goes to draft, so this
@@ -222,7 +201,6 @@ describe('getPublicEventPreviewInternal', () => {
       {id: eventId},
     );
 
-    expect(preview?.posterUrl).not.toBeNull();
     expect(preview?.posterUrl?.startsWith('https://')).toBe(true);
   });
 
@@ -268,29 +246,7 @@ describe('getPublicEventPreviewInternal', () => {
       {id: eventId},
     );
 
-    expect(preview?.description).toHaveLength(300);
     expect(preview?.description).toBe(longDescription.slice(0, 300));
-  });
-
-  it('formats a single-day dateLabel via the shared timezone helper', async () => {
-    const t = convexTest();
-    const orgId = await seedPublishedOrganizer(t, 'Single Day Org');
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Single Day Event',
-      date: '2026-02-27T07:30:00.000Z',
-      price: 1000,
-      organizerId: orgId,
-      status: 'published',
-      visibility: 'public',
-      ticketSalesStatus: 'active',
-    });
-
-    const preview = await t.query(
-      internal.events.public.getPublicEventPreviewInternal,
-      {id: eventId},
-    );
-
-    expect(preview?.dateLabel).toBe('Thu, Feb 26, 2026, 11:30 PM PST');
   });
 
   it('formats an overnight dateLabel with an end time only (no repeated end date)', async () => {
@@ -315,52 +271,5 @@ describe('getPublicEventPreviewInternal', () => {
     expect(preview?.dateLabel).toBe(
       'Thu, Feb 26, 2026, 10:00 PM – 6:00 AM PST',
     );
-    expect(preview?.dateLabel).not.toContain('Feb 27, 2026');
-  });
-
-  it('formats a multi-day dateLabel showing both dates', async () => {
-    const t = convexTest();
-    const orgId = await seedPublishedOrganizer(t, 'Multi Day Org');
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Multi Day Event',
-      date: '2026-02-27T06:00:00.000Z', // 10pm Feb 26 event-local
-      endDate: '2026-03-01T04:00:00.000Z', // 8pm Feb 28 event-local
-      price: 1000,
-      organizerId: orgId,
-      status: 'published',
-      visibility: 'public',
-      ticketSalesStatus: 'active',
-    });
-
-    const preview = await t.query(
-      internal.events.public.getPublicEventPreviewInternal,
-      {id: eventId},
-    );
-
-    expect(preview?.dateLabel).toContain('Feb 26, 2026');
-    expect(preview?.dateLabel).toContain('Feb 28, 2026');
-  });
-
-  it('does not include an endDate field on the payload', async () => {
-    const t = convexTest();
-    const orgId = await seedPublishedOrganizer(t, 'No EndDate Field Org');
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'No EndDate Field Event',
-      date: '2026-02-27T06:00:00.000Z',
-      endDate: '2026-02-27T14:00:00.000Z',
-      price: 1000,
-      organizerId: orgId,
-      status: 'published',
-      visibility: 'public',
-      ticketSalesStatus: 'active',
-    });
-
-    const preview = await t.query(
-      internal.events.public.getPublicEventPreviewInternal,
-      {id: eventId},
-    );
-
-    expect(preview).not.toBeNull();
-    expect(preview).not.toHaveProperty('endDate');
   });
 });

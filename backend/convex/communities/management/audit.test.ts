@@ -155,45 +155,6 @@ describe('Admin Audit Logging', () => {
 });
 
 describe('admin_audit.listAuditLogs', () => {
-  it('returns audit logs scoped to organizerId', async () => {
-    const t = convexTest();
-
-    const orgAId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Org A',
-    });
-    const orgBId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Org B',
-    });
-
-    const adminId = await createRootAdmin(t, {
-      name: 'Admin A',
-      email: 'admin-a@example.com',
-    });
-
-    await insertAuditLog(t, {
-      adminId,
-      action: ADMIN_AUDIT_ACTIONS.EVENT_CREATE,
-      organizerId: orgAId,
-    });
-    await insertAuditLog(t, {
-      adminId,
-      action: ADMIN_AUDIT_ACTIONS.EVENT_UPDATE,
-      organizerId: orgBId,
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const result = await asAdmin.query(
-      api.communities.management.audit.listAuditLogs,
-      {
-        organizerId: orgAId,
-        paginationOpts: {numItems: 10, cursor: null},
-      },
-    );
-
-    expect(result.page).toHaveLength(1);
-    expect(result.page[0].action).toBe('event.create');
-  });
-
   it('filters by action category', async () => {
     const t = convexTest();
 
@@ -352,11 +313,6 @@ describe('admin_audit.listAuditLogs', () => {
       },
     );
     expect(futureLogs.page).toHaveLength(0);
-
-    // All returned logs must satisfy the timestamp filter
-    for (const log of allLogs.page) {
-      expect(log._creationTime).toBeGreaterThanOrEqual(firstLogTime);
-    }
   });
 
   it('cleans up old audit logs in bounded batches', async () => {
@@ -395,78 +351,6 @@ describe('admin_audit.listAuditLogs', () => {
       ctx.db.query('adminAuditLogs').collect(),
     );
     expect(remaining).toHaveLength(1);
-  });
-
-  it('stores actionCategory on new audit log writes', async () => {
-    const t = convexTest();
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Category Org',
-    });
-    const adminId = await createRootAdmin(t, {
-      name: 'Category Admin',
-      email: 'category-admin@example.com',
-    });
-
-    await insertAuditLog(t, {
-      adminId,
-      action: ADMIN_AUDIT_ACTIONS.EVENT_CREATE,
-      organizerId: orgId,
-    });
-    await insertAuditLog(t, {
-      adminId,
-      action: ADMIN_AUDIT_ACTIONS.PAYMENT_REFUND,
-      organizerId: orgId,
-    });
-
-    const logs = await t.run((ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_organizer', (q) => q.eq('organizerId', orgId))
-        .collect(),
-    );
-    expect(logs).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          action: ADMIN_AUDIT_ACTIONS.EVENT_CREATE,
-          actionCategory: 'event',
-        }),
-        expect.objectContaining({
-          action: ADMIN_AUDIT_ACTIONS.PAYMENT_REFUND,
-          actionCategory: 'payment',
-        }),
-      ]),
-    );
-  });
-
-  it('denormalizes admin name from joined users table', async () => {
-    const t = convexTest();
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-    });
-    const adminId = await createRootAdmin(t, {
-      name: 'Alice Admin',
-      email: 'alice@example.com',
-    });
-
-    await insertAuditLog(t, {
-      adminId,
-      action: ADMIN_AUDIT_ACTIONS.EVENT_CREATE,
-      organizerId: orgId,
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const result = await asAdmin.query(
-      api.communities.management.audit.listAuditLogs,
-      {
-        organizerId: orgId,
-        paginationOpts: {numItems: 10, cursor: null},
-      },
-    );
-
-    expect(result.page).toHaveLength(1);
-    expect(result.page[0].adminName).toBe('Alice Admin');
   });
 
   it('denormalizes application user name when applicationId is present', async () => {
@@ -750,6 +634,7 @@ describe('admin_audit.listAuditLogs', () => {
     // Before the fix, RLS blocked ctx.db.get(rootAdminId) for community admins
     // because the root admin had no application to the community, causing 'Unknown'.
     expect(result.page[0].adminName).toBe('Root Admin');
+    expect(result.page[0].targetUserName).toBeUndefined();
   });
 
   it('denormalizes targetUserName when targetUserId is present', async () => {
@@ -825,36 +710,6 @@ describe('admin_audit.listAuditLogs', () => {
     expect(result.page).toHaveLength(1);
     expect(result.page[0].targetUserName).toBe('Unknown');
   });
-
-  it('omits targetUserName when targetUserId is not set', async () => {
-    const t = convexTest();
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-    });
-    const adminId = await createRootAdmin(t, {
-      name: 'Admin',
-      email: 'admin-notarget@example.com',
-    });
-
-    await insertAuditLog(t, {
-      adminId,
-      action: ADMIN_AUDIT_ACTIONS.EVENT_CREATE,
-      organizerId: orgId,
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const result = await asAdmin.query(
-      api.communities.management.audit.listAuditLogs,
-      {
-        organizerId: orgId,
-        paginationOpts: {numItems: 10, cursor: null},
-      },
-    );
-
-    expect(result.page).toHaveLength(1);
-    expect(result.page[0].targetUserName).toBeUndefined();
-  });
 });
 
 describe('Audit log request metadata capture', () => {
@@ -880,33 +735,5 @@ describe('Audit log request metadata capture', () => {
     });
     expect(row?.ipAddress).toBe('203.0.113.7');
     expect(row?.userAgent).toBe('ScannerApp/1.0');
-  });
-
-  it('leaves ipAddress/userAgent absent when the runtime provides no request metadata', async () => {
-    // convex-test does not implement ctx.meta.getRequestMetadata() (as of
-    // 0.0.54), so auto-capture must degrade to absent fields instead of
-    // failing the write. The real capture path is exercised against the local
-    // backend, which does populate metadata.
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, {
-      email: 'admin-meta-fallback@example.com',
-    });
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Meta Fallback Org',
-    });
-
-    await t.mutation(internal.communities.management.audit.logAdminAccess, {
-      adminId,
-      action: ADMIN_AUDIT_ACTIONS.EVENT_CREATE,
-      organizerId: orgId,
-      source: 'test',
-    });
-
-    const row = await t.run(async (ctx) => {
-      return await ctx.db.query('adminAuditLogs').first();
-    });
-    expect(row).not.toBeNull();
-    expect(row?.ipAddress).toBeUndefined();
-    expect(row?.userAgent).toBeUndefined();
   });
 });

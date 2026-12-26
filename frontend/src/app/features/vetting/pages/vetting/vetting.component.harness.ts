@@ -206,16 +206,6 @@ export class VettingComponentHarness extends ComponentHarness {
     return el ? el.text() : null;
   }
 
-  async getReferralInputClasses(): Promise<string> {
-    const input = await this.getReferralInput();
-    return (await input.getAttribute('class')) ?? '';
-  }
-
-  async getWhyJoinInputClasses(): Promise<string> {
-    const input = await this.getWhyJoinInput();
-    return (await input.getAttribute('class')) ?? '';
-  }
-
   async getWhyJoinErrorText() {
     const el = await this.getWhyJoinError();
     return el ? el.text() : null;

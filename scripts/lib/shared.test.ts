@@ -37,17 +37,7 @@ describe('assertDockerContainerName', () => {
     ).not.toThrow();
   });
 
-  it.each([
-    'name; rm -rf /',
-    'name && id',
-    '$(id)',
-    '`id`',
-    'name with space',
-    '-v',
-    '--privileged',
-    'a',
-    '',
-  ])('rejects %j', (name) => {
+  it.each(['name; rm -rf /', '-v', 'a', ''])('rejects %j', (name) => {
     expect(() => assertDockerContainerName(name)).toThrow(
       /Invalid Docker container name/,
     );

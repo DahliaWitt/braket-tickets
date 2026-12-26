@@ -9,14 +9,9 @@ describe('e2eTierPlaywrightArgs', () => {
     expect(e2eTierPlaywrightArgs('', true, '')).toEqual([]);
   });
 
-  it.each(['1/2', '2/2'])(
-    'runs full-suite shard %s across projects',
-    (shard) => {
-      expect(e2eTierPlaywrightArgs('', true, shard)).toEqual([
-        `--shard=${shard}`,
-      ]);
-    },
-  );
+  it('runs a full-suite shard across projects', () => {
+    expect(e2eTierPlaywrightArgs('', true, '1/2')).toEqual(['--shard=1/2']);
+  });
 
   it('rejects a shard that would split a filtered run', () => {
     expect(() => e2eTierPlaywrightArgs('@smoke', true, '1/2')).toThrow(

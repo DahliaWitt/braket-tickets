@@ -57,16 +57,6 @@ export class AdminCommunityListComponentHarness extends ComponentHarness {
     return Promise.all(badges.map((b) => b.text()));
   }
 
-  async isShowingSkeleton(): Promise<boolean> {
-    const desktopRows = await this.locatorForAll(
-      '[data-testid="desktop-skeleton-row"]',
-    )();
-    const mobileCards = await this.locatorForAll(
-      '[data-testid="mobile-skeleton-card"]',
-    )();
-    return desktopRows.length > 0 || mobileCards.length > 0;
-  }
-
   async getDesktopSkeletonRowCount(): Promise<number> {
     const rows = await this.locatorForAll(
       '[data-testid="desktop-skeleton-row"]',
@@ -88,12 +78,6 @@ export class AdminCommunityListComponentHarness extends ComponentHarness {
   async getManageLinkHrefs(): Promise<(string | null)[]> {
     const buttons = await this.getManageActions();
     return Promise.all(buttons.map((b) => b.getAttribute('href')));
-  }
-
-  async clickFirstManageAction(): Promise<void> {
-    const buttons = await this.getManageActions();
-    if (!buttons[0]) throw new Error('Manage action not found');
-    await buttons[0].click();
   }
 
   async clickFirstEditAction(): Promise<void> {

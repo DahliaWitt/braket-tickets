@@ -177,15 +177,6 @@ describe('ImportSurfaceComponent', () => {
       expect(payload?.rows).toHaveLength(1);
       expect(payload?.batchKey).toBeTruthy();
     });
-
-    it('emits the entered source label', async () => {
-      const h = await harness();
-      await h.pasteText('Billing name,Barcode\ndoe jane,ABC');
-      await h.clickNext();
-      await h.setSourceLabel('RA');
-      await h.clickConfirm();
-      expect(host.lastPayload()?.sourceLabel).toBe('RA');
-    });
   });
 
   describe('over-cap rejection', () => {

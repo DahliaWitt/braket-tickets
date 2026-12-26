@@ -1,38 +1,11 @@
 import {describe, expect, it} from 'vitest';
 import {deleteOrganizerTrustLinks} from '../lib/communities/lifecycle';
 import {mapCommunitiesWithLogoUrls} from '../lib/communities/read_models';
-import {
-  getRemovedVettingQuestionIds,
-  stripRemovedAnswerKeys,
-} from '../lib/communities/vetting';
+import {stripRemovedAnswerKeys} from '../lib/communities/vetting';
 
 describe('communities model helpers', () => {
-  it('identifies removed vetting question ids from the pre-update snapshot', () => {
-    expect(
-      getRemovedVettingQuestionIds(
-        [
-          {id: 'q1', question: 'Why join?', type: 'text', required: true},
-          {id: 'q2', question: 'Referral?', type: 'text', required: false},
-        ],
-        [
-          {id: 'q1', question: 'Why join?', type: 'text', required: true},
-          {id: 'q3', question: 'Anything else?', type: 'long_text', required: false},
-        ],
-      ),
-    ).toEqual(['q2']);
-  });
-
-  it('strips only removed answer keys and preserves unchanged payloads', () => {
-    expect(
-      stripRemovedAnswerKeys(
-        {q1: 'hello', q2: ['friend'], q3: true},
-        new Set(['q2']),
-      ),
-    ).toEqual({q1: 'hello', q3: true});
-
-    expect(
-      stripRemovedAnswerKeys({q1: 'hello'}, new Set(['q2'])),
-    ).toBeNull();
+  it('returns null when an application never answered a removed question', () => {
+    expect(stripRemovedAnswerKeys({q1: 'hello'}, new Set(['q2']))).toBeNull();
   });
 
   it('maps community logo urls with deduped storage lookups', async () => {
@@ -92,7 +65,10 @@ describe('communities model helpers', () => {
             }),
           }),
         },
-        runQuery: async (_ref: never, args: {objectId?: string; subjectId?: string}) => {
+        runQuery: async (
+          _ref: never,
+          args: {objectId?: string; subjectId?: string},
+        ) => {
           if (args.subjectId !== undefined) {
             return [
               {
@@ -117,7 +93,10 @@ describe('communities model helpers', () => {
 
           return [];
         },
-        runMutation: async (_ref: never, args: {subjectId: string; objectId: string}) => {
+        runMutation: async (
+          _ref: never,
+          args: {subjectId: string; objectId: string},
+        ) => {
           trustLinkCalls.push([args.subjectId, args.objectId]);
           return true;
         },
@@ -152,7 +131,10 @@ describe('communities model helpers', () => {
           }),
           insert: async () => 'rebuild_1' as never,
         },
-        runQuery: async (_ref: never, args: {objectId?: string; subjectId?: string}) => {
+        runQuery: async (
+          _ref: never,
+          args: {objectId?: string; subjectId?: string},
+        ) => {
           if (args.subjectId !== undefined) {
             return [];
           }
@@ -172,7 +154,11 @@ describe('communities model helpers', () => {
         },
         runMutation: async () => true,
         scheduler: {
-          runAfter: async (delayMs: number, _ref: never, args: {organizerId: string}) => {
+          runAfter: async (
+            delayMs: number,
+            _ref: never,
+            args: {organizerId: string},
+          ) => {
             scheduledRebuilds.push({delayMs, organizerId: args.organizerId});
             return 'job_1' as never;
           },

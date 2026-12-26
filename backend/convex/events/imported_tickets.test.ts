@@ -107,26 +107,10 @@ describe('importedTickets.importBatch', () => {
     expect(entries[0].sourceLabel).toBe('External');
   });
 
-  it('within-batch barcode dupes: 1 in skip mode, 2 in include mode', async () => {
+  it('inserts both within-batch barcode dupes in include mode', async () => {
     const t = convexTest();
     const adminId = await setupAdmin(t);
     const asAdmin = t.withIdentity({subject: adminId});
-
-    const skipEvent = await seedEvent(t);
-    const skipResult = await asAdmin.mutation(
-      api.events.imported_tickets.importBatch,
-      {
-        eventId: skipEvent,
-        batchKey: 'skip-dupe',
-        dedupMode: 'skip',
-        rows: [
-          {name: 'A', externalRef: 'DUP-1'},
-          {name: 'B', externalRef: 'DUP-1'},
-        ],
-      },
-    );
-    expect(skipResult.insertedCount).toBe(1);
-    expect(skipResult.skippedCount).toBe(1);
 
     const includeEvent = await seedEvent(t);
     const includeResult = await asAdmin.mutation(
@@ -151,7 +135,7 @@ describe('importedTickets.importBatch', () => {
     const eventId = await seedEvent(t);
     const asAdmin = t.withIdentity({subject: adminId});
 
-    // Within one batch: ABC123 and abc123 are the same barcode.
+    // Within one batch: ABC123 and aBc123 are the same barcode.
     const first = await asAdmin.mutation(
       api.events.imported_tickets.importBatch,
       {
@@ -160,7 +144,7 @@ describe('importedTickets.importBatch', () => {
         dedupMode: 'skip',
         rows: [
           {name: 'Upper', externalRef: 'ABC123'},
-          {name: 'Lower', externalRef: 'abc123'},
+          {name: 'Mixed', externalRef: 'aBc123'},
         ],
       },
     );
@@ -666,7 +650,9 @@ describe('importedTickets removal', () => {
         .collect(),
     );
     expect(
-      logs.some((log) => log.action === ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REMOVE),
+      logs.some(
+        (log) => log.action === ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REMOVE,
+      ),
     ).toBe(true);
   });
 

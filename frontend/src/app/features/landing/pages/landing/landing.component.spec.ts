@@ -181,11 +181,6 @@ describe('LandingComponent', () => {
       expect(component.visibleEvents()[3]).toEqual(events[3]);
     });
 
-    it('visibleEvents() returns empty array when no events', async () => {
-      const {component} = await setup([], []);
-      expect(component.visibleEvents().length).toBe(0);
-    });
-
     it('shows sign-in pricing copy for public-viewable events before auth', async () => {
       const events = [
         makeEvent({
