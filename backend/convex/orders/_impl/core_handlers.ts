@@ -28,6 +28,7 @@ import {
   completePrimaryOrderState,
   completeResaleOrderState,
 } from '../../lib/orders/complete';
+import {decrementEventCheckInCount} from '../../lib/events/check_in_counter';
 import {appendFinancialEvent} from '../../lib/orders/financial_events';
 import {findGuestSessionByToken} from '../../lib/guest_sessions/lifecycle';
 import {
@@ -1468,8 +1469,7 @@ export async function applyExternalRefundHandler(
   ).length;
 
   let event =
-    (order.kind === 'primary' && ticketsToRefund.length > 0) ||
-    refundedUsedCount > 0
+    order.kind === 'primary' && ticketsToRefund.length > 0
       ? await ctx.db.get('events', order.eventId)
       : null;
   if (order.kind === 'primary' && ticketsToRefund.length > 0) {
@@ -1488,15 +1488,10 @@ export async function applyExternalRefundHandler(
     }
   }
 
-  // Keep the denormalized checked-in counter aligned with active `used`
-  // tickets when a force-refund invalidates already-checked-in tickets.
-  if (event && refundedUsedCount > 0) {
-    await ctx.db.patch('events', event._id, {
-      checkedInCount: Math.max(
-        0,
-        (event.checkedInCount ?? 0) - refundedUsedCount,
-      ),
-    });
+  // Keep the check-in count aligned with active `used` tickets when a
+  // force-refund invalidates already-checked-in tickets.
+  if (refundedUsedCount > 0) {
+    await decrementEventCheckInCount(ctx, order.eventId, refundedUsedCount);
   }
 
   if (args.refundedBy && args.auditAction) {

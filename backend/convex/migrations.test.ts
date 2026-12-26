@@ -466,4 +466,51 @@ describe('checked-in counter migration', () => {
     }));
     expect(afterSecondRun).toEqual(afterFirstRun);
   });
+
+  it('does not count sharded check-ins twice when the backfill runs after live scans', async () => {
+    const t = convexTest();
+    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'live-scan-admin@example.com',
+      name: 'Live Scan Admin',
+      isRootAdmin: true,
+    })) as Id<'users'>;
+    const organizerId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Live Scan Community', status: 'published'},
+    )) as Id<'organizers'>;
+    const eventId = (await t.mutation(api.testing.events.seedEvent, {
+      title: 'Live Scan Event',
+      date: '2030-01-01',
+      price: 2000,
+      organizerId,
+      status: 'published',
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+    })) as Id<'events'>;
+    const seedTicket = async (status: 'used' | 'valid') =>
+      (await t.mutation(api.testing.tickets.seedTicket, {
+        userId: adminId,
+        eventId,
+        status,
+        tier: 'regular',
+        trustSource: 'open_access',
+      })) as Id<'tickets'>;
+
+    // Two scans the counter never recorded, plus one live scan it did.
+    await seedTicket('used');
+    await seedTicket('used');
+    const liveTicketId = await seedTicket('valid');
+    const asAdmin = t.withIdentity({subject: adminId});
+    await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId: liveTicketId,
+    });
+
+    await runBackfill(t, internal.migrations.backfillEventCheckedInCount);
+
+    const summary = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
+    );
+    expect(summary.checkedIn).toBe(3);
+  });
 });

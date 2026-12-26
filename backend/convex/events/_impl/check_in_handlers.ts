@@ -10,7 +10,11 @@ import {requireUser} from '../../lib/auth_identity';
 import {getAuditRequestFields} from '../../lib/request_metadata';
 import {findMatchingInQuery} from '../../lib/query_scan';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
-import {canEditEvent, canScanEvent} from '../../lib/access';
+import {resolveCheckInAccess} from '../../lib/access';
+import {
+  decrementEventCheckInCount,
+  incrementEventCheckInCount,
+} from '../../lib/events/check_in_counter';
 import {resolveAndCheckInByExternalRef} from './imported_tickets';
 import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
 import {logger} from '../../lib/logger';
@@ -151,7 +155,6 @@ async function loadCheckInAuthorization(
   | {
       success: true;
       event: Doc<'events'>;
-      isEditor: boolean;
       auditSource: CheckInScanSource;
     }
   | {success: false; response: CheckInResult}
@@ -172,10 +175,11 @@ async function loadCheckInAuthorization(
     };
   }
 
-  const [canScan, isEditor] = await Promise.all([
-    canScanEvent(ctx, args.userId, event),
-    canEditEvent(ctx, args.userId, event),
-  ]);
+  const {canScan, isEditor} = await resolveCheckInAccess(
+    ctx,
+    args.userId,
+    event,
+  );
   const auditSource = getScanSource(isEditor);
   if (!canScan) {
     const response =
@@ -188,7 +192,7 @@ async function loadCheckInAuthorization(
     };
   }
 
-  return {success: true, event, isEditor, auditSource};
+  return {success: true, event, auditSource};
 }
 
 /**
@@ -392,22 +396,6 @@ export async function checkIn(
     }
 
     const checkedInAt = Date.now();
-    const [freshTicket, freshEvent] = await Promise.all([
-      ctx.db.get('tickets', ticketId),
-      ctx.db.get('events', ticket.eventId),
-    ]);
-    if (!freshTicket || !isValidTicketStatus(freshTicket.status)) {
-      return failCheckIn({
-        message: freshTicket
-          ? `Ticket status changed to ${freshTicket.status}`
-          : 'Ticket not found',
-      });
-    }
-    if (!freshEvent) {
-      return failCheckIn({
-        message: 'Event not found',
-      });
-    }
 
     const [, , ticketUser] = await Promise.all([
       ctx.db.patch('tickets', ticketId, {
@@ -417,17 +405,14 @@ export async function checkIn(
         ...buildTicketRosterProjection({
           ticketId,
           status: 'used',
-          attendeeName: freshTicket.rosterAttendeeName ?? null,
-          email: freshTicket.rosterEmail ?? null,
+          attendeeName: ticket.rosterAttendeeName ?? null,
+          email: ticket.rosterEmail ?? null,
           checkedInByName: user?.name ?? null,
         }),
       }),
-      ctx.db.patch('events', freshTicket.eventId, {
-        checkedInCount: (freshEvent.checkedInCount ?? 0) + 1,
-        lastCheckInAt: checkedInAt,
-      }),
-      freshTicket.userId
-        ? ctx.db.get('users', freshTicket.userId)
+      incrementEventCheckInCount(ctx, ticket.eventId),
+      ticket.userId
+        ? ctx.db.get('users', ticket.userId)
         : Promise.resolve(null),
     ]);
 
@@ -439,8 +424,8 @@ export async function checkIn(
         adminId: userId,
         action: 'ticket.check-in',
         ...auditFields,
-        eventId: freshTicket.eventId,
-        organizerId: freshEvent.organizerId,
+        eventId: ticket.eventId,
+        organizerId: event.organizerId,
         source: auditSource,
       },
     );
@@ -595,7 +580,7 @@ export async function revertCheckIn(
   });
   if (!authorization.success) return authorization.response;
 
-  const {isEditor} = authorization;
+  const {event, auditSource} = authorization;
 
   if (!isUsedTicketStatus(ticket.status)) {
     return {
@@ -604,42 +589,21 @@ export async function revertCheckIn(
     };
   }
 
-  const auditSource = isEditor ? 'admin-ui' : 'door-scanner';
-
-  const [freshTicket, freshEvent] = await Promise.all([
-    ctx.db.get('tickets', args.ticketId),
-    ctx.db.get('events', ticket.eventId),
-  ]);
-
-  if (!freshTicket || !isUsedTicketStatus(freshTicket.status)) {
-    return {
-      success: false,
-      message: freshTicket
-        ? `Ticket status changed to ${freshTicket.status}`
-        : 'Ticket not found',
-    };
-  }
-
-  if (!freshEvent) {
-    return {success: false, message: 'Event not found'};
-  }
-
-  await ctx.db.patch('tickets', args.ticketId, {
-    status: 'valid',
-    checkedInBy: undefined,
-    checkedInAt: undefined,
-    ...buildTicketRosterProjection({
-      ticketId: args.ticketId,
+  await Promise.all([
+    ctx.db.patch('tickets', args.ticketId, {
       status: 'valid',
-      attendeeName: freshTicket.rosterAttendeeName ?? null,
-      email: freshTicket.rosterEmail ?? null,
-      checkedInByName: null,
+      checkedInBy: undefined,
+      checkedInAt: undefined,
+      ...buildTicketRosterProjection({
+        ticketId: args.ticketId,
+        status: 'valid',
+        attendeeName: ticket.rosterAttendeeName ?? null,
+        email: ticket.rosterEmail ?? null,
+        checkedInByName: null,
+      }),
     }),
-  });
-
-  await ctx.db.patch('events', freshTicket.eventId, {
-    checkedInCount: Math.max(0, (freshEvent.checkedInCount ?? 0) - 1),
-  });
+    decrementEventCheckInCount(ctx, ticket.eventId),
+  ]);
 
   const auditFields = await getAuditRequestFields(ctx);
   await ctx.scheduler.runAfter(
@@ -649,8 +613,8 @@ export async function revertCheckIn(
       adminId: userId,
       action: ADMIN_AUDIT_ACTIONS.TICKET_CHECK_IN_REVERT,
       ...auditFields,
-      eventId: freshTicket.eventId,
-      organizerId: freshEvent.organizerId,
+      eventId: ticket.eventId,
+      organizerId: event.organizerId,
       source: auditSource,
     },
   );

@@ -2,10 +2,9 @@ import {internal} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {
-  canEditEvent,
-  canScanEvent,
   requireEventForEdit,
   requireEventForRoster,
+  resolveCheckInAccess,
 } from '../../lib/access';
 import {requireUser} from '../../lib/auth_identity';
 import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
@@ -508,10 +507,7 @@ export async function checkIn(
     return {success: false, message: 'Imported ticket not found'};
   }
 
-  const [canScan, isEditor] = await Promise.all([
-    canScanEvent(ctx, userId, event),
-    canEditEvent(ctx, userId, event),
-  ]);
+  const {canScan, isEditor} = await resolveCheckInAccess(ctx, userId, event);
   if (!canScan) {
     return {success: false, message: 'Imported ticket not found'};
   }
@@ -520,8 +516,7 @@ export async function checkIn(
 }
 
 export type ResolveImportedByRefResult =
-  | {matched: false}
-  | {matched: true; result: ImportedCheckInResult};
+  {matched: false} | {matched: true; result: ImportedCheckInResult};
 
 /**
  * Scanner external fallback. Exact-matches the trimmed payload against
@@ -562,10 +557,11 @@ export async function resolveAndCheckInByExternalRef(
   if (!event) {
     return {matched: false};
   }
-  const [canScan, isEditor] = await Promise.all([
-    canScanEvent(ctx, args.userId, event),
-    canEditEvent(ctx, args.userId, event),
-  ]);
+  const {canScan, isEditor} = await resolveCheckInAccess(
+    ctx,
+    args.userId,
+    event,
+  );
   if (!canScan) {
     // Contained: an unauthorized caller learns nothing about the imported set.
     return {matched: false};
