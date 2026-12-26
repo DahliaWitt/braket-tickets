@@ -9,7 +9,6 @@ import {
   computed,
   ChangeDetectionStrategy,
 } from '@angular/core';
-import {ConvexError} from 'convex/values';
 import {
   MembersService,
   type MemberWithApplication,
@@ -17,6 +16,8 @@ import {
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {AuthService} from '@/core/services/auth.service';
 import {injectPaginatedQuery, skipToken} from 'convex-angular';
+import {ConvexError} from 'convex/values';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
@@ -91,6 +92,8 @@ export class AdminMembersTableComponent {
   /** Debounced signal sent to the Convex query. */
   private readonly debouncedSearch = signal<string | undefined>(undefined);
 
+  private readonly convexAuthSettled = injectConvexAuthSettled();
+
   // NOTE: injectPaginatedQuery always sends paginationOpts even when searching.
   // The backend ignores them when a search term is present and returns a single
   // non-paginated page (isDone: true). This is inherent to the paginated query
@@ -100,7 +103,9 @@ export class AdminMembersTableComponent {
     () => {
       const orgId = this.organizerId();
       const search = this.debouncedSearch();
-      return orgId ? {organizerId: orgId, search} : skipToken;
+      return orgId && this.convexAuthSettled()
+        ? {organizerId: orgId, search}
+        : skipToken;
     },
     {
       initialNumItems: this.pageSize,
@@ -118,9 +123,12 @@ export class AdminMembersTableComponent {
 
   members = this.membersQuery.results;
   isDone = this.membersQuery.isExhausted;
+  canLoadMore = this.membersQuery.canLoadMore;
   isLoadingMore = this.membersQuery.isLoadingMore;
 
-  isLoading = this.membersQuery.isLoadingFirstPage;
+  readonly isLoading = computed(
+    () => !this.convexAuthSettled() || this.membersQuery.isLoadingFirstPage(),
+  );
 
   readonly activeMembers = computed(() =>
     this.members().filter((member) => this.hasCommunityAccess(member)),

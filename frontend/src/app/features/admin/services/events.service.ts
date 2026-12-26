@@ -4,16 +4,9 @@ import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {logger} from '@/utils/logger';
 import {type FunctionArgs, type FunctionReturnType} from 'convex/server';
-import {compareEventDatesDescending} from '@/features/admin/utils/event-date.utils';
 import {getAcceptedImageFormatsMessage} from '@/features/admin/utils/image-upload-policy';
 import {isNonRetryableReadError, retryWithDelays} from '@/utils/async-control';
-import {
-  type AdminEventListItem,
-  type EditableEvent,
-  type EventDetail,
-  type EventListItem,
-  type UpcomingEvent,
-} from '@/core/models/event.types';
+import {type EditableEvent} from '@/core/models/event.types';
 
 type CreateEventArgs = FunctionArgs<typeof api.events.management.create>;
 type UpdateEventArgs = FunctionArgs<typeof api.events.management.update>;
@@ -58,62 +51,7 @@ export class EventsService {
   private convex = injectConvex();
 
   /**
-   * Fetches upcoming events (today or later).
-   * The date cutoff is computed server-side using the platform timezone
-   * (`America/Los_Angeles`) so results are consistent across all clients.
-   *
-   * @returns Array of upcoming events sorted by date
-   */
-  getUpcoming(): Promise<UpcomingEvent[]> {
-    return this.convex.query(api.events.public.upcoming, {});
-  }
-
-  /**
-   * Fetches all public events, sorted by date (newest first).
-   *
-   * @returns Array of all events
-   */
-  getAll(): Promise<EventListItem[]> {
-    return this.convex
-      .query(api.events.public.list, {})
-      .then((events) =>
-        events.toSorted((a, b) => compareEventDatesDescending(a.date, b.date)),
-      );
-  }
-
-  /**
-   * Fetches all events for admin view, including drafts and hidden events.
-   * Requires admin authentication.
-   *
-   * @returns Array of all events sorted by date (newest first)
-   */
-  getAdminAll(): Promise<AdminEventListItem[]> {
-    return this.convex
-      .query(api.events.management.adminList, {})
-      .then((events) =>
-        events.toSorted((a, b) => compareEventDatesDescending(a.date, b.date)),
-      );
-  }
-
-  /**
-   * Fetches a single event by ID.
-   *
-   * @param id - The event ID
-   * @returns The event details
-   * @throws Error if event is not found
-   */
-  getOne(id: string): Promise<EventDetail> {
-    return this.convex
-      .query(api.events.public.get, {id: id as Id<'events'>})
-      .then((event) => {
-        if (!event) throw new Error('Event not found');
-        return event;
-      });
-  }
-
-  /**
    * Fetches a single event for editing — enforces community admin authorization.
-   * Use this instead of getOne() in admin edit flows to prevent cross-community access.
    */
   getOneForEdit(id: string): Promise<EditableEvent> {
     return retryWithDelays({
@@ -127,42 +65,6 @@ export class EventsService {
         return attemptIndex < EVENT_READ_RETRY_DELAYS_MS.length - 1;
       },
     });
-  }
-
-  /**
-   * Fetches ticket availability information for a single event.
-   * Includes total tickets, sold count, remaining, and user's ticket count.
-   *
-   * @param id - The event ID
-   * @returns Availability info including ticket counts and sales status, or null if event not found
-   */
-  getAvailability(id: string): Promise<EventAvailability> {
-    return this.convex.query(api.events.public.getAvailability, {
-      eventId: id as Id<'events'>,
-      now: Math.floor(Date.now() / 60000) * 60000,
-    });
-  }
-
-  /**
-   * Creates a new event without a poster image.
-   * Use createWithPoster() when uploading a poster.
-   *
-   * @param args - Event creation arguments (title, date, venue, etc.)
-   * @returns The created event
-   */
-  create(args: CreateEventArgs): Promise<Id<'events'>> {
-    return this.convex.mutation(api.events.management.create, args);
-  }
-
-  /**
-   * Updates an existing event without changing the poster.
-   * Use updateWithPoster() when uploading a new poster.
-   *
-   * @param args - Event update arguments including the event ID
-   * @returns Resolves when the update completes
-   */
-  async update(args: UpdateEventArgs): Promise<void> {
-    await this.convex.mutation(api.events.management.update, args);
   }
 
   /**

@@ -12,6 +12,7 @@ import {
   type Signal,
 } from '@angular/core';
 import {injectQueries, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {
   VettingTrustLinksService,
   type TrustLink,
@@ -329,6 +330,7 @@ export class SharedVettingTableComponent {
   private dialogService = inject(BraDialogService);
   private trustLinksService = inject(VettingTrustLinksService);
   private viewContainerRef = inject(ViewContainerRef);
+  private readonly convexAuthSettled = injectConvexAuthSettled();
 
   /** Template for the create trust link dialog content (org selector) */
   private readonly createTrustLinkTemplate = viewChild.required<
@@ -342,6 +344,13 @@ export class SharedVettingTableComponent {
    */
   private readonly queries = injectQueries(
     () => {
+      if (!this.convexAuthSettled()) {
+        return {
+          communities: skipToken,
+          outgoing: skipToken,
+          incoming: skipToken,
+        };
+      }
       const orgId = this.effectiveOrganizerId();
       return {
         communities: {query: api.communities.list.list, args: {}},
@@ -423,7 +432,9 @@ export class SharedVettingTableComponent {
     () => (this.queries.results().outgoing ?? []) as OutgoingTrustLink[],
   );
   readonly outgoingLoading = computed(
-    () => this.queries.statuses().outgoing === 'pending',
+    () =>
+      !this.convexAuthSettled() ||
+      this.queries.statuses().outgoing === 'pending',
   );
 
   /** Incoming trust links - links trusting THIS organizer */
@@ -431,7 +442,9 @@ export class SharedVettingTableComponent {
     () => this.queries.results().incoming ?? [],
   );
   readonly incomingLoading = computed(
-    () => this.queries.statuses().incoming === 'pending',
+    () =>
+      !this.convexAuthSettled() ||
+      this.queries.statuses().incoming === 'pending',
   );
 
   /** Organizers available for creating new trust links (excludes self + already linked) */

@@ -45,35 +45,6 @@ describe('EventsService', () => {
     service = TestBed.inject(EventsService);
   });
 
-  describe('getAll', () => {
-    it('should return a list of mapped events', async () => {
-      convexClientMock.client.query.mockResolvedValue(mockEvents);
-
-      const events = await service.getAll();
-
-      expect(events.length).toBe(1);
-      expect(events[0]._id).toBe('1');
-      expect(convexClientMock.client.query).toHaveBeenCalledWith(
-        api.events.public.list,
-        {},
-      );
-    });
-  });
-
-  describe('getUpcoming', () => {
-    it('should call upcoming query with no arguments (cutoff is server-side)', async () => {
-      convexClientMock.client.query.mockResolvedValue(mockEvents);
-
-      const events = await service.getUpcoming();
-
-      expect(events.length).toBe(1);
-      expect(convexClientMock.client.query).toHaveBeenCalledWith(
-        api.events.public.upcoming,
-        {},
-      );
-    });
-  });
-
   describe('getOneForEdit', () => {
     it('should fetch an event through the admin edit query', async () => {
       convexClientMock.client.query.mockResolvedValue(mockEvents[0]);

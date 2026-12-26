@@ -4,7 +4,6 @@ import {VettingComponent} from './vetting.component';
 import {AuthService} from '@/core/services/auth.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {CommunitiesService} from '@/core/services/communities.service';
-import {DashboardDataService} from '@/features/dashboard/services/dashboard-data.service';
 import {Router, provideRouter} from '@angular/router';
 import {VettingComponentHarness} from './vetting.component.harness';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
@@ -36,7 +35,6 @@ describe('VettingComponent', () => {
   let vettingAuthSettled: WritableSignal<boolean>;
   let appsServiceMock: unknown;
   let communitiesServiceMock: unknown;
-  let dashboardDataMock: unknown;
   let router: Router;
   let mockConvexClient: MockConvexClient;
 
@@ -220,10 +218,6 @@ describe('VettingComponent', () => {
       }),
     };
 
-    dashboardDataMock = {
-      triggerRefresh: vi.fn(),
-    };
-
     await TestBed.configureTestingModule({
       imports: [VettingComponent],
       providers: [
@@ -231,7 +225,6 @@ describe('VettingComponent', () => {
         {provide: AuthService, useValue: authServiceMock},
         {provide: ApplicationsService, useValue: appsServiceMock},
         {provide: CommunitiesService, useValue: communitiesServiceMock},
-        {provide: DashboardDataService, useValue: dashboardDataMock},
         {provide: CONVEX, useValue: mockConvexClient},
       ],
     }).compileComponents();

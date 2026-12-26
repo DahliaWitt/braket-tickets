@@ -617,6 +617,7 @@ cd /Users/dwitt/Workspace/braket-tickets
 
 DOPPLER_CONFIG=stg pnpm sync:env:dev
 doppler run --project braket-tickets --config stg -- pnpm convex deploy
+doppler run --project braket-tickets --config stg -- pnpm convex run migrations:runPostDeployMigrations
 ```
 
 If a dev deploy is blocked by a schema narrowing and the team has decided to discard all dev data, clear the currently deployed data before deploying the narrowed schema:

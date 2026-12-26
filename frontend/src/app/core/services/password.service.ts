@@ -12,7 +12,7 @@ import {BrowserPlatformService} from './browser-platform.service';
  * Pure Better Auth / Convex calls with no session state dependencies.
  *
  * Note: `confirmVerification` lives in AuthService because it writes
- * to the private session signal and calls updateConvexAuth().
+ * to the private session signal and calls `notifyConvexAuthChanged()`.
  */
 @Injectable({
   providedIn: 'root',

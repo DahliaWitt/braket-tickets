@@ -3941,25 +3941,6 @@ export declare const api: {
           updated?: string;
         }>
       >;
-      list: FunctionReference<
-        "query",
-        "public",
-        { organizerId?: Id<"organizers"> },
-        Array<{
-          _creationTime: number;
-          _id: Id<"users">;
-          authEmailVerified?: boolean;
-          betterAuthUserId?: string;
-          email?: string;
-          emailVerificationTime?: number;
-          globalMarketingOptOut?: boolean;
-          image?: string;
-          name?: string;
-          pendingEmail?: string;
-          socialSignupCompletionRequired?: boolean;
-          termsAcceptedAt?: number;
-        }>
-      >;
       listWithApplications: FunctionReference<
         "query",
         "public",
@@ -4022,25 +4003,6 @@ export declare const api: {
         "public",
         { organizerId: Id<"organizers">; userId: Id<"users"> },
         null
-      >;
-      search: FunctionReference<
-        "query",
-        "public",
-        { organizerId?: Id<"organizers">; query: string },
-        Array<{
-          _creationTime: number;
-          _id: Id<"users">;
-          authEmailVerified?: boolean;
-          betterAuthUserId?: string;
-          email?: string;
-          emailVerificationTime?: number;
-          globalMarketingOptOut?: boolean;
-          image?: string;
-          name?: string;
-          pendingEmail?: string;
-          socialSignupCompletionRequired?: boolean;
-          termsAcceptedAt?: number;
-        }>
       >;
       setDefaultCommunityAdminOrganizer: FunctionReference<
         "mutation",

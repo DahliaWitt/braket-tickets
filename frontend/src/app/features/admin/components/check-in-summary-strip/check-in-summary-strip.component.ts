@@ -2,10 +2,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
   input,
 } from '@angular/core';
 import {injectQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {logger} from '@/utils/logger';
@@ -153,15 +153,35 @@ export class CheckInSummaryStripComponent {
   readonly eventId = input.required<Id<'events'>>();
   readonly mode = input.required<CheckInMode>();
 
+  private readonly convexAuthSettled = injectConvexAuthSettled();
+
   private readonly summaryQuery = injectQuery(
     api.events.analytics.getEventCheckInSummary,
-    () => ({eventId: this.eventId()}),
+    () => (this.convexAuthSettled() ? {eventId: this.eventId()} : skipToken),
+    {
+      onError: (err) => {
+        logger.error(
+          '[CheckInSummaryStrip] Failed to load check-in summary',
+          err,
+        );
+      },
+    },
   );
 
   private readonly postMortemQuery = injectQuery(
     api.events.analytics.getEventCheckInPostMortem,
     () =>
-      this.mode() === 'post-event' ? {eventId: this.eventId()} : skipToken,
+      this.convexAuthSettled() && this.mode() === 'post-event'
+        ? {eventId: this.eventId()}
+        : skipToken,
+    {
+      onError: (err) => {
+        logger.error(
+          '[CheckInSummaryStrip] Failed to load check-in post-mortem',
+          err,
+        );
+      },
+    },
   );
 
   readonly summary = computed(() => this.summaryQuery.data() ?? null);
@@ -180,16 +200,4 @@ export class CheckInSummaryStripComponent {
   });
 
   readonly formatHour = formatHour;
-
-  constructor() {
-    effect(() => {
-      const err = this.summaryQuery.error();
-      if (err) {
-        logger.error(
-          '[CheckInSummaryStrip] Failed to load check-in summary',
-          err,
-        );
-      }
-    });
-  }
 }
