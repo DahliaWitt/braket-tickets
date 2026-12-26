@@ -92,7 +92,6 @@ export class ZardCardComponent {
   readonly zActionAriaLabel = input<string>();
   readonly zDescription = input<string | TemplateRef<void>>();
   readonly zTitle = input<string | TemplateRef<void>>();
-  readonly zVariant = input<'default' | 'horizontal'>('default');
 
   readonly zActionClick = output();
 
@@ -100,7 +99,7 @@ export class ZardCardComponent {
   protected readonly descriptionId = generateId('card-description');
 
   protected readonly classes = computed(() =>
-    mergeClasses(cardVariants({ zVariant: this.zVariant() }), this.class()),
+    mergeClasses(cardVariants(), this.class()),
   );
   protected readonly bodyClasses = computed(() => mergeClasses(cardBodyVariants()));
   protected readonly footerClasses = computed(() =>
