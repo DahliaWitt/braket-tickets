@@ -4,7 +4,6 @@ export class EventPosterUploaderHarness extends ComponentHarness {
   static hostSelector = 'app-event-poster-uploader';
 
   private getUploadZone = this.locatorFor('[data-testid="poster-upload-zone"]');
-  private getBrowseHint = this.locatorFor('[data-testid="poster-browse-hint"]');
   private getPreviewImage = this.locatorForOptional(
     '[data-testid="poster-preview-image"]',
   );
@@ -106,14 +105,6 @@ export class EventPosterUploaderHarness extends ComponentHarness {
   async isFileInputDisabled(): Promise<boolean> {
     const input = await this.getFileInput();
     return input.getProperty<boolean>('disabled');
-  }
-
-  async browseHintUsesOpaqueMutedText(): Promise<boolean> {
-    const hint = await this.getBrowseHint();
-    return (
-      (await hint.hasClass('text-muted-foreground')) &&
-      !(await hint.hasClass('text-muted-foreground/60'))
-    );
   }
 
   async clickClear(): Promise<void> {

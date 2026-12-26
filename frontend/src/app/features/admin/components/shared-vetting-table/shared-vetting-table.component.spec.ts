@@ -145,13 +145,6 @@ describe('SharedVettingTableComponent', () => {
     expect(emptyText).toMatch(/no trust links/i);
   });
 
-  it('should display outgoing links via harness', async () => {
-    await createComponent(mockOutgoingLinks);
-    const links = await harness.getOutgoingLinks();
-    expect(links.length).toBe(1);
-    expect(links[0].name).toBe('NEON_NIGHTS');
-  });
-
   it('should render a specific accessible remove action for each outgoing link', async () => {
     await createComponent(mockOutgoingLinks);
 

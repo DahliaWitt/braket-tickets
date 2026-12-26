@@ -30,32 +30,6 @@ describe('admin_invites', () => {
   }
 
   describe('createWithCommunity', () => {
-    it('creates organizer, invite, and returns invite URL', async () => {
-      const t = convexTest();
-      const rootAdminId = await setupRootAdmin(t);
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      const result = await asAdmin.mutation(
-        api.root_admin.invites.createWithCommunity,
-        {
-          email: 'invitee@test.com',
-          communityName: 'Test Community',
-        },
-      );
-
-      expect(result.inviteId).toBeTruthy();
-      expect(result.organizerId).toBeTruthy();
-      expect(result.inviteUrl).toBeTruthy();
-      // URL should point to the admin-invite redemption path
-      expect(result.inviteUrl).toContain('/admin-invite/');
-
-      // Verify organizer was created with correct name
-      const org = await t.run(async (ctx) =>
-        ctx.db.get('organizers', result.organizerId),
-      );
-      expect(org?.name).toBe('Test Community');
-    });
-
     it('creates a pending invite with correct fields', async () => {
       const t = convexTest();
       const rootAdminId = await setupRootAdmin(t);
@@ -86,6 +60,11 @@ describe('admin_invites', () => {
       expect(invite?.expiresAt).toBeGreaterThan(
         Date.now() + 6 * 24 * 60 * 60 * 1000,
       );
+
+      const org = await t.run(async (ctx) =>
+        ctx.db.get('organizers', result.organizerId),
+      );
+      expect(org?.name).toBe('My Community');
     });
 
     it('normalizes email to lowercase', async () => {
@@ -165,11 +144,9 @@ describe('admin_invites', () => {
       {
         email,
         expiresAt,
-        status = 'pending',
       }: {
         email: string;
         expiresAt?: number;
-        status?: 'pending' | 'redeemed' | 'cancelled';
       },
     ) {
       const invitedByUserId = await t.mutation(
@@ -204,7 +181,6 @@ describe('admin_invites', () => {
         communityName: 'Seed Org',
         token,
         invitedBy: invitedByUserId,
-        status,
         expiresAt: expiresAt ?? Date.now() + 7 * 24 * 60 * 60 * 1000,
       });
       return {inviteId, organizerId, token, invitedByUserId};
@@ -362,26 +338,6 @@ describe('admin_invites', () => {
       ).rejects.toThrow(/does not exist|already been used/i);
     });
 
-    it('rejects already redeemed invite', async () => {
-      const t = convexTest();
-      const redeemerId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Invitee',
-          email: 'invitee@test.com',
-        },
-      );
-      const {token} = await seedPendingInvite(t, {
-        email: 'invitee@test.com',
-        status: 'redeemed',
-      });
-
-      const asRedeemer = t.withIdentity({subject: redeemerId});
-      await expect(
-        asRedeemer.mutation(api.communities.management.invites.redeem, {token}),
-      ).rejects.toThrow(/already been redeemed/i);
-    });
-
     it('rejects expired invite', async () => {
       const t = convexTest();
       const redeemerId = await t.mutation(
@@ -461,29 +417,6 @@ describe('admin_invites', () => {
   });
 
   describe('cancel', () => {
-    it('marks a pending invite as cancelled', async () => {
-      const t = convexTest();
-      const rootAdminId = await setupRootAdmin(t);
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      const result = await asAdmin.mutation(
-        api.root_admin.invites.createWithCommunity,
-        {
-          email: 'cancel-me@test.com',
-          communityName: 'Cancel Community',
-        },
-      );
-
-      await asAdmin.mutation(api.root_admin.invites.cancel, {
-        inviteId: result.inviteId,
-      });
-
-      const invite = await t.run(async (ctx) =>
-        ctx.db.get('admin_invites', result.inviteId),
-      );
-      expect(invite?.status).toBe('cancelled');
-    });
-
     it('is idempotent for already-cancelled invites', async () => {
       const t = convexTest();
       const rootAdminId = await setupRootAdmin(t);

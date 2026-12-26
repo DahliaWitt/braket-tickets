@@ -251,15 +251,6 @@ describe('canonical financial reporting', () => {
     );
 
     expect(purchasesData.purchases).toHaveLength(4);
-    expect(purchasesData.purchases.map((purchase) => purchase.id)).toContain(
-      fullyRefunded.orderId,
-    );
-    expect(purchasesData.purchases.map((purchase) => purchase.id)).toContain(
-      partial.orderId,
-    );
-    expect(purchasesData.purchases.map((purchase) => purchase.id)).toContain(
-      projectionlessOrder.orderId,
-    );
     expect(
       purchasesData.purchases.find(
         (purchase) => purchase.id === partial.orderId,

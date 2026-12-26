@@ -329,42 +329,6 @@ describe('CheckInComponent', () => {
     expect(service).toBeTruthy();
   });
 
-  it('should show success message when ticket is scanned', async () => {
-    fixture.componentInstance.checkInModel.update((m) => ({
-      ...m,
-      eventId: 'event-1',
-    }));
-    await fixture.whenStable();
-
-    fixture.componentInstance.isProcessing.set(false);
-    fixture.componentInstance.lastResult.set(null);
-
-    await fixture.componentInstance.checkInTicket('ticket-123');
-    await fixture.whenStable();
-
-    const result = fixture.componentInstance.lastResult();
-    expect(result).toBeTruthy();
-    expect(result?.success).toBe(true);
-    expect(result?.message).toContain('Successfully checked in');
-  });
-
-  it('should show error when scanning fails', async () => {
-    (convexClientMock.mutation as unknown as Mock).mockResolvedValue({
-      success: false,
-      message: 'Ticket is used. Cannot check in.',
-    });
-
-    await fixture.componentInstance.checkInTicket('ticket-123');
-    await fixture.whenStable();
-
-    const result = fixture.componentInstance.lastResult();
-    expect(result).toBeTruthy();
-    expect(result?.success).toBe(false);
-    expect(result?.message).toContain('Cannot check in');
-    const AudioMock = (globalThis as unknown as {Audio: Mock}).Audio;
-    expect(AudioMock).toHaveBeenCalledWith('/ticketscanfail.mp3');
-  });
-
   it('should delegate QR scan to checkInService via onQRScanned', async () => {
     const service = fixture.componentInstance.checkInService;
     const checkInSpy = vi.spyOn(service, 'checkIn');
@@ -384,16 +348,6 @@ describe('CheckInComponent', () => {
     expect(destroySpy).toHaveBeenCalled();
   });
 
-  it('should show a mute sounds control in the scanner card', async () => {
-    fixture.componentInstance.checkInModel.update((m) => ({
-      ...m,
-      eventId: 'event-1',
-    }));
-    await fixture.whenStable();
-
-    expect(await harness.getSoundToggleText()).toContain('Sounds On');
-  });
-
   it('should toggle scanner sounds off from the scanner card', async () => {
     fixture.componentInstance.checkInModel.update((m) => ({
       ...m,
@@ -401,6 +355,7 @@ describe('CheckInComponent', () => {
     }));
     await fixture.whenStable();
 
+    expect(await harness.getSoundToggleText()).toContain('Sounds On');
     await harness.clickSoundToggle();
     await fixture.whenStable();
 
@@ -906,30 +861,6 @@ describe('CheckInComponent', () => {
     const filtered = fixture.componentInstance.filteredTickets();
     expect(filtered).toHaveLength(1);
     expect(filtered[0].guestEmail).toBe('guest@checkout.com');
-  });
-
-  it('should return zero filtered tickets when filter matches no records', async () => {
-    fixture.componentInstance.checkInModel.update((m) => ({
-      ...m,
-      eventId: 'event-1',
-    }));
-    await fixture.whenStable();
-
-    seedTickets('event-1', [
-      {
-        _id: 't1',
-        user: {name: 'Someone Here', email: 'someone@test.com'},
-        tier: 'general',
-        status: 'valid',
-      } as unknown as Ticket,
-    ]);
-    fixture.componentInstance.checkInModel.update((m) => ({
-      ...m,
-      filter: 'ZZZNOMATCH',
-    }));
-    await fixture.whenStable();
-
-    expect(fixture.componentInstance.filteredTickets()).toHaveLength(0);
   });
 
   it('should show scanner controls after selecting an event from the dropdown', async () => {

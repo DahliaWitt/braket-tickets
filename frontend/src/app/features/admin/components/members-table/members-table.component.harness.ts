@@ -140,10 +140,6 @@ export class AdminMembersTableHarness extends ComponentHarness {
     return (await input.getProperty<string>('value')) ?? '';
   }
 
-  async hasSearchInput(): Promise<boolean> {
-    return (await this.getSearchInputEl()) !== null;
-  }
-
   private getFilterButtonEls = this.locatorForAll(
     '[data-testid="member-filter"] button',
   );

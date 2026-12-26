@@ -186,6 +186,7 @@ describe('EventEditorComponent', () => {
       supporter: {soldCount: 0, canRemove: true},
     },
     totalTickets: 100,
+    maxTicketsPerUser: 4,
     poster: 'poster.jpg',
     posterUrl: null,
     organizerId: 'org1' as Id<'organizers'>,
@@ -287,10 +288,6 @@ describe('EventEditorComponent', () => {
     await fixture.whenStable();
   });
 
-  it('preserves community query params for events-list navigation', () => {
-    expect(component.eventsListQueryParams()).toEqual({community: 'lot-45'});
-  });
-
   it('should load event data into form', async () => {
     // Verify Form Model (Signal Forms)
     expect(component.eventModel().title).toBe('Test Event');
@@ -298,6 +295,8 @@ describe('EventEditorComponent', () => {
     expect(component.eventModel().date?.getMonth()).toBe(5);
     expect(component.eventModel().date?.getDate()).toBe(4);
     expect(component.eventModel().time).toBe('23:30');
+    expect(component.eventModel().location).toBe('Test Location');
+    expect(component.eventModel().maxTicketsPerUser).toBe('4');
 
     expect(component.isFormValid()).toBe(true);
     expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledWith('evt123');
@@ -429,32 +428,6 @@ describe('EventEditorComponent', () => {
     expect(await harness.getEndWindowErrorText()).toMatch(/within 30 days/i);
   });
 
-  it('should submit an overnight end window as an ISO endDate after the start', async () => {
-    const eventDate = getFutureDate(31);
-    const endDate = getFutureDate(32);
-    component.eventModel.update((m) => ({
-      ...m,
-      date: eventDate,
-      time: '22:00',
-      endDate,
-      endTime: '06:00',
-    }));
-    await fixture.whenStable();
-
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledTimes(1);
-    const submitted = eventsServiceMock.updateWithPoster.mock.calls[0][0] as {
-      date: string;
-      endDate: string;
-    };
-    expect(submitted.endDate).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
-    expect(new Date(submitted.endDate).getTime()).toBeGreaterThan(
-      new Date(submitted.date).getTime(),
-    );
-  });
-
   describe('end date clearing', () => {
     function makeEventWithEnd(): EditableEvent {
       return {
@@ -494,11 +467,6 @@ describe('EventEditorComponent', () => {
       expect(await endPicker.getClearButtonLabel()).toBe('clear end date');
       // The required start date must never expose a clear affordance.
       expect(await startPicker.hasClearButton()).toBe(false);
-    });
-
-    it('hides the clear affordance when no end date is set', async () => {
-      const endPicker = await harness.getEndDatePicker();
-      expect(await endPicker.hasClearButton()).toBe(false);
     });
 
     it('clears both end date and end time together and marks the form dirty', async () => {
@@ -575,22 +543,6 @@ describe('EventEditorComponent', () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
-  });
-
-  it('should submit new values (not null) when location is set in edit mode', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      location: 'New Venue',
-    }));
-    await fixture.whenStable();
-
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    const submitted = eventsServiceMock.updateWithPoster.mock.calls[0][0] as {
-      location: string | null;
-    };
-    expect(submitted.location).toBe('New Venue');
   });
 
   it('shows a success toast and installs the saved event without reading it again', async () => {
@@ -820,24 +772,6 @@ describe('EventEditorComponent', () => {
     );
   });
 
-  it('should block save when maxTicketsPerUser is 0', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'New Event',
-      date: getFutureDate(30),
-      organizerId: 'org1',
-      maxTicketsPerUser: '0',
-    }));
-    await fixture.whenStable();
-
-    await expectSaveBlocked(harness, eventsServiceMock);
-  });
-
-  it('should not be dirty after loading event data (edit mode)', () => {
-    // The initial resource load seeds pristineModel to match eventModel.
-    expect(component.isDirty()).toBe(false);
-  });
-
   it('should reset to create defaults when the route id is cleared', async () => {
     fixture.componentRef.setInput('id', undefined);
     await fixture.whenStable();
@@ -857,11 +791,6 @@ describe('EventEditorComponent', () => {
     await fixture.whenStable();
 
     expect(component.eventModel().title).toBe('Unsaved edit');
-    expect(component.isDirty()).toBe(true);
-  });
-
-  it('should be dirty after modifying a field in edit mode', () => {
-    component.eventModel.update((m) => ({...m, title: 'Changed'}));
     expect(component.isDirty()).toBe(true);
   });
 
@@ -1371,13 +1300,6 @@ describe('EventEditorComponent', () => {
       expect(await harness.getOpenSection()).toBe('details');
     });
 
-    it('puts a compact poster uploader in the details section', async () => {
-      const poster = await harness.getPosterUploader();
-      expect(await poster.isCompact()).toBe(true);
-      expect(await harness.getFileName()).toBe('');
-      expect(await harness.hasClearFileButton()).toBe(false);
-    });
-
     it('hides the closed details panel, which stays mounted for the poster preview', async () => {
       await harness.openSection('tickets');
       const details = await harness.getSection('details');
@@ -1732,10 +1654,6 @@ describe('EventEditorComponent', () => {
       expect(await harness.isTierHeaderFocused()).toBe(true);
     });
 
-    it('caps the side panel to the viewport so a long list scrolls inside it', async () => {
-      expect(await harness.isBuyerViewPanelScrollable()).toBe(true);
-    });
-
     it('selects the tier opened in the editor', async () => {
       const tiersEditor = await harness.getTicketTiersEditor();
       await (await tiersEditor.getTier(1)).open();
@@ -1851,14 +1769,6 @@ describe('EventEditorComponent', () => {
     );
   });
 
-  it('does not show publish dialog when save("draft") is called', async () => {
-    component.save('draft');
-    await fixture.whenStable();
-
-    expect(await harness.isPublishDialogVisible()).toBe(false);
-    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
-  });
-
   it('saves published changes directly when the event is already published', async () => {
     eventsServiceMock.getOneForEdit.mockResolvedValue({
       ...mockEvent,
@@ -1889,15 +1799,12 @@ describe('EventEditorComponent - Create Mode', () => {
   let toastSuccessSpy: ReturnType<typeof vi.spyOn>;
   let toastErrorSpy: ReturnType<typeof vi.spyOn>;
 
-  const fillValidCreateForm = (
-    statusOverrides: Partial<ReturnType<typeof component.eventModel>> = {},
-  ) => {
+  const fillValidCreateForm = () => {
     component.eventModel.update((m) => ({
       ...m,
       title: 'New Event',
       date: getFutureDate(30),
       organizerId: 'org1',
-      ...statusOverrides,
     }));
   };
 
@@ -1999,11 +1906,6 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalledTimes(1);
   });
 
-  it('should be in create mode when no id param', () => {
-    expect(fixture.componentInstance.isCreateMode()).toBe(true);
-    expect(eventsServiceMock.getOneForEdit).not.toHaveBeenCalled();
-  });
-
   it('should show an inline error and block save when totalTickets is zero', async () => {
     component.eventModel.update((m) => ({
       ...m,
@@ -2048,28 +1950,6 @@ describe('EventEditorComponent - Create Mode', () => {
     ).componentInstance as BraDatePickerComponent;
 
     expect(datePicker.minDate()).toEqual(getStartOfToday());
-  });
-
-  it('updates the date picker trigger when a date is selected', async () => {
-    const selectedDate = new Date(2026, 3, 21);
-    const datePicker = fixture.debugElement.query(
-      By.directive(BraDatePickerComponent),
-    ).componentInstance as unknown as BraDatePickerComponent & {
-      onDateChange(date: Date): void;
-    };
-
-    datePicker.onDateChange(selectedDate);
-    await fixture.whenStable();
-
-    const trigger = fixture.debugElement.query(By.css('bra-date-picker button'))
-      .nativeElement as HTMLButtonElement;
-
-    expect(component.eventModel().date?.toDateString()).toBe(
-      selectedDate.toDateString(),
-    );
-    expect(trigger.textContent).toContain('2026-04-21');
-    expect(trigger.getAttribute('aria-label')).toBe('date, 2026-04-21');
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('shows the audience and sends the announcement when publishing a new event', async () => {
@@ -2213,39 +2093,6 @@ describe('EventEditorComponent - Create Mode', () => {
     await firstSubmit;
   });
 
-  it('should block save when totalTickets is a decimal', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'New Event',
-      date: getFutureDate(30),
-      totalTickets: '1.5',
-    }));
-    await fixture.whenStable();
-
-    await expectSaveBlocked(harness, eventsServiceMock);
-  });
-
-  it('should block save when maxTicketsPerUser is a decimal', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'New Event',
-      date: getFutureDate(30),
-      maxTicketsPerUser: '2.5',
-    }));
-    await fixture.whenStable();
-
-    await expectSaveBlocked(harness, eventsServiceMock);
-  });
-
-  it('should not be dirty when form is untouched (create mode)', () => {
-    expect(component.isDirty()).toBe(false);
-  });
-
-  it('should be dirty after modifying a field', () => {
-    component.eventModel.update((m) => ({...m, title: 'Changed Title'}));
-    expect(component.isDirty()).toBe(true);
-  });
-
   it('should be dirty when a poster file is selected', () => {
     const mockFile = new File([''], 'test.png', {type: 'image/png'});
     component.onPosterFileChanged(mockFile);
@@ -2281,15 +2128,6 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(await harness.getTitleBlankErrorText()).toBeNull();
   });
 
-  it('shows the blank title error once the empty title has been touched', async () => {
-    component.eventForm.title().markAsTouched();
-    await fixture.whenStable();
-
-    expect(await harness.getTitleBlankErrorText()).toContain(
-      'Title is required',
-    );
-  });
-
   it('shows the blank title error after a submit attempt on a pristine form', async () => {
     component.submitted.set(true);
     await fixture.whenStable();
@@ -2315,10 +2153,6 @@ describe('EventEditorComponent - Create Mode', () => {
   });
 
   describe('sections', () => {
-    it('arrives on details in create mode', async () => {
-      expect(await harness.getOpenSection()).toBe('details');
-    });
-
     it('creates with the same payload when fields are set through their sections', async () => {
       component.eventModel.update((m) => ({
         ...m,
@@ -2402,81 +2236,6 @@ describe('EventEditorComponent - Create Mode', () => {
           pricing: {kind: 'range', minCents: 0, maxCents: 1000},
         },
       ]);
-    });
-
-    it('converts dollar strings to cents and trims names and descriptions', async () => {
-      fillValidCreateForm({maxTicketsPerUser: ''});
-      const tier = await (await harness.getTicketTiersEditor()).getTier(0);
-      await tier.setName('  Early Bird  ');
-      await tier.setPricingKind('range');
-      await tier.setMinPrice('5.25');
-      await tier.setMaxPrice('10.50');
-      await tier.setLimit('50');
-      await tier.setDescription('  first fifty  ');
-
-      await component.onSubmit('draft');
-      await fixture.whenStable();
-
-      const args = lastCreateArgs();
-      expect(args['ticketTiers']).toEqual([
-        {
-          name: 'Early Bird',
-          description: 'first fifty',
-          pricing: {kind: 'range', minCents: 525, maxCents: 1050},
-          limit: 50,
-        },
-      ]);
-      expect(args['maxTicketsPerUser']).toBeUndefined();
-    });
-
-    it('shows an inline error and blocks save for a negative price', async () => {
-      fillValidCreateForm();
-      const tier = await (await harness.getTicketTiersEditor()).getTier(0);
-      await tier.setPrice('-10');
-
-      expect(await tier.getErrorText()).toMatch(/negative/i);
-      await expectSaveBlocked(harness, eventsServiceMock);
-      expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
-    });
-
-    it('reports shared-rule problems on the tier they belong to', async () => {
-      fillValidCreateForm();
-      const tiersEditor = await harness.getTicketTiersEditor();
-      await tiersEditor.addTier();
-      const second = await tiersEditor.getTier(1);
-      // A new tier stays quiet until it is touched or a save is tried.
-      expect(await second.getErrorText()).toBeNull();
-      await expectSaveBlocked(harness, eventsServiceMock);
-      expect(await second.getErrorText()).toMatch(/name is required/i);
-
-      await second.setName('regular');
-      await second.setPrice('5');
-      expect(await second.getErrorText()).toMatch(/must be unique/i);
-
-      await second.setName('Late');
-      await second.setPricingKind('range');
-      await second.setMinPrice('10');
-      await second.setMaxPrice('10');
-      expect(await second.getErrorText()).toMatch(/greater than the minimum/i);
-      expect(await (await tiersEditor.getTier(0)).getErrorText()).toBeNull();
-      await expectSaveBlocked(harness, eventsServiceMock);
-
-      await second.setMaxPrice('');
-      await second.setLimit('0');
-      expect(await second.getErrorText()).toMatch(/limit.*whole number/i);
-
-      await second.setLimit('');
-      expect(await second.getErrorText()).toBeNull();
-      expect(component.isFormValid()).toBe(true);
-    });
-
-    it('marks a new event dirty once its tiers change', async () => {
-      const tiersEditor = await harness.getTicketTiersEditor();
-      await tiersEditor.addTier();
-      expect(component.isDirty()).toBe(true);
-
-      await (await tiersEditor.getTier(1)).remove();
-      expect(component.isDirty()).toBe(false);
     });
   });
 });

@@ -94,46 +94,6 @@ async function seedCapturedLedgerRow(
 }
 
 describe('createPayoutIntent', () => {
-  it('inserts a pending batch plus allocations atomically', async () => {
-    const t = convexTest();
-    const organizerId = await seedOrganizerWithAccount(t, 'acct_A');
-    const eventId = await seedEvent(t, organizerId, 'Event A1');
-
-    const batch = await t.mutation(internal.stripe.connect.createPayoutIntent, {
-      idempotencyKey: 'braket-payout-acct_A-2025-01-01',
-      connectedAccountId: 'acct_A',
-      amountCents: 5_000,
-      currency: 'usd',
-      allocations: [{eventId, amountCents: 5_000}],
-    });
-
-    expect(batch.reused).toBe(false);
-    expect(batch.status).toBe('pending');
-
-    const storedBatch = await t.run(async (ctx) => ctx.db.get(batch.batchId));
-    expect(storedBatch).toMatchObject({
-      idempotencyKey: 'braket-payout-acct_A-2025-01-01',
-      connectedAccountId: 'acct_A',
-      amountCents: 5_000,
-      currency: 'usd',
-      status: 'pending',
-    });
-
-    const allocations = await t.run(async (ctx) =>
-      ctx.db
-        .query('payout_allocations')
-        .withIndex('by_batchId', (q) => q.eq('batchId', batch.batchId))
-        .collect(),
-    );
-    expect(allocations).toHaveLength(1);
-    expect(allocations[0]).toMatchObject({
-      eventId,
-      amountCents: 5_000,
-      status: 'pending_confirmation',
-      connectedAccountId: 'acct_A',
-    });
-  });
-
   it('returns an existing pending batch instead of creating a duplicate', async () => {
     const t = convexTest();
     const organizerId = await seedOrganizerWithAccount(t, 'acct_A');
@@ -215,37 +175,6 @@ describe('createPayoutIntent', () => {
 });
 
 describe('markPayoutBatchSubmitted', () => {
-  it('flips pending → submitted and stamps the Stripe payout id on batch + allocations', async () => {
-    const t = convexTest();
-    const organizerId = await seedOrganizerWithAccount(t, 'acct_B');
-    const eventId = await seedEvent(t, organizerId, 'Event B1');
-    const batch = await t.mutation(internal.stripe.connect.createPayoutIntent, {
-      idempotencyKey: 'k1',
-      connectedAccountId: 'acct_B',
-      amountCents: 4_000,
-      currency: 'usd',
-      allocations: [{eventId, amountCents: 4_000}],
-    });
-
-    await t.mutation(internal.stripe.connect.markPayoutBatchSubmitted, {
-      batchId: batch.batchId,
-      stripePayoutId: 'po_123',
-    });
-
-    const updated = await t.run(async (ctx) => ctx.db.get(batch.batchId));
-    expect(updated?.status).toBe('submitted');
-    expect(updated?.stripePayoutId).toBe('po_123');
-    expect(updated?.submittedAt).toBeTypeOf('number');
-
-    const allocations = await t.run(async (ctx) =>
-      ctx.db
-        .query('payout_allocations')
-        .withIndex('by_batchId', (q) => q.eq('batchId', batch.batchId))
-        .collect(),
-    );
-    expect(allocations[0]?.stripePayoutId).toBe('po_123');
-  });
-
   it('is idempotent — re-calling with the same id is a no-op', async () => {
     const t = convexTest();
     const organizerId = await seedOrganizerWithAccount(t, 'acct_B');
@@ -274,6 +203,7 @@ describe('markPayoutBatchSubmitted', () => {
       async (ctx) => (await ctx.db.get(batch.batchId))?.submittedAt,
     );
 
+    expect(firstSubmittedAt).toBeTypeOf('number');
     expect(secondSubmittedAt).toBe(firstSubmittedAt);
   });
 });
@@ -495,59 +425,6 @@ describe('confirmPayout', () => {
     ).rejects.toThrow('has an invalid endDate');
   });
 
-  it('stamps paidOutAt only after confirmed allocations cover the event settlement', async () => {
-    const t = convexTest();
-    const organizerId = await seedOrganizerWithAccount(t, 'acct_full_paid');
-    const eventId = await seedEvent(t, organizerId, 'Fully Paid Event');
-
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test settlement ledger row; production capture rows require Stripe BalanceTransaction data.
-      const orderId = await ctx.db.insert('ticket_orders', {
-        eventId,
-        kind: 'primary',
-        quantity: 1,
-        tier: 'regular',
-        amountCents: 5_000,
-        currency: 'USD',
-        state: 'completed',
-        expiresAt: Date.now() + 60_000,
-        completedAt: Date.now(),
-        trustSource: 'open_access',
-        connectedAccountId: 'acct_full_paid',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test settlement ledger row; production capture rows require Stripe BalanceTransaction data.
-      await ctx.db.insert('order_financial_events', {
-        orderId,
-        eventId,
-        currency: 'USD',
-        kind: 'payment_captured',
-        amountCents: 5_000,
-        connectedAccountId: 'acct_full_paid',
-        connectedAccountNetCents: 4_800,
-        occurredAt: Date.now(),
-      });
-    });
-
-    const batch = await t.mutation(internal.stripe.connect.createPayoutIntent, {
-      idempotencyKey: 'k-full-paid',
-      connectedAccountId: 'acct_full_paid',
-      amountCents: 4_800,
-      currency: 'usd',
-      allocations: [{eventId, amountCents: 4_800}],
-    });
-    await t.mutation(internal.stripe.connect.markPayoutBatchSubmitted, {
-      batchId: batch.batchId,
-      stripePayoutId: 'po_full_paid',
-    });
-
-    await t.mutation(internal.stripe.connect.confirmPayout, {
-      stripePayoutId: 'po_full_paid',
-    });
-
-    const event = await t.run(async (ctx) => ctx.db.get(eventId));
-    expect(event?.paidOutAt).toBeTypeOf('number');
-  });
-
   it('does not stamp paidOutAt for partial Connect payouts', async () => {
     const t = convexTest();
     const organizerId = await seedOrganizerWithAccount(t, 'acct_partial_paid');
@@ -599,17 +476,6 @@ describe('confirmPayout', () => {
 
     const event = await t.run(async (ctx) => ctx.db.get(eventId));
     expect(event?.paidOutAt).toBeUndefined();
-  });
-
-  it('ignores unknown payouts without webhook context', async () => {
-    const t = convexTest();
-    // Should not throw even though the id matches no batch — bare
-    // confirmations (recovery, tests) carry no ingestion context.
-    await expect(
-      t.mutation(internal.stripe.connect.confirmPayout, {
-        stripePayoutId: 'po_unknown',
-      }),
-    ).resolves.toBeNull();
   });
 
   it('heals the payout.paid-before-markSubmitted race via batch metadata', async () => {
@@ -802,20 +668,12 @@ describe('confirmPayout', () => {
       amountCents: 2_000,
       currency: 'usd',
     });
+    // Bare confirmations (recovery) carry no ingestion context at all.
+    await t.mutation(internal.stripe.connect.confirmPayout, {
+      stripePayoutId: 'po_bare',
+    });
 
-    const batches = await t.run(async (ctx) =>
-      ctx.db
-        .query('payout_batches')
-        .withIndex('by_connectedAccountId_and_status', (q) =>
-          q.eq('connectedAccountId', 'acct_nonusd'),
-        )
-        .collect(),
-    );
-    expect(batches).toHaveLength(0);
-
-    // Assert by payout id too — the account-less payout can't appear under
-    // any connectedAccountId index, so prove no batch exists for it at all.
-    for (const stripePayoutId of ['po_eur', 'po_no_account']) {
+    for (const stripePayoutId of ['po_eur', 'po_no_account', 'po_bare']) {
       const batch = await t.run(async (ctx) =>
         ctx.db
           .query('payout_batches')

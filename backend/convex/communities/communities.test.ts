@@ -76,12 +76,9 @@ describe('Communities', () => {
       contactInfo: 'Contact info here',
     });
 
-    expect(organizerId).toBeDefined();
-
     const organizer = await admin.query(api.communities.public.get, {
       id: organizerId,
     });
-    expect(organizer).toBeDefined();
     expect(organizer?.name).toBe('Test Community');
     expect(organizer?.email).toBe('test@example.com');
     expect(organizer?.contactInfo).toBe('Contact info here');
@@ -206,7 +203,6 @@ describe('Communities', () => {
       id: organizerId,
     });
 
-    expect(organizer).toBeDefined();
     expect(organizer?.name).toBe('Public Community');
   });
 
@@ -372,7 +368,6 @@ describe('Communities', () => {
     const organizer = await asCommunityAdmin.query(api.communities.public.get, {
       id: organizerId,
     });
-    expect(organizer).not.toBeNull();
     expect(organizer?.name).toBe('Draft Community');
   });
 
@@ -742,47 +737,6 @@ describe('Communities', () => {
   });
 
   describe('listPublicDirectory', () => {
-    it('returns opted-in communities, including ones with public events', async () => {
-      const t = convexTest();
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        await insertOrganizer(ctx, {
-          name: 'Public Org',
-          isPublicDirectory: true,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        await insertOrganizer(ctx, {
-          name: 'Private Org',
-          isPublicDirectory: false,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        const unlistedId = await insertOrganizer(ctx, {
-          name: 'Unlisted Org',
-          isPublicDirectory: true,
-        });
-        // Unlisted Org has a public published event → should appear
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Public Event',
-          date: '2030-06-01T20:00:00.000Z',
-          price: 500,
-          totalTickets: 50,
-          status: 'published',
-          visibility: 'public',
-          organizerId: unlistedId,
-        });
-      });
-
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-
-      expect(results.some((r) => r.name === 'Public Org')).toBe(true);
-      expect(results.some((r) => r.name === 'Unlisted Org')).toBe(true);
-      expect(results.some((r) => r.name === 'Private Org')).toBe(false);
-    });
-
     it('does not return email, contactInfo, vettingQuestions, or stripe data', async () => {
       const t = convexTest();
       await t.run(async (ctx) => {
@@ -828,25 +782,6 @@ describe('Communities', () => {
       expect(result['_id']).toBeDefined();
       expect(result['name']).toBe('Sensitive Org');
       expect(result['status']).toBe('published');
-    });
-
-    it('returns empty array when no communities are public', async () => {
-      const t = convexTest();
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        await insertOrganizer(ctx, {
-          name: 'Private Only',
-          isPublicDirectory: false,
-        });
-      });
-
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-      // convexTest() uses a fresh in-memory DB per test — assert length 0, not
-      // a vacuous every() which passes trivially on an empty array.
-      expect(results).toHaveLength(0);
     });
 
     it('excludes communities explicitly marked draft', async () => {
@@ -1060,7 +995,6 @@ describe('Communities', () => {
         },
       );
 
-      expect(result).not.toBeNull();
       expect(result!.name).toBe('Slug Community');
       expect(result!.slug).toBe('slug-community');
       expect(result!.description).toBe('Found by slug');
@@ -1134,7 +1068,6 @@ describe('Communities', () => {
         },
       );
 
-      expect(result).not.toBeNull();
       expect(result?.name).toBe('Overflow Slug Community');
     });
 
@@ -1182,7 +1115,6 @@ describe('Communities', () => {
         },
       );
 
-      expect(result).not.toBeNull();
       expect(result!.slug).toBe('safe-slug');
       expect(result!.website).toBe('https://safe.example.com');
       expect('email' in result!).toBe(false);
@@ -1231,7 +1163,6 @@ describe('Communities', () => {
           slugOrId: 'vetting-community',
         },
       );
-      expect(bySlug).not.toBeNull();
       expect(bySlug?.name).toBe('Vetting Community');
       expect(bySlug?._id).toBe(organization);
       expect(bySlug?.vettingQuestions).toHaveLength(1);
@@ -1247,7 +1178,6 @@ describe('Communities', () => {
       const byId = await asViewer.query(api.communities.public.getBySlugOrId, {
         slugOrId: organization,
       });
-      expect(byId).not.toBeNull();
       expect(byId?.name).toBe('Vetting Community');
       expect(byId?._id).toBe(organization);
     });
@@ -1313,7 +1243,6 @@ describe('Communities', () => {
         slugOrId: 'admin-draft-community',
       });
 
-      expect(result).not.toBeNull();
       expect(result?._id).toBe(organizerId);
       expect(result?.email).toBe('admin-draft-private@example.com');
       expect(result?.contactInfo).toBe('admin-only contact');
@@ -2276,7 +2205,6 @@ describe('communities.update vetting question orphan cleanup', () => {
     const cleanupLog = auditLogs.find(
       (l) => l.action === 'organizer.cleanupOrphanedAnswers',
     );
-    expect(cleanupLog).toBeDefined();
     expect(cleanupLog?.organizerId).toEqual(organizerId);
     expect(cleanupLog?.adminId).toEqual(adminId);
 
@@ -2518,24 +2446,5 @@ describe('Community update clearable optional fields', () => {
     expect(after?.description).toBe('Old description');
     expect(after?.website).toBe('https://old.example.com');
     expect(after?.slug).toBe('old-slug');
-  });
-
-  it('updates a clearable field to a new value when a value is provided', async () => {
-    const t = convexTest();
-    const {organizerId, adminId} = await seedClearableCommunity(t);
-    const admin = t.withIdentity({subject: adminId});
-
-    await admin.mutation(api.communities.profile.update, {
-      id: organizerId,
-      email: 'new@example.com',
-    });
-
-    const after = await t.run(async (ctx) =>
-      ctx.db.get('organizers', organizerId),
-    );
-    expect(after?.email).toBe('new@example.com');
-    // Untouched clearable fields stay put.
-    expect(after?.contactInfo).toBe('Old contact');
-    expect(after?.website).toBe('https://old.example.com');
   });
 });

@@ -248,7 +248,7 @@ test.describe('Resale: Buyer Purchase Flow', () => {
 test.describe('Resale: Seller Listing Flow', () => {
   test.slow();
 
-  test('seller can list a ticket for resale from tickets page', async ({
+  test('seller can list a ticket for resale and cancel the listing', async ({
     page,
     convexHelper,
   }) => {
@@ -321,91 +321,37 @@ test.describe('Resale: Seller Listing Flow', () => {
     await expect
       .poll(() => listTicketCard.hasCancelListingButton(), {timeout: 10000})
       .toBe(true);
-  });
 
-  test('seller can cancel a resale listing from tickets page', async ({
-    page,
-    convexHelper,
-  }) => {
-    // --- Setup: seller with an existing resale listing ---
-    const sellerEmail = `seller-cancel-${Date.now()}@test.com`;
-    const seller = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
-      {
-        email: sellerEmail,
-        password: 'SellerPass123!',
-        name: 'Cancel Seller',
-      },
-    );
-
-    const eventTitle = uniqueName('Resale Cancel Event');
-    const cancelOrgId = await convexHelper.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: uniqueName('Resale Cancel Org'),
-        isPlatformOrganizer: true,
-      },
-    );
-    const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
-      title: eventTitle,
-      date: new Date(2030, 6, 2).toISOString(),
-      price: 2500,
-      totalTickets: 10,
-      status: 'published',
-      organizerId: cancelOrgId,
-      resaleEnabled: true,
-    });
-
-    const ticketId = await convexHelper.mutation(
-      api.testing.tickets.seedTicket,
-      {
-        userId: seller.userId as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      },
-    );
-
-    // Pre-seed an active listing (seller already listed via backend)
-    await convexHelper.mutation(api.testing.resale.seedResaleListing, {
-      ticketId: ticketId as Id<'tickets'>,
-      eventId: eventId as Id<'events'>,
-      sellerId: seller.userId as Id<'users'>,
-      status: 'listed',
-    });
-
-    // --- Act: login, navigate to tickets, cancel listing ---
-    await signInUser(page, sellerEmail, 'SellerPass123!');
-
+    // Load the page again so the badge comes from the stored listing, not the
+    // optimistic state set by the click above.
     await page.goto('/tickets');
-    const cancelTicketsHarness = await getHarnessWhenVisible(
+    const reloadedTicketsHarness = await getHarnessWhenVisible(
       page,
       ZardTicketsHarness,
     );
     await expect
-      .poll(() => cancelTicketsHarness.getTicketCardByEventTitle(eventTitle), {
-        timeout: 30000,
-        message: `Ticket card for "${eventTitle}" not found`,
-      })
+      .poll(
+        () => reloadedTicketsHarness.getTicketCardByEventTitle(eventTitle),
+        {
+          timeout: 30000,
+          message: `Ticket card for "${eventTitle}" not found`,
+        },
+      )
       .toBeTruthy();
-    const cancelTicketCard =
-      (await cancelTicketsHarness.getTicketCardByEventTitle(eventTitle))!;
-
-    // Verify listing is shown (LISTED badge) via harness
+    const listedTicketCard =
+      (await reloadedTicketsHarness.getTicketCardByEventTitle(eventTitle))!;
     await expect
-      .poll(() => cancelTicketCard.getStatusBadgeText(), {timeout: 10000})
+      .poll(() => listedTicketCard.getStatusBadgeText(), {timeout: 10000})
       .toBe('LISTED');
 
-    // Click cancel via harness
-    await cancelTicketCard.clickCancelListing();
+    await listedTicketCard.clickCancelListing();
 
     // Verify listing is cancelled — cancel button gone and list button reappears
     await expect
-      .poll(() => cancelTicketCard.hasCancelListingButton(), {timeout: 10000})
+      .poll(() => listedTicketCard.hasCancelListingButton(), {timeout: 10000})
       .toBe(false);
     await expect
-      .poll(() => cancelTicketCard.hasListForResaleButton(), {timeout: 10000})
+      .poll(() => listedTicketCard.hasListForResaleButton(), {timeout: 10000})
       .toBe(true);
   });
 });

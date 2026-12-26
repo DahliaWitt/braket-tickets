@@ -9,7 +9,6 @@ import {ChangeDetectionStrategy, Component} from '@angular/core';
 import {provideRouter, Router} from '@angular/router';
 import {vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
-import {api} from '@convex/_generated/api';
 import {
   createMockConvexClient,
   type MockConvexClient,
@@ -80,7 +79,6 @@ async function setup() {
     providers: [
       provideRouter([
         {path: 'admin/communities', component: RouteStubComponent},
-        {path: 'community-admin/pending', component: RouteStubComponent},
         {path: 'admin/communities/:id/edit', component: RouteStubComponent},
       ]),
       {provide: CONVEX, useValue: convex},
@@ -89,7 +87,6 @@ async function setup() {
   }).compileComponents();
 
   const fixture = TestBed.createComponent(AdminCommunityListComponent);
-  const component = fixture.componentInstance;
   await fixture.whenStable();
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
@@ -98,7 +95,6 @@ async function setup() {
 
   return {
     fixture,
-    component,
     harness,
     convex,
     onUpdate,
@@ -186,21 +182,6 @@ async function renderEmptyStateTitles(
 describe('AdminCommunityListComponent', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
-  });
-
-  it('should load communities on init', async () => {
-    const {onUpdate, component} = await setup();
-    expect(onUpdate).toHaveBeenCalled();
-    expect(onUpdate).toHaveBeenCalledWith(
-      api.communities.list.list,
-      {},
-      expect.any(Function),
-      expect.any(Function),
-    );
-    expect(component.communities().length).toBe(1);
-    expect(
-      (component as unknown as {isLoading: () => boolean}).isLoading(),
-    ).toBe(false);
   });
 
   it('should render community entries and edit actions for desktop and mobile layouts', async () => {
@@ -291,10 +272,11 @@ describe('AdminCommunityListComponent', () => {
       await fixture.whenStable();
 
       const hrefs = await harness.getManageLinkHrefs();
-      expect(hrefs.length).toBeGreaterThan(0);
-      expect(
-        hrefs.every((h) => h != null && h.includes('community=lot-45')),
-      ).toBe(true);
+      // One link in the desktop table and one in the mobile card.
+      expect(hrefs).toEqual([
+        '/community-admin/pending?community=lot-45',
+        '/community-admin/pending?community=lot-45',
+      ]);
     });
 
     it('falls back to _id in ?community= param when community has no slug', async () => {
@@ -308,26 +290,6 @@ describe('AdminCommunityListComponent', () => {
       expect(
         hrefs.every((h) => h != null && h.includes(`community=${fakeId}`)),
       ).toBe(true);
-    });
-
-    it('clicking Manage navigates to community-admin with the slug param', async () => {
-      const {emit, fixture, harness} = await setup();
-      emit([
-        {
-          _id: 'someorgid123456789012345678901234',
-          name: 'Lot 45',
-          email: 'lot@example.com',
-          slug: 'lot-45',
-        },
-      ]);
-      await fixture.whenStable();
-
-      const router = TestBed.inject(Router);
-      await router.navigateByUrl('/admin/communities');
-      await harness.clickFirstManageAction();
-      await fixture.whenStable();
-
-      expect(router.url).toBe('/community-admin/pending?community=lot-45');
     });
 
     it('clicking Edit navigates to the community edit route', async () => {
@@ -355,9 +317,7 @@ describe('AdminCommunityListComponent', () => {
   describe('loading skeleton', () => {
     it('should show skeleton rows in desktop table while loading', async () => {
       const {loadingHarness} = await setupLoading();
-      const isShowing = await loadingHarness.isShowingSkeleton();
       const rowCount = await loadingHarness.getDesktopSkeletonRowCount();
-      expect(isShowing).toBe(true);
       expect(rowCount).toBe(5);
     });
 

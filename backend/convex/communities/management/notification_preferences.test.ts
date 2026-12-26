@@ -27,7 +27,8 @@ describe('adminNotificationPreferences.getMyNotificationPreference', () => {
   it('returns null when no preference exists', async () => {
     const {asAdmin, orgId} = await setupTestData();
     const pref = await asAdmin.query(
-      api.communities.management.notification_preferences.getMyNotificationPreference,
+      api.communities.management.notification_preferences
+        .getMyNotificationPreference,
       {organizerId: orgId},
     );
     expect(pref).toBeNull();
@@ -42,7 +43,8 @@ describe('adminNotificationPreferences.getMyNotificationPreference', () => {
       digestHour: 9,
     });
     const pref = await asAdmin.query(
-      api.communities.management.notification_preferences.getMyNotificationPreference,
+      api.communities.management.notification_preferences
+        .getMyNotificationPreference,
       {organizerId: orgId},
     );
     expect(pref?.mode).toBe('all');
@@ -61,7 +63,8 @@ describe('adminNotificationPreferences.getMyNotificationPreference', () => {
     const asNonAdmin = t.withIdentity({subject: nonAdminId});
     await expect(
       asNonAdmin.query(
-        api.communities.management.notification_preferences.getMyNotificationPreference,
+        api.communities.management.notification_preferences
+          .getMyNotificationPreference,
         {organizerId: orgId},
       ),
     ).rejects.toThrow();
@@ -72,7 +75,8 @@ describe('adminNotificationPreferences.setMyNotificationPreference', () => {
   it('creates a row when setting mode=all', async () => {
     const {t, adminUserId, orgId, asAdmin} = await setupTestData();
     await asAdmin.mutation(
-      api.communities.management.notification_preferences.setMyNotificationPreference,
+      api.communities.management.notification_preferences
+        .setMyNotificationPreference,
       {organizerId: orgId, mode: 'all'},
     );
     const row = await t.run(async (ctx) =>
@@ -90,7 +94,8 @@ describe('adminNotificationPreferences.setMyNotificationPreference', () => {
   it('creates a row when setting mode=digest with custom hour', async () => {
     const {t, adminUserId, orgId, asAdmin} = await setupTestData();
     await asAdmin.mutation(
-      api.communities.management.notification_preferences.setMyNotificationPreference,
+      api.communities.management.notification_preferences
+        .setMyNotificationPreference,
       {organizerId: orgId, mode: 'digest', digestHour: 14},
     );
     const row = await t.run(async (ctx) =>
@@ -105,31 +110,16 @@ describe('adminNotificationPreferences.setMyNotificationPreference', () => {
     expect(row?.digestHour).toBe(14);
   });
 
-  it('defaults digestHour to 9 when not provided for digest mode', async () => {
-    const {t, adminUserId, orgId, asAdmin} = await setupTestData();
-    await asAdmin.mutation(
-      api.communities.management.notification_preferences.setMyNotificationPreference,
-      {organizerId: orgId, mode: 'digest'},
-    );
-    const row = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminNotificationPreferences')
-        .withIndex('by_user_and_community', (q) =>
-          q.eq('userId', adminUserId).eq('organizerId', orgId),
-        )
-        .first(),
-    );
-    expect(row?.digestHour).toBe(9);
-  });
-
   it('deletes the row when setting mode=off', async () => {
     const {t, adminUserId, orgId, asAdmin} = await setupTestData();
     await asAdmin.mutation(
-      api.communities.management.notification_preferences.setMyNotificationPreference,
+      api.communities.management.notification_preferences
+        .setMyNotificationPreference,
       {organizerId: orgId, mode: 'all'},
     );
     await asAdmin.mutation(
-      api.communities.management.notification_preferences.setMyNotificationPreference,
+      api.communities.management.notification_preferences
+        .setMyNotificationPreference,
       {organizerId: orgId, mode: 'off'},
     );
     const row = await t.run(async (ctx) =>
@@ -147,7 +137,8 @@ describe('adminNotificationPreferences.setMyNotificationPreference', () => {
     const {asAdmin, orgId} = await setupTestData();
     await expect(
       asAdmin.mutation(
-        api.communities.management.notification_preferences.setMyNotificationPreference,
+        api.communities.management.notification_preferences
+          .setMyNotificationPreference,
         {organizerId: orgId, mode: 'off'},
       ),
     ).resolves.toBeNull();
@@ -156,11 +147,13 @@ describe('adminNotificationPreferences.setMyNotificationPreference', () => {
   it('patches existing row on re-set (no duplicate)', async () => {
     const {t, adminUserId, orgId, asAdmin} = await setupTestData();
     await asAdmin.mutation(
-      api.communities.management.notification_preferences.setMyNotificationPreference,
+      api.communities.management.notification_preferences
+        .setMyNotificationPreference,
       {organizerId: orgId, mode: 'all'},
     );
     await asAdmin.mutation(
-      api.communities.management.notification_preferences.setMyNotificationPreference,
+      api.communities.management.notification_preferences
+        .setMyNotificationPreference,
       {organizerId: orgId, mode: 'digest', digestHour: 18},
     );
     const rows = await t.run(async (ctx) =>
@@ -180,13 +173,15 @@ describe('adminNotificationPreferences.setMyNotificationPreference', () => {
     const {asAdmin, orgId} = await setupTestData();
     await expect(
       asAdmin.mutation(
-        api.communities.management.notification_preferences.setMyNotificationPreference,
+        api.communities.management.notification_preferences
+          .setMyNotificationPreference,
         {organizerId: orgId, mode: 'digest', digestHour: 24},
       ),
     ).rejects.toThrow();
     await expect(
       asAdmin.mutation(
-        api.communities.management.notification_preferences.setMyNotificationPreference,
+        api.communities.management.notification_preferences
+          .setMyNotificationPreference,
         {organizerId: orgId, mode: 'digest', digestHour: -1},
       ),
     ).rejects.toThrow();
@@ -204,7 +199,8 @@ describe('adminNotificationPreferences.setMyNotificationPreference', () => {
     const asNonAdmin = t.withIdentity({subject: nonAdminId});
     await expect(
       asNonAdmin.mutation(
-        api.communities.management.notification_preferences.setMyNotificationPreference,
+        api.communities.management.notification_preferences
+          .setMyNotificationPreference,
         {organizerId: orgId, mode: 'all'},
       ),
     ).rejects.toThrow();

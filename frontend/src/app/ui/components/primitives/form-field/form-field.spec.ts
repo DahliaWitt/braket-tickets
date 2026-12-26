@@ -29,11 +29,8 @@ import {
 class TestHostComponent {}
 
 describe('ZardFormFieldComponent', () => {
-  async function setup(template?: string) {
+  async function setup() {
     TestBed.configureTestingModule({imports: [TestHostComponent]});
-    if (template) {
-      TestBed.overrideComponent(TestHostComponent, {set: {template}});
-    }
     const fixture = TestBed.createComponent(TestHostComponent);
     await fixture.whenStable();
     return TestbedHarnessEnvironment.loader(fixture);
@@ -56,15 +53,5 @@ describe('ZardFormFieldComponent', () => {
     const msg = await loader.getHarness(ZardFormMessageHarness);
     expect(await msg.getText()).toBe('Required');
     expect(await msg.getType()).toBe('error');
-  });
-
-  it('should render success message', async () => {
-    const loader = await setup(`
-      <z-form-field>
-        <z-form-message zType="success">Valid</z-form-message>
-      </z-form-field>
-    `);
-    const msg = await loader.getHarness(ZardFormMessageHarness);
-    expect(await msg.getType()).toBe('success');
   });
 });

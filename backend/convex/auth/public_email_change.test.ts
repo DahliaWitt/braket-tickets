@@ -78,6 +78,7 @@ describe('Email Change (Better Auth)', () => {
         .collect();
       return logs.map((log) => log.action);
     });
+    expect(actions).toContain('account.email_change.requested');
     expect(actions).toContain('account.email_change.failed');
     expect(actions).not.toContain('account.email_change.verification_queued');
   });
@@ -212,66 +213,6 @@ describe('Email Change (Better Auth)', () => {
     expect(afterSecondRequest?.pendingEmail).toBe('second-retry@example.com');
   });
 
-  it('does not apply Better Auth email update after pending change is cancelled', async () => {
-    const t = convexTest();
-
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: pendingEmail + emailChangeToken fields not settable via createUserDirectly
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {
-        name: 'Cancelled Trigger User',
-        email: 'old-email@example.com',
-        pendingEmail: 'new-email@example.com',
-        emailChangeToken: 'legacy-token',
-        emailChangeTokenExpiry: Date.now() + 10000,
-      });
-    });
-
-    const asUser = t.withIdentity({
-      subject: userId,
-      email: 'old-email@example.com',
-      name: 'Cancelled Trigger User',
-    });
-
-    await asUser.mutation(api.auth.public.cancelEmailChange, {});
-
-    await t.run(async (ctx) => {
-      await ctx.runMutation(internal.lib.better_auth.onUpdate, {
-        model: 'user',
-        oldDoc: {
-          _id: 'better-auth-user-id',
-          _creationTime: Date.now() - 1000,
-          email: 'old-email@example.com',
-          emailVerified: false,
-        },
-        newDoc: {
-          _id: 'better-auth-user-id',
-          _creationTime: Date.now(),
-          email: 'new-email@example.com',
-          emailVerified: true,
-        },
-      } as never);
-    });
-
-    const updatedUser = await t.run(async (ctx) => await ctx.db.get(userId));
-    expect(updatedUser?.email).toBe('old-email@example.com');
-    expect(updatedUser?.pendingEmail).toBeUndefined();
-    expect(updatedUser?.emailChangeToken).toBe('legacy-token');
-    expect(updatedUser?.emailChangeTokenExpiry).toBeTypeOf('number');
-    expect(updatedUser?.betterAuthUserId).toBeUndefined();
-    expect(updatedUser?.emailVerificationTime).toBeUndefined();
-
-    const latestAudit = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .first();
-    });
-
-    expect(latestAudit?.action).toBe('account.email_change.cancelled');
-  });
-
   it('still syncs safe profile fields when rejecting a stale verified email update', async () => {
     const t = convexTest();
 
@@ -327,6 +268,16 @@ describe('Email Change (Better Auth)', () => {
     expect(updatedUser?.emailChangeTokenExpiry).toBeTypeOf('number');
     expect(updatedUser?.betterAuthUserId).toBeUndefined();
     expect(updatedUser?.emailVerificationTime).toBeUndefined();
+
+    const latestAudit = await t.run(async (ctx) => {
+      return await ctx.db
+        .query('adminAuditLogs')
+        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
+        .order('desc')
+        .first();
+    });
+
+    expect(latestAudit?.action).toBe('account.email_change.cancelled');
   });
 
   it('does not apply Better Auth email update before the new email is verified', async () => {
@@ -370,46 +321,6 @@ describe('Email Change (Better Auth)', () => {
     expect(updatedUser?.authEmailVerified).toBeUndefined();
     expect(updatedUser?.betterAuthUserId).toBeUndefined();
     expect(updatedUser?.emailVerificationTime).toBeUndefined();
-  });
-
-  it('logs failed action when change request fails', async () => {
-    const t = convexTest();
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Requester',
-      email: 'requester@example.com',
-    })) as Id<'users'>;
-
-    const asUser = t.withIdentity({
-      subject: userId,
-      email: 'requester@example.com',
-      name: 'Requester',
-    });
-
-    const result = await asUser.mutation(api.auth.public.requestEmailChange, {
-      newEmail: 'taken@example.com',
-      callbackURL: 'http://localhost:4200/confirm/email-change',
-    });
-    expect(result.success).toBe(false);
-    expect(result.message).toMatch(/already in use/i);
-
-    const appUser = await t.run(async (ctx) => {
-      return await ctx.db.get(userId);
-    });
-    expect(appUser?.pendingEmail).toBeUndefined();
-
-    const logs = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .collect();
-    });
-
-    const actions = logs.map((log) => log.action);
-    expect(actions).toContain('account.email_change.requested');
-    expect(actions).toContain('account.email_change.failed');
-    expect(actions).not.toContain('account.email_change.verification_queued');
   });
 
   it('rejects duplicate target email case-insensitively before calling Better Auth', async () => {

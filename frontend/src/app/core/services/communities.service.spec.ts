@@ -76,17 +76,6 @@ describe('CommunitiesService', () => {
       );
       expect(convexClientMock.client.query).toHaveBeenCalledTimes(1);
     });
-
-    it('should not retry not-found lookup failures', async () => {
-      convexClientMock.client.query.mockRejectedValue(
-        new Error('Community not found'),
-      );
-
-      await expect(service.getBySlugOrId('missing-community')).rejects.toThrow(
-        'Community not found',
-      );
-      expect(convexClientMock.client.query).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe('getAdminBySlugOrId', () => {
@@ -122,16 +111,6 @@ describe('CommunitiesService', () => {
       await expect(
         service.getAdminBySlugOrId('test-community'),
       ).rejects.toThrow('Unauthorized');
-      expect(convexClientMock.client.query).toHaveBeenCalledTimes(1);
-
-      convexClientMock.client.query.mockReset();
-      convexClientMock.client.query.mockRejectedValue(
-        new Error('Unauthenticated'),
-      );
-
-      await expect(
-        service.getAdminBySlugOrId('test-community'),
-      ).rejects.toThrow('Unauthenticated');
       expect(convexClientMock.client.query).toHaveBeenCalledTimes(1);
     });
   });

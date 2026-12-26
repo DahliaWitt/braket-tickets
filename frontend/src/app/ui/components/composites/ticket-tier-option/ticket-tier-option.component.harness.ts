@@ -83,11 +83,6 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
     );
   }
 
-  /** Shows the link-style hand cursor on hover (not-allowed while disabled). */
-  async hasPointerCursor(): Promise<boolean> {
-    return (await this._button()).hasClass('cursor-pointer');
-  }
-
   /** Whether hovering the card changes its border or fill. */
   async hasHoverState(): Promise<boolean> {
     const host = await this.host();
@@ -153,13 +148,5 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
 
   async click(): Promise<void> {
     await (await this._button()).click();
-  }
-
-  async focus(): Promise<void> {
-    await (await this._button()).focus();
-  }
-
-  async isFocused(): Promise<boolean> {
-    return (await this._button()).isFocused();
   }
 }

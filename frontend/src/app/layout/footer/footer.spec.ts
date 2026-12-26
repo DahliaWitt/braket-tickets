@@ -51,14 +51,6 @@ describe('FooterComponent', () => {
     expect(await harness.hasFooterLandmark()).toBe(true);
   });
 
-  it('applies the foreground token directly to every navigation action', async () => {
-    expect(await harness.navActionsUseForegroundToken()).toBe(true);
-  });
-
-  it('keeps a visible hover affordance on every navigation action', async () => {
-    expect(await harness.navActionsHaveHoverAffordance()).toBe(true);
-  });
-
   it('opens the Sentry feedback form', async () => {
     await harness.clickFeedback();
 

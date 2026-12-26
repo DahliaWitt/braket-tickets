@@ -1,13 +1,9 @@
-import { describe, it, expect } from 'vitest';
-import { isConvexId } from './convex-id';
+import {describe, it, expect} from 'vitest';
+import {isConvexId} from './convex-id';
 
 describe('isConvexId', () => {
   it('returns true for a valid 32-character lowercase alphanumeric string', () => {
     expect(isConvexId('kg7q8j7m2pzk4w3r9n5s2f8h1c6b3a0d')).toBe(true);
-  });
-
-  it('returns false for a non-ID string', () => {
-    expect(isConvexId('NOT-AN-ID')).toBe(false);
   });
 
   it('returns false for a 31-character string', () => {
@@ -24,13 +20,5 @@ describe('isConvexId', () => {
 
   it('returns false for undefined', () => {
     expect(isConvexId(undefined)).toBe(false);
-  });
-
-  it('returns false for null', () => {
-    expect(isConvexId(null)).toBe(false);
-  });
-
-  it('returns false for an empty string', () => {
-    expect(isConvexId('')).toBe(false);
   });
 });

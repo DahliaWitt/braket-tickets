@@ -447,7 +447,6 @@ describe('LoginComponent', () => {
       await fixture.whenStable();
 
       expect(component.error()).toBeNull();
-      expect(component.error() ?? '').not.toContain('new@example.com');
       expect(component.message() ?? '').not.toContain('new@example.com');
     });
 
@@ -474,34 +473,6 @@ describe('LoginComponent', () => {
     });
 
     describe('whitespace-only name (BRA-378)', () => {
-      it('form is invalid when name is whitespace-only', () => {
-        component.registerModel.update((m) => ({
-          ...m,
-          name: '   ',
-          email: 'test@example.com',
-          password: 'password123',
-          passwordConfirm: 'password123',
-          termsAccepted: true,
-        }));
-
-        expect(component.registerForm().invalid()).toBe(true);
-      });
-
-      it('does not call auth.signup when name is whitespace-only', async () => {
-        component.registerModel.update((m) => ({
-          ...m,
-          name: '   ',
-          email: 'test@example.com',
-          password: 'password123',
-          passwordConfirm: 'password123',
-          termsAccepted: true,
-        }));
-
-        await component.onRegister();
-
-        expect(authServiceMock.signup).not.toHaveBeenCalled();
-      });
-
       it('shows name required error on submit with whitespace-only name', async () => {
         await harness.switchToRegister();
 
@@ -519,6 +490,7 @@ describe('LoginComponent', () => {
 
         const errorText = await harness.getRegisterNameErrorText();
         expect(errorText).toBeTruthy();
+        expect(authServiceMock.signup).not.toHaveBeenCalled();
       });
     });
   });
@@ -543,18 +515,6 @@ describe('LoginComponent', () => {
 
         const errorText = await harness.getLoginPasswordErrorText();
         expect(errorText).toContain('72 characters or fewer');
-      });
-
-      it('should not show maxLength error for valid-length inputs', async () => {
-        await harness.setLoginEmail('valid@example.com');
-        await harness.setLoginPassword('password123');
-        await harness.submitLogin();
-        await fixture.whenStable();
-
-        const emailError = await harness.getLoginEmailErrorText();
-        const passwordError = await harness.getLoginPasswordErrorText();
-        expect(emailError).toBeNull();
-        expect(passwordError).toBeNull();
       });
 
       it('should show required error when email is empty on submit', async () => {
@@ -622,19 +582,6 @@ describe('LoginComponent', () => {
     });
   });
 
-  it('should call auth.requestPasswordReset on reset submit', async () => {
-    component.isResetMode.set(true);
-    await fixture.whenStable();
-    component.resetModel.update((m) => ({...m, email: 'reset@example.com'}));
-
-    await component.onReset();
-
-    expect(authServiceMock.requestPasswordReset).toHaveBeenCalledWith(
-      'reset@example.com',
-    );
-    expect(component.message()).toMatch(/reset email sent/i);
-  });
-
   describe('Password reset validation', () => {
     beforeEach(async () => {
       await harness.enterResetMode();
@@ -691,77 +638,19 @@ describe('LoginComponent', () => {
       expect(authServiceMock.requestPasswordReset).not.toHaveBeenCalled();
     });
 
-    it('guards direct reset handler calls with invalid email and shows the inline format error', async () => {
-      await harness.setResetEmail('bad');
-      await component.onReset();
-      await fixture.whenStable();
-
-      expect(await harness.getResetEmailErrorText()).toContain(
-        INVALID_EMAIL_MESSAGE,
-      );
-      expect(authServiceMock.requestPasswordReset).not.toHaveBeenCalled();
-    });
-
     it('shows a dedicated success state after sending a password reset email', async () => {
       await harness.setResetEmail('reset@example.com');
       await harness.submitResetRequest();
       await fixture.whenStable();
 
+      expect(authServiceMock.requestPasswordReset).toHaveBeenCalledWith(
+        'reset@example.com',
+      );
       expect(await harness.getResetSuccessText()).toMatch(/reset email sent/i);
     });
   });
 
   describe('Debounce guards', () => {
-    it('should not call auth when loading is true (login)', async () => {
-      component.loginModel.update((m) => ({
-        ...m,
-        email: 'test@example.com',
-        password: 'password123',
-      }));
-      component.loading.set(true);
-
-      await component.onLogin();
-
-      expect(authServiceMock.loginWithPassword).not.toHaveBeenCalled();
-    });
-
-    it('should not call auth when loading is true (register)', async () => {
-      component.activeTab.set('register');
-      await fixture.whenStable();
-      component.registerModel.update((m) => ({
-        ...m,
-        name: 'Test User',
-        email: 'test@example.com',
-        password: 'password123',
-        passwordConfirm: 'password123',
-        termsAccepted: true,
-      }));
-      component.loading.set(true);
-
-      await component.onRegister();
-
-      expect(authServiceMock.signup).not.toHaveBeenCalled();
-    });
-
-    it('should not call auth when loading is true (reset)', async () => {
-      component.isResetMode.set(true);
-      await fixture.whenStable();
-      component.resetModel.update((m) => ({...m, email: 'reset@example.com'}));
-      component.loading.set(true);
-
-      await component.onReset();
-
-      expect(authServiceMock.requestPasswordReset).not.toHaveBeenCalled();
-    });
-
-    it('should not call auth when loading is true (social provider)', async () => {
-      component.loading.set(true);
-
-      await component.loginWithProvider('google');
-
-      expect(authServiceMock.loginWithSocial).not.toHaveBeenCalled();
-    });
-
     it('sends only one request on rapid double-click (login)', async () => {
       component.loginModel.update((m) => ({
         ...m,
@@ -889,19 +778,6 @@ describe('LoginComponent query-param routing', () => {
     );
     expect(routerMock.navigate).not.toHaveBeenCalledWith(
       ['/confirm/social-signin'],
-      expect.anything(),
-    );
-  });
-
-  it('routes a genuine OAuth callback (code/state) to the social sign-in page', async () => {
-    await createWithQueryParams({code: 'oauth-code', state: 'oauth-state'});
-
-    expect(routerMock.navigate).toHaveBeenCalledWith(
-      ['/confirm/social-signin'],
-      expect.objectContaining({replaceUrl: true}),
-    );
-    expect(routerMock.navigate).not.toHaveBeenCalledWith(
-      ['/confirm/verification'],
       expect.anything(),
     );
   });

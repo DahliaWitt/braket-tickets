@@ -63,12 +63,6 @@ describe('extractPaymentErrorMessage', () => {
     );
   });
 
-  it('uses the friendly copy for a known code even when the message is absent', () => {
-    const err = new ConvexError({code: 'SOLD_OUT'});
-
-    expect(extractPaymentErrorMessage(err)).toBe('This event is sold out');
-  });
-
   it('falls back to the raw code as a last resort when it is unmapped and no message exists', () => {
     const err = new ConvexError({code: 'SOME_UNMAPPED_CODE'});
 

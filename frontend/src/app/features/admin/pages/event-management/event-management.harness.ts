@@ -396,9 +396,6 @@ export class EventManagementHarness extends ComponentHarness {
   }
 
   // ── Broadcast Email Harness Methods ──────────────────────────────
-  private getBroadcastRecipientCount = this.locatorForOptional(
-    '[data-testid="broadcast-recipient-count"]',
-  );
   private getBroadcastSendButton = this.locatorFor(
     '[data-testid="send-broadcast"]',
   );
@@ -431,12 +428,6 @@ export class EventManagementHarness extends ComponentHarness {
 
   async getMarketingAnnouncementEmptyText(): Promise<string | null> {
     const el = await this.getMarketingAnnouncementEmpty();
-    if (!el) return null;
-    return (await el.text()).trim();
-  }
-
-  async getBroadcastRecipientCountText(): Promise<string | null> {
-    const el = await this.getBroadcastRecipientCount();
     if (!el) return null;
     return (await el.text()).trim();
   }

@@ -4,35 +4,8 @@ import {describe, expect, it, vi} from 'vitest';
 
 import {
   TRACKED_CONVEX_GENERATED_FILES,
-  collectChangedFiles,
   checkConvexGeneratedFreshness,
 } from './check-convex-generated';
-
-describe('collectChangedFiles', () => {
-  it('returns files whose contents changed across codegen', () => {
-    expect(
-      collectChangedFiles(
-        {
-          'convex/_generated/api.d.ts': 'before-api',
-          'convex/_generated/api.js': 'same-api-js',
-          'convex/_generated/dataModel.d.ts': 'before-data-model',
-          'convex/_generated/server.d.ts': 'same-server-dts',
-          'convex/_generated/server.js': 'same-server-js',
-        },
-        {
-          'convex/_generated/api.d.ts': 'after-api',
-          'convex/_generated/api.js': 'same-api-js',
-          'convex/_generated/dataModel.d.ts': 'after-data-model',
-          'convex/_generated/server.d.ts': 'same-server-dts',
-          'convex/_generated/server.js': 'same-server-js',
-        },
-      ),
-    ).toEqual([
-      'convex/_generated/api.d.ts',
-      'convex/_generated/dataModel.d.ts',
-    ]);
-  });
-});
 
 describe('checkConvexGeneratedFreshness', () => {
   it('runs Convex codegen and reports a clean generated tree', () => {

@@ -13,8 +13,6 @@
 
 import {sanitize} from '@shared/log-sanitizer';
 
-export {sanitize} from '@shared/log-sanitizer';
-
 function sanitizeArgs(args: unknown[]): unknown[] {
   return args.map((a) => sanitize(a));
 }
