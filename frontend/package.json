@@ -34,6 +34,7 @@
   "private": true,
   "packageManager": "pnpm@12.29.0",
   "dependencies": {
+    "@angular/aria": "^22.3.4",
     "@angular/cdk": "^22.3.3",
     "@angular/common": "^22.3.3",
     "@angular/compiler": "^22.3.3",
