@@ -75,7 +75,7 @@ interface TicketResaleInfo {
             MY TICKETS
             @if (isLoading() && tickets().length > 0) {
               <span
-                class="animate-in fade-in zoom-in ml-4 inline-flex items-center gap-1.5 rounded-full border border-secondary/20 bg-secondary/10 px-2 py-0.5 duration-300"
+                class="ml-4 inline-flex animate-in items-center gap-1.5 rounded-full border border-secondary/20 bg-secondary/10 px-2 py-0.5 duration-300 fade-in"
               >
                 <span
                   class="h-1.5 w-1.5 animate-pulse rounded-full bg-secondary"
@@ -91,7 +91,7 @@ interface TicketResaleInfo {
 
         @if (hasLoadError()) {
           <div
-            class="animate-in fade-in zoom-in mx-auto flex w-full max-w-xl flex-col items-center justify-center py-16 text-center duration-500"
+            class="mx-auto flex w-full max-w-xl animate-in flex-col items-center justify-center py-16 text-center duration-300 zoom-in-95 fade-in"
             data-testid="tickets-error-state"
             role="alert"
             aria-live="assertive"
@@ -130,19 +130,12 @@ interface TicketResaleInfo {
             </a>
           </div>
         } @else {
-          <div class="grid gap-6 md:grid-cols-2">
-            @for (ticket of tickets(); track ticket._id; let i = $index) {
+          <div
+            class="grid animate-in gap-6 duration-300 ease-out fade-in slide-in-from-bottom-2 md:grid-cols-2"
+          >
+            @for (ticket of tickets(); track ticket._id) {
               <z-card
-                [class]="
-                  'ph-no-capture group animate-in fade-in slide-in-from-bottom-8 overflow-hidden border-border bg-card/80 transition-transform duration-300 motion-safe:hover:scale-[1.01] ' +
-                  (i === 0
-                    ? 'delay-75'
-                    : i === 1
-                      ? 'delay-150'
-                      : i === 2
-                        ? 'delay-225'
-                        : 'delay-300')
-                "
+                class="ph-no-capture group overflow-hidden border-border bg-card/80 transition-transform duration-300 motion-safe:hover:scale-[1.01]"
                 [zTitle]="ticketTitle"
                 role="article"
                 data-testid="ticket-card"
@@ -397,8 +390,9 @@ interface TicketResaleInfo {
                       <!-- State B: Eligible to list for resale (the backend refuses once the event is over) -->
                       @if (resaleConfirmationTicketId() === ticket._id) {
                         <div
-                          class="animate-in fade-in slide-in-from-bottom-2 mt-4 w-full rounded-lg border border-primary/30 bg-primary/10 p-4 text-left duration-200"
+                          class="mt-4 w-full animate-in rounded-lg border border-primary/30 bg-primary/10 p-4 text-left duration-200 fade-in slide-in-from-bottom-2"
                           data-testid="resale-confirmation-panel"
+                          data-state="open"
                           role="region"
                           aria-label="Confirm resale listing"
                           aria-live="polite"

@@ -38,7 +38,9 @@ type CommunityListItem = FunctionReturnType<
   template: `
     <app-content-layout>
       <div class="space-y-6 py-16 md:py-24">
-        <div class="fade-in space-y-4">
+        <div
+          class="animate-in space-y-4 duration-300 ease-out fade-in slide-in-from-bottom-2"
+        >
           <p class="mono-label text-2xs text-muted-foreground">communities</p>
           <h1
             class="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl lg:text-4xl"
@@ -106,19 +108,13 @@ type CommunityListItem = FunctionReturnType<
         } @else if (communities().length > 0) {
           <div
             data-testid="community-list"
-            class="grid grid-cols-1 gap-3 wrap-break-word md:grid-cols-2 lg:grid-cols-3"
+            class="grid animate-in grid-cols-1 gap-3 wrap-break-word duration-300 ease-out fade-in slide-in-from-bottom-2 md:grid-cols-2 lg:grid-cols-3"
           >
-            @for (
-              community of communities();
-              track community._id;
-              let i = $index
-            ) {
+            @for (community of communities(); track community._id) {
               @let status = statusMap().get(community._id);
               <div
                 data-testid="community-card"
-                class="group animate-in fade-in slide-in-from-bottom-8 flex flex-col gap-4 bg-card/40 p-6 transition-colors hover:bg-card/70"
-                [style.animation-delay]="i * 75 + 'ms'"
-                [style.animation-fill-mode]="'backwards'"
+                class="group flex flex-col gap-4 bg-card/40 p-6 transition-colors hover:bg-card/70"
               >
                 <a
                   data-testid="community-logo-slot"

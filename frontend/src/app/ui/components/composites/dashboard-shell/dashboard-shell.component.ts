@@ -47,8 +47,8 @@ export interface DashboardTab {
               <h1
                 class="min-w-0 truncate font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl lg:text-4xl"
               >
-                <span data-testid="title-prefix">{{ titlePrefix() }}</span
-                >{{ ' '
+                <span data-testid="title-prefix">{{ titlePrefix() }}</span>{{
+                  ' '
                 }}<span data-testid="title-accent">{{ titleAccent() }}</span>
               </h1>
             </div>
@@ -145,7 +145,7 @@ export interface DashboardTab {
 
           <!-- Main Content Area -->
           <div
-            class="animate-in fade-in slide-in-from-bottom-4 min-h-[500px] min-w-0 flex-1 duration-500"
+            class="min-h-[500px] min-w-0 flex-1 animate-in duration-300 ease-out fade-in slide-in-from-bottom-2"
           >
             <ng-content />
           </div>

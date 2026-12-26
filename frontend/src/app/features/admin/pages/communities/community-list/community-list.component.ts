@@ -230,22 +230,9 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
             </div>
           }
         } @else {
-          @for (
-            community of communities();
-            track community._id;
-            let i = $index
-          ) {
+          @for (community of communities(); track community._id) {
             <z-card
-              [class]="
-                'animate-in fade-in slide-in-from-bottom-8 border-border bg-card/80 transition-transform duration-300 ' +
-                (i === 0
-                  ? 'delay-75'
-                  : i === 1
-                    ? 'delay-150'
-                    : i === 2
-                      ? 'delay-225'
-                      : 'delay-300')
-              "
+              class="border-border bg-card/80 transition-transform duration-300"
               [zTitle]="communityHeader"
               role="article"
               data-testid="community-entry"
