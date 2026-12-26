@@ -518,7 +518,7 @@ describe('checked-in counter migration', () => {
 });
 
 describe('backfillMarketingEmailShardedStats migration', () => {
-  it('dry-runs without committing, reconciles legacy baselines and undefined rows without double-counting, and is idempotent', async () => {
+  it('dry-runs without committing, reconciles drifted sharded counters without double-counting, and is idempotent', async () => {
     const t = convexTest();
     const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
       email: 'marketing-mig-admin@example.com',
@@ -548,108 +548,76 @@ describe('backfillMarketingEmailShardedStats migration', () => {
     })) as Id<'events'>;
 
     const sentAt = Date.now() - 10 * 60_000;
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails and marketingEmailDeliveries have no seed helpers; direct inserts are required to stage pre-rollout and legacy rows for the migration test */
-    const {legacyNumericEmailId, legacyUndefinedEmailId, cleanZeroEmailId} =
-      await t.run(async (ctx) => {
-        const legacyNumericId = await ctx.db.insert('eventMarketingEmails', {
-          eventId,
-          adminId,
-          scheduledFor: sentAt,
-          status: 'sent',
-          recipientCount: 2,
-          sentAt,
-          totalOpenCount: 2,
-          uniqueOpenCount: 1,
-          totalClickCount: 1,
-          uniqueClickCount: 1,
-        });
-        await ctx.db.insert('marketingEmailDeliveries', {
-          eventMarketingEmailId: legacyNumericId,
-          eventId,
-          organizerId,
-          userId: userA,
-          recipient: 'marketing-mig-a@example.com',
-          targetUrl: 'https://braket.gay/events/mig',
-          openToken: 'mig-numeric-open-a',
-          clickToken: 'mig-numeric-click-a',
-          sentAt,
-          openCount: 2,
-          clickCount: 1,
-          openedAt: sentAt + 1000,
-          clickedAt: sentAt + 2000,
-        });
-        await ctx.db.insert('marketingEmailDeliveries', {
-          eventMarketingEmailId: legacyNumericId,
-          eventId,
-          organizerId,
-          userId: userB,
-          recipient: 'marketing-mig-b@example.com',
-          targetUrl: 'https://braket.gay/events/mig',
-          openToken: 'mig-numeric-open-b',
-          clickToken: 'mig-numeric-click-b',
-          sentAt,
-          openCount: 0,
-          clickCount: 0,
-        });
-
-        const legacyUndefinedId = await ctx.db.insert('eventMarketingEmails', {
-          eventId,
-          adminId,
-          scheduledFor: sentAt - 60_000,
-          status: 'sent',
-          recipientCount: 1,
-          sentAt: sentAt - 60_000,
-        });
-        await ctx.db.insert('marketingEmailDeliveries', {
-          eventMarketingEmailId: legacyUndefinedId,
-          eventId,
-          organizerId,
-          userId: userA,
-          recipient: 'marketing-mig-a@example.com',
-          targetUrl: 'https://braket.gay/events/mig',
-          openToken: 'mig-undef-open-a',
-          clickToken: 'mig-undef-click-a',
-          sentAt: sentAt - 60_000,
-          openCount: 2,
-          clickCount: 0,
-          openedAt: sentAt - 30_000,
-        });
-
-        const cleanZeroId = await ctx.db.insert('eventMarketingEmails', {
-          eventId,
-          adminId,
-          scheduledFor: sentAt + 60 * 60_000,
-          status: 'scheduled',
-        });
-
-        return {
-          legacyNumericEmailId: legacyNumericId,
-          legacyUndefinedEmailId: legacyUndefinedId,
-          cleanZeroEmailId: cleanZeroId,
-        };
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails and marketingEmailDeliveries have no seed helpers; direct inserts are required to stage drifted delivery rows for reconciliation testing */
+    const {driftedEmailId, cleanZeroEmailId} = await t.run(async (ctx) => {
+      const driftedId = await ctx.db.insert('eventMarketingEmails', {
+        eventId,
+        adminId,
+        scheduledFor: sentAt,
+        status: 'sent',
+        recipientCount: 2,
+        sentAt,
       });
+      await ctx.db.insert('marketingEmailDeliveries', {
+        eventMarketingEmailId: driftedId,
+        eventId,
+        organizerId,
+        userId: userA,
+        recipient: 'marketing-mig-a@example.com',
+        targetUrl: 'https://braket.gay/events/mig',
+        openToken: 'mig-open-a',
+        clickToken: 'mig-click-a',
+        sentAt,
+        openCount: 2,
+        clickCount: 1,
+        openedAt: sentAt + 1000,
+        clickedAt: sentAt + 2000,
+      });
+      await ctx.db.insert('marketingEmailDeliveries', {
+        eventMarketingEmailId: driftedId,
+        eventId,
+        organizerId,
+        userId: userB,
+        recipient: 'marketing-mig-b@example.com',
+        targetUrl: 'https://braket.gay/events/mig',
+        openToken: 'mig-open-b',
+        clickToken: 'mig-click-b',
+        sentAt,
+        openCount: 0,
+        clickCount: 0,
+      });
+
+      const cleanZeroId = await ctx.db.insert('eventMarketingEmails', {
+        eventId,
+        adminId,
+        scheduledFor: sentAt + 60 * 60_000,
+        status: 'scheduled',
+      });
+
+      return {
+        driftedEmailId: driftedId,
+        cleanZeroEmailId: cleanZeroId,
+      };
+    });
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
-    // Live post-rollout opens/clicks recorded before the migration runs.
+    // Live opens/clicks recorded in shardedCounter before reconciliation runs.
     await t.run(async (ctx) => {
       await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
-        token: 'mig-numeric-open-a',
+        token: 'mig-open-a',
       });
       await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
-        token: 'mig-numeric-open-b',
+        token: 'mig-open-b',
       });
       await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
-        token: 'mig-numeric-open-b',
+        token: 'mig-open-b',
       });
       await ctx.runMutation(internal.marketing.emails.recordDeliveryClick, {
-        token: 'mig-numeric-click-b',
-      });
-      await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
-        token: 'mig-undef-open-a',
+        token: 'mig-click-b',
       });
     });
 
-    // Dry run must roll back both eventMarketingEmails and shardedCounter writes.
+    // Dry run must roll back shardedCounter writes.
     await expect(
       t.mutation(internal.migrations.backfillMarketingEmailShardedStats, {
         cursor: null,
@@ -659,90 +627,33 @@ describe('backfillMarketingEmailShardedStats migration', () => {
       }),
     ).rejects.toThrow(/Dry run/i);
 
-    const afterDryRun = await t.run(async (ctx) => ({
-      numericRow: await ctx.db.get(
-        'eventMarketingEmails',
-        legacyNumericEmailId,
-      ),
-      numericShards: await readShardedMarketingEmailStats(
-        ctx,
-        legacyNumericEmailId,
-      ),
-      undefShards: await readShardedMarketingEmailStats(
-        ctx,
-        legacyUndefinedEmailId,
-      ),
-    }));
-    expect(afterDryRun.numericRow?.totalOpenCount).toBe(2);
-    expect(afterDryRun.numericRow?.uniqueOpenCount).toBe(1);
-    expect(afterDryRun.numericShards).toEqual({
+    const readShards = async () =>
+      t.run(async (ctx) => ({
+        drifted: await readShardedMarketingEmailStats(ctx, driftedEmailId),
+        cleanZero: await readShardedMarketingEmailStats(ctx, cleanZeroEmailId),
+      }));
+
+    expect((await readShards()).drifted).toEqual({
       totalOpenCount: 3,
       uniqueOpenCount: 1,
       totalClickCount: 1,
       uniqueClickCount: 1,
     });
-    expect(afterDryRun.undefShards).toEqual({
-      totalOpenCount: 1,
-      uniqueOpenCount: 0,
-      totalClickCount: 0,
-      uniqueClickCount: 0,
-    });
 
-    // Real run reconciles sharded counters to exact delivery totals and unsets legacy columns.
+    // Real run reconciles sharded counters to exact delivery totals without double-counting.
     await runBackfill(
       t,
       internal.migrations.backfillMarketingEmailShardedStats,
     );
 
-    const readState = async () =>
-      t.run(async (ctx) => ({
-        numericRow: await ctx.db.get(
-          'eventMarketingEmails',
-          legacyNumericEmailId,
-        ),
-        undefRow: await ctx.db.get(
-          'eventMarketingEmails',
-          legacyUndefinedEmailId,
-        ),
-        cleanRow: await ctx.db.get('eventMarketingEmails', cleanZeroEmailId),
-        numericShards: await readShardedMarketingEmailStats(
-          ctx,
-          legacyNumericEmailId,
-        ),
-        undefShards: await readShardedMarketingEmailStats(
-          ctx,
-          legacyUndefinedEmailId,
-        ),
-        cleanShards: await readShardedMarketingEmailStats(
-          ctx,
-          cleanZeroEmailId,
-        ),
-      }));
-
-    const afterFirstRun = await readState();
-    for (const row of [
-      afterFirstRun.numericRow,
-      afterFirstRun.undefRow,
-      afterFirstRun.cleanRow,
-    ]) {
-      expect(row?.totalOpenCount).toBeUndefined();
-      expect(row?.uniqueOpenCount).toBeUndefined();
-      expect(row?.totalClickCount).toBeUndefined();
-      expect(row?.uniqueClickCount).toBeUndefined();
-    }
-    expect(afterFirstRun.numericShards).toEqual({
+    const afterFirstRun = await readShards();
+    expect(afterFirstRun.drifted).toEqual({
       totalOpenCount: 5,
       uniqueOpenCount: 2,
       totalClickCount: 2,
       uniqueClickCount: 2,
     });
-    expect(afterFirstRun.undefShards).toEqual({
-      totalOpenCount: 3,
-      uniqueOpenCount: 1,
-      totalClickCount: 0,
-      uniqueClickCount: 0,
-    });
-    expect(afterFirstRun.cleanShards).toEqual({
+    expect(afterFirstRun.cleanZero).toEqual({
       totalOpenCount: 0,
       uniqueOpenCount: 0,
       totalClickCount: 0,
@@ -754,9 +665,6 @@ describe('backfillMarketingEmailShardedStats migration', () => {
       t,
       internal.migrations.backfillMarketingEmailShardedStats,
     );
-    const afterSecondRun = await readState();
-    expect(afterSecondRun.numericShards).toEqual(afterFirstRun.numericShards);
-    expect(afterSecondRun.undefShards).toEqual(afterFirstRun.undefShards);
-    expect(afterSecondRun.cleanShards).toEqual(afterFirstRun.cleanShards);
+    expect(await readShards()).toEqual(afterFirstRun);
   });
 });

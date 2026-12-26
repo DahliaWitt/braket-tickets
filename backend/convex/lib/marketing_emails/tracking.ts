@@ -1,9 +1,8 @@
-import type {Doc, Id} from '../../_generated/dataModel';
+import type {Id} from '../../_generated/dataModel';
 import type {
   DatabaseReader,
   DatabaseWriter,
   MutationCtx,
-  QueryCtx,
 } from '../../_generated/server';
 import {collectAllQueryUnsafe} from '../../lib/query_scan';
 import {
@@ -14,13 +13,11 @@ import {
 import {
   incrementMarketingEmailClickStats,
   incrementMarketingEmailOpenStats,
-  readShardedMarketingEmailStats,
   type MarketingDeliveryStats,
 } from './stats_counter';
 
 type DeliveryReader = Pick<DatabaseReader, 'query'>;
 type DeliveryTrackingCtx = Pick<MutationCtx, 'db' | 'runMutation' | 'runQuery'>;
-type DeliveryStatsReadCtx = Pick<QueryCtx, 'db' | 'runQuery'>;
 
 function createEmptyMarketingDeliveryStats(): MarketingDeliveryStats {
   return {
@@ -28,64 +25,6 @@ function createEmptyMarketingDeliveryStats(): MarketingDeliveryStats {
     totalOpenCount: 0,
     uniqueClickCount: 0,
     uniqueOpenCount: 0,
-  };
-}
-
-function readMarketingDeliveryStatsFromRecord(
-  record: Pick<
-    Doc<'eventMarketingEmails'>,
-    | 'totalClickCount'
-    | 'totalOpenCount'
-    | 'uniqueClickCount'
-    | 'uniqueOpenCount'
-  >,
-): MarketingDeliveryStats | null {
-  if (
-    record.totalClickCount === undefined ||
-    record.totalOpenCount === undefined ||
-    record.uniqueClickCount === undefined ||
-    record.uniqueOpenCount === undefined
-  ) {
-    return null;
-  }
-
-  return {
-    totalClickCount: record.totalClickCount,
-    totalOpenCount: record.totalOpenCount,
-    uniqueClickCount: record.uniqueClickCount,
-    uniqueOpenCount: record.uniqueOpenCount,
-  };
-}
-
-export async function readMarketingEmailStats(
-  ctx: DeliveryStatsReadCtx,
-  record: Pick<
-    Doc<'eventMarketingEmails'>,
-    | '_id'
-    | 'totalClickCount'
-    | 'totalOpenCount'
-    | 'uniqueClickCount'
-    | 'uniqueOpenCount'
-  >,
-): Promise<MarketingDeliveryStats> {
-  const legacyBaseline = readMarketingDeliveryStatsFromRecord(record);
-  if (legacyBaseline === null) {
-    // Legacy rows created before the 4 count fields existed have no frozen
-    // baseline on eventMarketingEmails. Scan marketingEmailDeliveries instead
-    // without adding sharded deltas, because open/click writes still update
-    // marketingEmailDeliveries and would otherwise double-count post-rollout events.
-    return summarizeMarketingDeliveryStats(ctx.db, record._id);
-  }
-
-  const shardedDelta = await readShardedMarketingEmailStats(ctx, record._id);
-  return {
-    totalOpenCount: legacyBaseline.totalOpenCount + shardedDelta.totalOpenCount,
-    uniqueOpenCount:
-      legacyBaseline.uniqueOpenCount + shardedDelta.uniqueOpenCount,
-    totalClickCount:
-      legacyBaseline.totalClickCount + shardedDelta.totalClickCount,
-    uniqueClickCount:
-      legacyBaseline.uniqueClickCount + shardedDelta.uniqueClickCount,
   };
 }
 
@@ -256,10 +195,9 @@ export async function recordMarketingDeliveryClick(
 
 /**
  * Full-scan summary of `marketingEmailDeliveries` for one campaign.
- * Used as the temporary widen-stage read fallback for rows without numeric
- * legacy counts and by `migrations:backfillMarketingEmailShardedStats` to
- * reconcile sharded counters from the durable delivery ledger. Never called
- * on the open/click tracking write path.
+ * Used by `migrations:backfillMarketingEmailShardedStats` to reconcile
+ * sharded counters from the durable delivery ledger during drift repair.
+ * Never called on live read or tracking write paths.
  */
 export async function summarizeMarketingDeliveryStats(
   db: DeliveryReader,

@@ -525,10 +525,6 @@ export type DataModel = {
       schedulerJobId?: Id<"_scheduled_functions">;
       sentAt?: number;
       status: "scheduled" | "sent" | "cancelled";
-      totalClickCount?: number;
-      totalOpenCount?: number;
-      uniqueClickCount?: number;
-      uniqueOpenCount?: number;
       _id: Id<"eventMarketingEmails">;
       _creationTime: number;
     };
@@ -542,11 +538,7 @@ export type DataModel = {
       | "scheduledFor"
       | "schedulerJobId"
       | "sentAt"
-      | "status"
-      | "totalClickCount"
-      | "totalOpenCount"
-      | "uniqueClickCount"
-      | "uniqueOpenCount";
+      | "status";
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
