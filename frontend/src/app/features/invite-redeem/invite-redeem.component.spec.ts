@@ -12,6 +12,10 @@ import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {InviteRedeemComponent} from './invite-redeem.component';
 import {InviteRedeemComponentHarness} from './invite-redeem.component.harness';
 import {AuthService} from '@/core/services/auth.service';
+import {
+  CONVEX_AUTH_FAILED,
+  CONVEX_AUTH_READY,
+} from '@/core/utils/convex-auth-ready';
 import {AdminInvitesService} from '@/features/admin/services/admin-invites.service';
 import {ConvexError} from 'convex/values';
 
@@ -21,6 +25,8 @@ describe('InviteRedeemComponent', () => {
 
   const authInitializedSignal = signal(true);
   const isAuthenticatedSignal = signal(false);
+  const convexAuthReadySignal = signal(true);
+  const convexAuthFailedSignal = signal(false);
 
   const mockAuth = {
     authInitialized: authInitializedSignal,
@@ -28,6 +34,7 @@ describe('InviteRedeemComponent', () => {
     user: signal(null),
     userRole: signal('user'),
     isCommunityAdmin: signal(false),
+    retryConvexAuth: vi.fn(),
   };
 
   const mockInvites = {
@@ -39,6 +46,9 @@ describe('InviteRedeemComponent', () => {
   beforeEach(async () => {
     authInitializedSignal.set(true);
     isAuthenticatedSignal.set(false);
+    convexAuthReadySignal.set(true);
+    convexAuthFailedSignal.set(false);
+    mockAuth.retryConvexAuth.mockReset();
     mockInvites.redeem.mockReset();
 
     await TestBed.configureTestingModule({
@@ -50,6 +60,8 @@ describe('InviteRedeemComponent', () => {
           useValue: {paramMap: of(convertToParamMap({token: 'test-token'}))},
         },
         {provide: AuthService, useValue: mockAuth},
+        {provide: CONVEX_AUTH_READY, useValue: convexAuthReadySignal},
+        {provide: CONVEX_AUTH_FAILED, useValue: convexAuthFailedSignal},
         {provide: AdminInvitesService, useValue: mockInvites},
       ],
     }).compileComponents();
@@ -98,6 +110,37 @@ describe('InviteRedeemComponent', () => {
     fixture.componentRef.setInput('token', 'test-token');
     await fixture.whenStable();
 
+    expect(mockInvites.redeem).toHaveBeenCalledWith('test-token');
+    expect(component.success()).toBe(true);
+    expect(component.loading()).toBe(false);
+  });
+
+  it('waits for CONVEX_AUTH_READY before redeeming an authenticated invite on cold load', async () => {
+    authInitializedSignal.set(true);
+    isAuthenticatedSignal.set(true);
+    convexAuthReadySignal.set(false);
+    mockInvites.redeem.mockResolvedValue({organizerId: 'org-1'});
+
+    fixture.componentRef.setInput('token', 'test-token');
+    await fixture.whenStable();
+
+    expect(mockInvites.redeem).not.toHaveBeenCalled();
+    expect(component.loading()).toBe(true);
+    expect(component.authSyncFailed()).toBe(false);
+    expect(component.error()).toBeNull();
+
+    // If the Convex handshake fails, surface a retryable error instead of spinning forever.
+    convexAuthFailedSignal.set(true);
+    await fixture.whenStable();
+    expect(component.loading()).toBe(false);
+    expect(component.authSyncFailed()).toBe(true);
+    expect(mockInvites.redeem).not.toHaveBeenCalled();
+
+    convexAuthFailedSignal.set(false);
+    convexAuthReadySignal.set(true);
+    await fixture.whenStable();
+
+    expect(mockInvites.redeem).toHaveBeenCalledTimes(1);
     expect(mockInvites.redeem).toHaveBeenCalledWith('test-token');
     expect(component.success()).toBe(true);
     expect(component.loading()).toBe(false);

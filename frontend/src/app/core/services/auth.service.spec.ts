@@ -1724,15 +1724,13 @@ describe('AuthService', () => {
       internals.setSessionState?.({user: {email: 'u1@example.com'}});
       TestBed.tick();
       await Promise.resolve();
-      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
-      TestBed.tick();
-      await Promise.resolve();
 
-      // Better Auth session and synced user exist, but Convex has not
-      // confirmed the token yet.
+      // A Better Auth session exists, but Convex has not accepted its token.
       expect(scannerSubscribeCount).toBe(0);
 
       convexAuthReady.set(true);
+      TestBed.tick();
+      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
       TestBed.tick();
       expect(scannerSubscribeCount).toBe(1);
 

@@ -5,6 +5,7 @@ import {
   ChangeDetectionStrategy,
   computed,
   effect,
+  untracked,
 } from '@angular/core';
 import {
   FormField,
@@ -17,6 +18,10 @@ import {
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
 import {RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
+import {
+  injectConvexAuthReady,
+  injectConvexAuthSettled,
+} from '@/core/utils/convex-auth-ready';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -28,7 +33,7 @@ import {ZardInputDirective} from '@ui/components/primitives/input/input.directiv
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionReturnType} from 'convex/server';
 import {logger} from '@/utils/logger';
-import {injectMutation, injectQuery} from 'convex-angular';
+import {injectMutation, injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {toast} from 'ngx-sonner';
 import {readInputChecked} from '@ui/utils/dom-event';
@@ -78,7 +83,8 @@ export class AccountComponent {
   readonly connectedProviders = CONNECTED_PROVIDERS;
 
   readonly externalAuths = signal<ExternalAuth[]>([]);
-  readonly providerLoading = signal(false);
+  /** Starts true: until the first load, an empty list doesn't mean unlinked. */
+  readonly providerLoading = signal(true);
   readonly providerWarning = signal('');
 
   readonly setPasswordModel = signal({
@@ -143,7 +149,14 @@ export class AccountComponent {
   });
 
   constructor() {
-    void this.refreshProviderStates();
+    // Without an identity this returns no accounts, so wait for a token Convex
+    // has accepted, then load once.
+    const convexAuthReady = injectConvexAuthReady();
+    const initialLoad = effect(() => {
+      if (!convexAuthReady()) return;
+      initialLoad.destroy();
+      untracked(() => void this.refreshProviderStates());
+    });
   }
 
   async refreshProviderStates(): Promise<void> {
@@ -426,13 +439,14 @@ export class AccountComponent {
   readonly profileError = signal('');
 
   // Email preferences
+  protected readonly convexAuthSettled = injectConvexAuthSettled();
   readonly emailPrefs = injectQuery(
     api.marketing.emails.getUserPreferences,
-    () => ({}),
+    () => (this.convexAuthSettled() ? {} : skipToken),
   );
   readonly globalOptOutQuery = injectQuery(
     api.marketing.emails.getGlobalOptOutStatus,
-    () => ({}),
+    () => (this.convexAuthSettled() ? {} : skipToken),
   );
   readonly displayedEmailPrefs = computed<EmailPreferences>(
     () => this.emailPrefs.data() ?? [],

@@ -260,7 +260,7 @@ Convex JWTs from `@convex-dev/better-auth` last 15 minutes, and the Convex clien
 
 Expected in Sentry: at most one burst of `UNAUTHENTICATED` from queries still subscribed at the moment Convex drops auth. A repeating `auth/public:syncCurrentUser` `UNAUTHENTICATED` burst (one call per retry, spaced 100 ms to 4 s apart) means a client is calling the mutation without a confirmed token, which this flow should prevent. Check whether the client runs a build from before this change.
 
-If community admin shows a session error, choose **Try again** to keep drafts in memory. On other pages, switch away from the tab and back to trigger a new check. Then check that the Better Auth endpoints (`*.convex.site`) are reachable and that `/api/auth/convex/token` returns a token.
+If community admin shows a session error, choose **Try again** to keep drafts in memory. `/admin-invite/:token` also has a **Try Again** button. On other pages, switch away from the tab and back to trigger a new check. Then check that the Better Auth endpoints (`*.convex.site`) are reachable and that `/api/auth/convex/token` returns a token.
 
 ## Understand optimistic route activation (expected behaviors)
 

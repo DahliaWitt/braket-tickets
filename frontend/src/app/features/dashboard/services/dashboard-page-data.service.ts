@@ -1,8 +1,9 @@
 import {computed, inject, Injectable, resource} from '@angular/core';
 import {PublicCommunitiesService} from '@/core/services/public-communities.service';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {safeResourceValue} from '@/utils/resource';
 import {api} from '@convex/_generated/api';
-import {injectQueries} from 'convex-angular';
+import {injectQueries, skipToken} from 'convex-angular';
 import type {FunctionReturnType} from 'convex/server';
 
 export type DashboardApproval = FunctionReturnType<
@@ -15,19 +16,22 @@ export type DashboardApplication = FunctionReturnType<
 @Injectable()
 export class DashboardPageDataService {
   private readonly publicCommunitiesService = inject(PublicCommunitiesService);
+  private readonly convexAuthSettled = injectConvexAuthSettled();
 
   // Community approvals + all user applications — one realtime multi-query
   // subscription for dashboard status links and pending/rejected state.
-  private readonly relationshipQueries = injectQueries(() => ({
-    approvals: {
-      query: api.communities.trust_links.getUserApprovals,
-      args: {},
-    },
-    myApplications: {
-      query: api.communities.applications.getMyApplications,
-      args: {},
-    },
-  }));
+  // The route can open on a cached session, so wait for the first token.
+  private readonly relationshipQueries = injectQueries(() => {
+    const settled = this.convexAuthSettled();
+    return {
+      approvals: settled
+        ? {query: api.communities.trust_links.getUserApprovals, args: {}}
+        : skipToken,
+      myApplications: settled
+        ? {query: api.communities.applications.getMyApplications, args: {}}
+        : skipToken,
+    };
+  });
 
   readonly approvals = computed<DashboardApproval[]>(
     () => this.relationshipQueries.results().approvals ?? [],

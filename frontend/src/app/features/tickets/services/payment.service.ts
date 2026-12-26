@@ -38,14 +38,9 @@ export class PaymentService {
   private auth = inject(AuthService);
   private guestSessionTokens = inject(GuestSessionTokenStoreService);
 
-  private readonly authScope = computed(() => {
-    if (!this.auth.isAuthenticated()) {
-      return null;
-    }
-
-    const user = this.auth.currentUser();
-    return user ? user._id : 'authenticated';
-  });
+  private readonly authScope = computed(() =>
+    this.auth.isAuthenticated() ? (this.auth.user()?._id ?? null) : null,
+  );
 
   private readonly ticketsQuery = injectScopedQuery(
     api.tickets.public.getMyTickets,

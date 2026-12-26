@@ -30,7 +30,7 @@ import {BrowserPlatformService} from './core/services/browser-platform.service';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideConvex(environment.convexUrl),
+    provideConvex(environment.convexUrl, {initialAuthTokenReuse: true}),
     provideConvexAuthFromExisting(AuthService),
     provideRouter(
       routes,
