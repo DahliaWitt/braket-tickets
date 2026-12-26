@@ -4,7 +4,6 @@ import type {DataModel} from '../_generated/dataModel';
 import {internalMutation, internalQuery} from '../_generated/server';
 import {authz} from '../lib/authz';
 import {adapterFindOne, adapterUpdateOne} from '../lib/better_auth_adapter';
-import {takeFromQuery} from '../lib/query_scan';
 import {userProfileValidator} from '../lib/users/validators';
 import {testingMutation, testingQuery} from './wrappers';
 import {addSeedMembership} from './communities';
@@ -338,14 +337,12 @@ export const makeUserVetted = testingMutation({
     }
 
     // Bounded to one user's applications on one organizer (seed/test code).
-    const existingApplications = await takeFromQuery(
-      db
-        .query('applications')
-        .withIndex('by_user_and_organizer', (q) =>
-          q.eq('userId', user._id).eq('organizerId', organizerId),
-        ),
-      100,
-    );
+    const existingApplications = await db
+      .query('applications')
+      .withIndex('by_user_and_organizer', (q) =>
+        q.eq('userId', user._id).eq('organizerId', organizerId),
+      )
+      .take(100);
 
     if (existingApplications.length > 0) {
       await Promise.all(

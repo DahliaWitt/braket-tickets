@@ -11,7 +11,6 @@ import {
   paginateTrustingOrganizerIds,
 } from '../../lib/authz';
 import {batchGetUsers} from '../../lib/batch_utils';
-import {takeFromQuery} from '../../lib/query_scan';
 import {assertTrustLinkLimit} from '../../lib/trust_links';
 import {stream} from 'convex-helpers/server/stream';
 import schema from '../../schema';
@@ -95,13 +94,11 @@ async function hasOrganizerMagicLinkRedemption(
   organizerId: Id<'organizers'>,
   userId: Id<'users'>,
 ): Promise<boolean> {
-  const redemptions = await takeFromQuery(
-    ctx.db
-      .query('magic_link_redemption_log')
-      .withIndex('by_user', (query) => query.eq('userId', userId))
-      .order('desc'),
-    MAX_USER_MAGIC_LINK_REDEMPTIONS_SCAN,
-  );
+  const redemptions = await ctx.db
+    .query('magic_link_redemption_log')
+    .withIndex('by_user', (query) => query.eq('userId', userId))
+    .order('desc')
+    .take(MAX_USER_MAGIC_LINK_REDEMPTIONS_SCAN);
   if (redemptions.length === 0) {
     return false;
   }

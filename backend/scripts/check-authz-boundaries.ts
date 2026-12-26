@@ -5,6 +5,7 @@ type Check = {
   description: string;
   pattern: string;
   excludedFiles?: string[];
+  excludedPrefixes?: string[];
 };
 
 function normalizeFilePath(filePath: string): string {
@@ -50,12 +51,20 @@ export function findCheckMatches(
       normalizeFilePath,
     ),
   );
+  const excludedPrefixes = (check.excludedPrefixes ?? []).map(
+    normalizeFilePath,
+  );
   const matcher = new RegExp(check.pattern);
   const matches: string[] = [];
 
   for (const filePath of files) {
     const normalizedFilePath = normalizeFilePath(filePath);
-    if (excludedFiles.has(normalizedFilePath)) continue;
+    if (
+      excludedFiles.has(normalizedFilePath) ||
+      excludedPrefixes.some((prefix) => normalizedFilePath.startsWith(prefix))
+    ) {
+      continue;
+    }
 
     const lines = readFile(filePath).split(/\r?\n/u);
     for (const [index, line] of lines.entries()) {
@@ -95,6 +104,17 @@ const checks: Check[] = [
     pattern:
       'vettingQuestions\\?\\.length\\s*\\?\\s*["\']direct["\']\\s*:\\s*["\']open_access["\']',
     excludedFiles: ['convex/lib/access.ts', 'convex/lib/access/purchase.ts'],
+  },
+  {
+    description:
+      'direct `authz.*(...)` calls outside convex/lib/authz.ts, convex/lib/access/*, and convex/testing/*',
+    pattern:
+      '\\bauthz\\.(can|canAny|canWithContext|require|hasRole|getUserRoles|getUserPermissions|assignRole|assignRoles|revokeRole|revokeRoles|revokeAllRoles|addRelation|removeRelation|hasRelation)\\s*\\(',
+    excludedFiles: [
+      'convex/lib/access/permissions.ts',
+      'convex/lib/access/purchase.ts',
+    ],
+    excludedPrefixes: ['convex/testing/'],
   },
 ];
 

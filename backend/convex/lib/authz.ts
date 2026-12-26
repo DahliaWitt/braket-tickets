@@ -616,7 +616,10 @@ export async function listUserOrganizerIdsByRoles(
     }
 
     if (role.scope?.type === 'organizer') {
-      organizerIds.add(role.scope.id as Id<'organizers'>);
+      const organizerId = ctx.db.normalizeId('organizers', role.scope.id);
+      if (organizerId !== null) {
+        organizerIds.add(organizerId);
+      }
     }
   }
 
