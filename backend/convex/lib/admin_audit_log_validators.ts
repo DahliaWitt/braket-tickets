@@ -23,9 +23,3 @@ export const adminAuditLogFields = {
   ipAddress: v.optional(v.string()),
   userAgent: v.optional(v.string()),
 };
-
-export const adminAuditLogValidator = v.object({
-  _id: v.id('adminAuditLogs'),
-  _creationTime: v.number(),
-  ...adminAuditLogFields,
-});

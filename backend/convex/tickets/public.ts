@@ -1,7 +1,7 @@
 import {v} from 'convex/values';
 import {internalQuery, query} from '../_generated/server';
 import type {Doc} from '../_generated/dataModel';
-import {getAuthUserId, requireUser} from '../lib/auth_identity';
+import {getAuthUserId} from '../lib/auth_identity';
 import {canonicalEventDocValidator} from '../lib/events/validators';
 import {toEventDocShape} from '../lib/events/read_models';
 import {batchGetDocuments, batchGetUsers} from '../lib/batch_utils';
@@ -11,7 +11,7 @@ import {
   ticketStatusValidator,
   ticketTierIdValidator,
 } from '../lib/validators/ticketing';
-import {canViewEventRoster, requireEventForRoster} from '../lib/access';
+import {requireEventForRoster} from '../lib/access';
 import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
 
 // Raw ticket document shape — matches the DB schema, no enriched fields.
@@ -183,64 +183,6 @@ export const listByEvent = query({
 });
 
 /**
- * Retrieves a single ticket by its ID, including related Event and User data.
- * Used primarily for the ticket check-in page or detailed view.
- *
- * @param id - The ID of the ticket.
- * @returns Ticket object with `event` and `user` fields, or null if not found.
- */
-export const get = query({
-  args: {id: v.id('tickets')},
-  returns: v.union(
-    v.object({
-      ...ticketFields,
-      event: v.union(canonicalEventDocValidator, v.null()),
-      user: v.union(
-        v.object({
-          _id: v.id('users'),
-          name: v.optional(v.string()),
-          email: v.optional(v.string()),
-          image: v.optional(v.string()),
-        }),
-        v.null(),
-      ),
-    }),
-    v.null(),
-  ),
-  handler: async (ctx, args) => {
-    const {_id: userId} = await requireUser(ctx);
-
-    const ticket = await ctx.db.get('tickets', args.id);
-    if (!ticket) return null;
-
-    const [event, user] = await Promise.all([
-      ctx.db.get('events', ticket.eventId),
-      ticket.userId
-        ? ctx.db.get('users', ticket.userId)
-        : Promise.resolve(null),
-    ]);
-
-    if (ticket.userId === userId) {
-      return {
-        ...ticket,
-        event: event ? toEventDocShape(event) : null,
-        user: user ? toTicketUserShape(user) : null,
-      };
-    }
-
-    if (!event || !(await canViewEventRoster(ctx, userId, event))) {
-      return null;
-    }
-
-    return {
-      ...ticket,
-      event: event ? toEventDocShape(event) : null,
-      user: user ? toTicketUserShape(user) : null,
-    };
-  },
-});
-
-/**
  * Internal helper to fetch a ticket by its ID.
  * Used by buyer-facing PDF download action.
  */
@@ -249,23 +191,6 @@ export const getByIdInternal = internalQuery({
   returns: v.union(v.object(ticketDocFields), v.null()),
   handler: async (ctx, args) => {
     return await ctx.db.get('tickets', args.id);
-  },
-});
-
-/**
- * Internal helper to find the first ticket associated with an order.
- *
- * @param orderId - The order to find a ticket for.
- * @returns The matching ticket document or null.
- */
-export const getTicketByOrderInternal = internalQuery({
-  args: {orderId: v.id('ticket_orders')},
-  returns: v.union(v.object(ticketDocFields), v.null()),
-  handler: async (ctx, args) => {
-    return await ctx.db
-      .query('tickets')
-      .withIndex('by_order', (q) => q.eq('orderId', args.orderId))
-      .first();
   },
 });
 

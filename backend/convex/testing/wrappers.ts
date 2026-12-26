@@ -12,7 +12,6 @@ import {
   ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 
-export {adminAuditLogValidator} from '../lib/admin_audit_log_validators';
 export {guestValidator as guestDocValidator} from '../lib/events/validators';
 
 // Wrappers to use for functions that should only be called from tests.
