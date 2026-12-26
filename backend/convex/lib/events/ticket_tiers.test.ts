@@ -357,6 +357,23 @@ describe('event ticket tier writes', () => {
     expect(tiers.map((tier) => tier.id)).not.toContain(next[1].id);
   });
 
+  it('saves an update that only changes the tier order', async () => {
+    const t = convexTest();
+    const {eventId, asAdmin} = await createTieredEvent(t);
+    const [earlyBird, general, patron] = await storedTiers(t, eventId);
+
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      ticketTiers: [patron, earlyBird, general],
+    });
+
+    expect((await storedTiers(t, eventId)).map((tier) => tier.name)).toEqual([
+      'Patron',
+      'Early Bird',
+      'General',
+    ]);
+  });
+
   it('returns the stored tiers with the ids it minted, in the submitted order', async () => {
     const t = convexTest();
     const {eventId, asAdmin, tiers} = await createTieredEvent(t);

@@ -2,6 +2,7 @@ import {TestBed} from '@angular/core/testing';
 import {UserProfileService} from '@/core/services/user-profile.service';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {CONVEX} from 'convex-angular';
+import {api} from '@convex/_generated/api';
 
 vi.mock('@/utils/logger', () => ({
   logger: {
@@ -34,6 +35,15 @@ describe('UserProfileService', () => {
     });
 
     service = TestBed.inject(UserProfileService);
+  });
+
+  it('saves a new profile name through users.profile.update', async () => {
+    await service.updateProfile({name: 'New Name'});
+
+    expect(convexClientMock.mutation).toHaveBeenCalledWith(
+      api.users.profile.update,
+      {name: 'New Name'},
+    );
   });
 
   describe('requestEmailChange', () => {

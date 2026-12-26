@@ -209,6 +209,26 @@ export class CheckInComponentHarness extends ComponentHarness {
     }
   }
 
+  async clickCheckInByName(name: string): Promise<void> {
+    // The check-in button's aria-label ends with "for <name>", so match on it.
+    for (const button of await this.getCheckInButtons()) {
+      const label = (await button.getAttribute('aria-label')) ?? '';
+      if (label.endsWith(`for ${name}`)) {
+        await button.click();
+        return;
+      }
+    }
+    throw new Error(`Check-in button for "${name}" not found`);
+  }
+
+  async getListItemTextByName(name: string): Promise<string | null> {
+    for (const item of await this.getListItems()) {
+      const text = await item.text();
+      if (text.includes(name)) return text;
+    }
+    return null;
+  }
+
   async getCheckInButtonLabels(): Promise<string[]> {
     const buttons = await this.getCheckInButtons();
     return Promise.all(

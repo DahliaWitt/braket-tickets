@@ -523,6 +523,7 @@ describe('ticket tier drafts', () => {
           field: 'tiers',
           code: 'no_tiers',
         },
+        errors: [{index: null, field: 'tiers', code: 'no_tiers'}],
       });
     });
   });

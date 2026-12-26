@@ -233,10 +233,9 @@ test.describe('Admin Trust Link Management', () => {
 
     // Remove the link again, confirming in the dialog
     await harness.clickRemove(`CREATE_TGT_${suffix}`);
-    await adminPage
-      .locator('[role="dialog"]:visible')
-      .getByTestId('z-ok-button')
-      .click();
+    await expect.poll(() => env.hasHarness(BraDialogHarness)).toBe(true);
+    const removeDialogHarness = await env.getHarness(BraDialogHarness);
+    await removeDialogHarness.clickOk();
     await expect
       .poll(
         async () => {

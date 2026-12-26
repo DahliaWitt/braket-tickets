@@ -108,15 +108,13 @@ test.describe('Check-In Flow', () => {
         });
 
         // Check in one guest: its button is replaced by a "Checked In" badge.
-        const regularGuestRow = adminPage
-          .locator('[data-testid="buyer-entry"]')
-          .filter({hasText: 'Regular Guest'});
-        await regularGuestRow
-          .getByRole('button', {name: /for Regular Guest/i})
-          .click();
-        await expect(regularGuestRow).toContainText(/checked in/i, {
-          timeout: 10000,
-        });
+        await guestTypesHarness.clickCheckInByName('Regular Guest');
+        await expect
+          .poll(
+            () => guestTypesHarness.getListItemTextByName('Regular Guest'),
+            {timeout: 10000},
+          )
+          .toMatch(/checked in/i);
       },
     );
   });

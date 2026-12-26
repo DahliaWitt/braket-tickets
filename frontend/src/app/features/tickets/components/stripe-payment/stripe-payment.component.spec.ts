@@ -372,7 +372,7 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
     return {fixture, host, loader, harness, paymentComp};
   }
 
-  it('shows and emits the error, then allows a retry, when checkoutSessionFetcher rejects', async () => {
+  it('shows and emits the error and leaves the pay button ready when checkoutSessionFetcher rejects', async () => {
     const errorMessage = 'Session creation failed — try again';
     const {fixture, host, harness, paymentComp} = await setupWithFetcher(
       async () => {
