@@ -89,13 +89,18 @@ describe('findCheckMatches', () => {
       'convex/testing/users.ts',
       'convex/lib/access/permissions.ts',
     ];
-    const readFile = () => 'await authz.getUserRoles(ctx, userId);';
+    const readFile = () =>
+      [
+        'await authz.getUserRoles(ctx, userId);',
+        'await authz.denyPermission(ctx, userId, "event:manage");',
+      ].join('\n');
 
     expect(
       findCheckMatches(
         {
           description: 'direct authz client call',
-          pattern: '\\bauthz\\.(can|getUserRoles)\\s*\\(',
+          pattern:
+            '(?<!components\\.)\\bauthz\\.[a-zA-Z_$][a-zA-Z0-9_$]*\\s*\\(',
           excludedFiles: ['convex/lib/access/permissions.ts'],
           excludedPrefixes: ['convex/testing/'],
         },
@@ -103,7 +108,10 @@ describe('findCheckMatches', () => {
         readFile,
       ),
     ).toEqual(
-      'convex/communities/_impl/scanners.ts:1:await authz.getUserRoles(ctx, userId);',
+      [
+        'convex/communities/_impl/scanners.ts:1:await authz.getUserRoles(ctx, userId);',
+        'convex/communities/_impl/scanners.ts:2:await authz.denyPermission(ctx, userId, "event:manage");',
+      ].join('\n'),
     );
   });
 });

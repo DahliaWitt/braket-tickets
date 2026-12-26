@@ -108,8 +108,7 @@ const checks: Check[] = [
   {
     description:
       'direct `authz.*(...)` calls outside convex/lib/authz.ts, convex/lib/access/*, and convex/testing/*',
-    pattern:
-      '\\bauthz\\.(can|canAny|canWithContext|require|hasRole|getUserRoles|getUserPermissions|assignRole|assignRoles|revokeRole|revokeRoles|revokeAllRoles|addRelation|removeRelation|hasRelation)\\s*\\(',
+    pattern: '(?<!components\\.)\\bauthz\\.[a-zA-Z_$][a-zA-Z0-9_$]*\\s*\\(',
     excludedFiles: [
       'convex/lib/access/permissions.ts',
       'convex/lib/access/purchase.ts',
