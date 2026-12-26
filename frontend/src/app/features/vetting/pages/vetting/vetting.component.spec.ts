@@ -249,6 +249,10 @@ describe('VettingComponent', () => {
     );
   });
 
+  it('names the community in the page heading', async () => {
+    expect(await harness.getHeadingText()).toBe('Test Community Vetting');
+  });
+
   it('shows the gate skeleton during the optimistic activation window', async () => {
     // Route admitted on a cached credential: auth not settled, user-keyed
     // resources idle. The gate skeleton must render, not an empty form.
@@ -1293,7 +1297,6 @@ describe('VettingComponent', () => {
     it('reacts live when the existing-application subscription pushes an approval', async () => {
       // The base fixture already rendered the form from the null emission.
       expect(await harness.isApprovedStateVisible()).toBe(false);
-      expect(await harness.getHeadingText()).toBe('Test Community Vetting');
 
       // Push a new value through the captured subscription callback WITHOUT
       // recreating the component — this exercises the injectQuery re-emit path
