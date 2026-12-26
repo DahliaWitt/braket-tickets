@@ -83,7 +83,8 @@ export class AccountComponent {
   readonly connectedProviders = CONNECTED_PROVIDERS;
 
   readonly externalAuths = signal<ExternalAuth[]>([]);
-  readonly providerLoading = signal(false);
+  /** Starts true: until the first load, an empty list doesn't mean unlinked. */
+  readonly providerLoading = signal(true);
   readonly providerWarning = signal('');
 
   readonly setPasswordModel = signal({
@@ -438,7 +439,7 @@ export class AccountComponent {
   readonly profileError = signal('');
 
   // Email preferences
-  private readonly convexAuthSettled = injectConvexAuthSettled();
+  protected readonly convexAuthSettled = injectConvexAuthSettled();
   readonly emailPrefs = injectQuery(
     api.marketing.emails.getUserPreferences,
     () => (this.convexAuthSettled() ? {} : skipToken),
