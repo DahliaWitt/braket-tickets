@@ -4,6 +4,7 @@ import {
   Injector,
   computed,
   inject,
+  linkedSignal,
   signal,
   untracked,
   type Signal,
@@ -222,12 +223,31 @@ export class AuthService implements ConvexAuthProvider {
   private missingUserRepairInFlightSessionKey: string | null = null;
 
   /**
+   * True from the first token Convex accepts until sign-out. Staying open when
+   * auth drops keeps the loaded profile. `injectConvexAuthSettled` never closes
+   * again, which suits a page but not this app-lifetime service.
+   */
+  private readonly canLoadUser = linkedSignal<
+    {signedIn: boolean; ready: boolean},
+    boolean
+  >({
+    source: () => ({
+      signedIn: this.isAuthenticated(),
+      ready: this.convexAuthReady(),
+    }),
+    computation: ({signedIn, ready}, previous) =>
+      signedIn && (ready || previous?.value === true),
+  });
+
+  /**
    * Reactive query to the current user's profile data.
    * Returns `null` when not authenticated, user data when logged in.
    * Auto-updates via Convex subscription when user data changes.
+   * `canLoadUser` is lazy, so read it on every run: a check in front of it
+   * could hide a sign-out from it.
    */
   private readonly userQuery = injectQuery(api.users.profile['current'], () =>
-    this.isAuthenticated() ? {} : skipToken,
+    this.canLoadUser() ? {} : skipToken,
   );
 
   readonly user = computed(() => {

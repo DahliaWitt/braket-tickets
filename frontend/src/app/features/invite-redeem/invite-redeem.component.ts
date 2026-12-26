@@ -9,6 +9,10 @@ import {
 } from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
+import {
+  CONVEX_AUTH_FAILED,
+  injectConvexAuthReady,
+} from '@/core/utils/convex-auth-ready';
 import {AdminInvitesService} from '@/features/admin/services/admin-invites.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -109,6 +113,30 @@ const POLISHED_REDEEM_ERROR_MESSAGES = new Set([
               </a>
             </div>
           </div>
+        } @else if (authSyncFailed()) {
+          <div class="space-y-4" data-testid="redeem-auth-error">
+            <z-icon
+              zType="circle-x"
+              class="mx-auto h-12 w-12 text-destructive-text"
+            />
+            <h1
+              class="font-display text-2xl font-bold text-foreground uppercase"
+            >
+              Connection Error
+            </h1>
+            <p class="font-mono text-muted-foreground">
+              Could not confirm your session. Please try again.
+            </p>
+            <button
+              type="button"
+              z-button
+              data-testid="redeem-retry-auth"
+              (click)="retryAuth()"
+              class="mt-4"
+            >
+              Try Again
+            </button>
+          </div>
         } @else {
           <div class="space-y-4" data-testid="redeem-error">
             <z-icon
@@ -130,6 +158,8 @@ const POLISHED_REDEEM_ERROR_MESSAGES = new Set([
 })
 export class InviteRedeemComponent {
   private auth = inject(AuthService);
+  private readonly convexAuthReady = injectConvexAuthReady();
+  private readonly convexAuthFailed = inject(CONVEX_AUTH_FAILED);
   private invitesService = inject(AdminInvitesService);
 
   readonly token = input<string | undefined>();
@@ -144,14 +174,27 @@ export class InviteRedeemComponent {
     'idle',
   );
 
-  readonly loading = computed(() => this.redeemStatus() === 'loading');
+  readonly authSyncFailed = computed(
+    () =>
+      this.auth.authInitialized() &&
+      this.auth.isAuthenticated() &&
+      !this.convexAuthReady() &&
+      this.convexAuthFailed() &&
+      this.redeemStatus() === 'idle',
+  );
+  readonly loading = computed(
+    () =>
+      !this.authSyncFailed() &&
+      (this.redeemStatus() === 'idle' || this.redeemStatus() === 'loading'),
+  );
   readonly success = computed(() => this.redeemStatus() === 'success');
   readonly needsLogin = signal(false);
   readonly error = signal<string | null>(null);
 
   constructor() {
-    // One-shot effect: waits for auth to initialize, then redeems or prompts login.
-    // The idle guard prevents re-execution if signals change after the first run.
+    // One-shot effect: waits for auth to initialize and Convex to confirm the
+    // token, then redeems or prompts login. The idle guard prevents
+    // re-execution if signals change after the first run.
     // This is a one-shot side-effect trigger, not reactive data fetching.
     effect(() => {
       const token = this.token();
@@ -172,8 +215,14 @@ export class InviteRedeemComponent {
         return;
       }
 
+      if (!this.convexAuthReady()) return;
+
       void this.attemptRedeem(token);
     });
+  }
+
+  protected retryAuth(): void {
+    this.auth.retryConvexAuth();
   }
 
   private async attemptRedeem(token: string): Promise<void> {

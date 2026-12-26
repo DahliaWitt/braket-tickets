@@ -759,7 +759,7 @@
               Marketing emails from communities you're a member of:
             </p>
 
-            @if (emailPrefs.isLoading()) {
+            @if (!convexAuthSettled() || emailPrefs.isLoading()) {
               <p class="animate-pulse font-mono text-sm text-muted-foreground">
                 Loading…
               </p>

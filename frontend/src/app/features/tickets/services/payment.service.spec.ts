@@ -649,6 +649,39 @@ describe('PaymentService', () => {
       await flushReactiveWork();
       expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(3);
     });
+
+    it('subscribes once, after the user id syncs', async () => {
+      TestBed.resetTestingModule();
+
+      const localConvexMock = createMockConvexClient();
+      const localAuthMock: MockAuthService = createMockAuthService({
+        user: null,
+        isAuthenticated: true,
+      });
+      localConvexMock.onUpdate.mockReturnValue(vi.fn());
+      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+
+      TestBed.configureTestingModule({
+        providers: [
+          PaymentService,
+          {provide: CONVEX, useValue: localConvexMock},
+          {provide: AuthService, useValue: localAuthMock},
+        ],
+      });
+
+      TestBed.inject(PaymentService);
+      await flushReactiveWork();
+      expect(localConvexMock.onUpdate).not.toHaveBeenCalled();
+
+      localAuthMock.user.set({
+        _id: 'u1' as Id<'users'>,
+        _creationTime: Date.now(),
+        name: 'Test User',
+        email: 'test@example.com',
+      });
+      await flushReactiveWork();
+      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('refundTicket', () => {
