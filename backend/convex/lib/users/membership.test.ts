@@ -201,12 +201,6 @@ describe('removeMemberWithAdminCascade', () => {
       });
     });
 
-    // Verify the preferences row exists
-    const prefBefore = await t.run(async (ctx) =>
-      ctx.db.get('adminNotificationPreferences', prefId),
-    );
-    expect(prefBefore).not.toBeNull();
-
     // Cascade-remove the target
     await t.run((ctx) =>
       removeMemberWithAdminCascade(ctx, {

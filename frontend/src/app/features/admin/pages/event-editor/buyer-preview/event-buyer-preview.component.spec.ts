@@ -4,7 +4,6 @@ import {provideZonelessChangeDetection} from '@angular/core';
 import {beforeEach, describe, expect, it} from 'vitest';
 import {
   EventBuyerPreviewComponent,
-  startingThumbPercent,
   type BuyerPreviewTier,
 } from './event-buyer-preview.component';
 import {EventBuyerPreviewHarness} from './event-buyer-preview.component.harness';
@@ -144,27 +143,6 @@ describe('EventBuyerPreviewComponent', () => {
     fixture.componentRef.setInput('selectedKey', 'open');
     await fixture.whenStable();
     expect(await harness.getAmountText()).toMatch(/\$60\.00 or more.*\$60\.00/);
-  });
-
-  it('places the slider thumb where the starting amount sits', () => {
-    const range = (defaultCents?: number) => ({
-      name: 'Community',
-      pricing: {
-        kind: 'range' as const,
-        minCents: 2000,
-        maxCents: 10000,
-        ...(defaultCents !== undefined ? {defaultCents} : {}),
-      },
-    });
-    expect(startingThumbPercent(range())).toBe(0);
-    expect(startingThumbPercent(range(6000))).toBe(50);
-    expect(startingThumbPercent(range(10000))).toBe(100);
-    expect(
-      startingThumbPercent({
-        name: 'Regular',
-        pricing: {kind: 'fixed', priceCents: 2500},
-      }),
-    ).toBe(0);
   });
 
   it('draws the thumb where the starting amount sits', async () => {

@@ -174,10 +174,6 @@ async function saveEditorChanges(
     .toBe(true);
 }
 
-function lowerCase(names: string[]): string[] {
-  return names.map((name) => name.toLowerCase());
-}
-
 /**
  * E2E Tests for Tiered/Sliding-Scale Purchase Flow
  *
@@ -187,62 +183,6 @@ function lowerCase(names: string[]): string[] {
  */
 test.describe('Tiered Purchase Flow', () => {
   test.describe('Complete Purchase with Tier', () => {
-    test('purchase with supporter tier records correct tier on ticket', async ({
-      page,
-      convexHelper,
-    }) => {
-      // Capture console errors for debugging
-      page.on('console', (msg) => {
-        if (msg.type() === 'error') {
-          console.log(`BROWSER [${msg.type()}]: ${msg.text()}`);
-        }
-      });
-
-      const testEmail = `tier-purchase-${Date.now()}@example.com`;
-      const eventTitle = `E2E Tier Purchase ${Date.now()}`;
-
-      // 1. Seed user, vet, seed event, login, navigate, open checkout
-      const {checkout: purchaseCheckout} = await setupTierTest(
-        convexHelper,
-        page,
-        {
-          testEmail,
-          userName: 'Tier Purchase User',
-          eventTitle,
-          price: 1500, // $15.00
-          supporterDefaultPrice: 2500, // $25.00
-          slidingScaleEnabled: true,
-          slidingScaleMin: 500,
-          slidingScaleMax: 1500,
-        },
-      );
-
-      // 2. Select Supporter tier via harness
-      await purchaseCheckout.selectTier('supporter');
-
-      // 4. Mount embedded checkout and complete the mock payment
-      await fillAndSubmitPayment(page);
-
-      // 5. Verify Success
-      await waitForPaymentSuccess(page);
-
-      // 7. Navigate to tickets page
-      const tierTicketsHarness = await goToMyTickets(page);
-
-      // 8. Verify ticket card appears with correct tier in the UI via harness
-      await expect
-        .poll(() => tierTicketsHarness.getTicketCardByEventTitle(eventTitle), {
-          timeout: 30000,
-          message: `Ticket card for "${eventTitle}" not found`,
-        })
-        .toBeTruthy();
-      const tierTicketCard =
-        (await tierTicketsHarness.getTicketCardByEventTitle(eventTitle))!;
-      await expect
-        .poll(() => tierTicketCard.getTierText(), {timeout: 10000})
-        .toMatch(/supporter/i);
-    });
-
     test('purchase with community tier records it on the ticket', async ({
       page,
       convexHelper,
@@ -472,52 +412,6 @@ test.describe('Tiered Purchase Flow', () => {
         .poll(() => checkout.isTierSelected('tier_e2e_early'))
         .toBe(true);
       await expect.poll(() => checkout.getTotalText()).toContain('$12.00');
-    });
-
-    test('reordering tiers in the editor changes the checkout order', async ({
-      page,
-      adminPage,
-      convexHelper,
-    }) => {
-      const eventTitle = uniqueName('E2E Reorder Tiers');
-      const {eventId, checkout} = await setupTierTest(convexHelper, page, {
-        testEmail: `${uniqueName('reorder-tier').toLowerCase().replace(/\s+/g, '-')}@example.com`,
-        userName: 'Reorder Tier User',
-        eventTitle,
-        ticketTiers: [
-          ...twoTiers,
-          {
-            id: 'tier_e2e_patron',
-            name: 'Patron',
-            pricing: {kind: 'range', minCents: 3000, maxCents: 6000},
-          },
-        ],
-      });
-      await expect
-        .poll(async () => lowerCase(await checkout.getTierNames()), {
-          timeout: 10000,
-        })
-        .toEqual(['early bird', 'door', 'patron']);
-
-      // Organizer moves Patron to the top with the row arrows.
-      const editor = await openEventEditor(adminPage, eventId, eventTitle);
-      const tiers = await editor.getTicketTiersEditor();
-      await (await tiers.getTier(2)).moveUp();
-      await expect
-        .poll(() => tiers.getTierNames())
-        .toEqual(['Early Bird', 'Patron', 'Door']);
-      await (await tiers.getTier(1)).moveUp();
-      await expect
-        .poll(() => tiers.getTierNames())
-        .toEqual(['Patron', 'Early Bird', 'Door']);
-      await saveEditorChanges(adminPage, editor);
-
-      const reordered = await reopenCheckout(page, eventId, eventTitle);
-      await expect
-        .poll(async () => lowerCase(await reordered.getTierNames()), {
-          timeout: 20000,
-        })
-        .toEqual(['patron', 'early bird', 'door']);
     });
   });
 

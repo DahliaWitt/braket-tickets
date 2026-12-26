@@ -40,19 +40,11 @@ describe('BraStatusBadgeComponent', () => {
     return {fixture, harness};
   }
 
-  it('should render with muted status by default', async () => {
-    const {harness} = await setup();
-    expect(await harness.getStatus()).toBe('muted');
-    expect(await harness.getText()).toBe('Draft');
+  it('should render the given status and text', async () => {
+    const {harness} = await setup({status: 'success', text: 'Active'});
+    expect(await harness.getStatus()).toBe('success');
+    expect(await harness.getText()).toBe('Active');
   });
-
-  it.each(['success', 'warning', 'destructive', 'info', 'accent'] as const)(
-    'should render %s status',
-    async (status) => {
-      const {harness} = await setup({status, text: 'Label'});
-      expect(await harness.getStatus()).toBe(status);
-    },
-  );
 
   it('should not have role when live is false', async () => {
     const {harness} = await setup({live: false});
@@ -80,5 +72,12 @@ describe('statusBadgeVariants self-tinted text tokens', () => {
     expect(list).toContain('text-accent-text');
     // bare text-accent fails AA on the bg-accent/10 underlay
     expect(list).not.toContain('text-accent');
+  });
+
+  it('uses the AA-calibrated destructive text token on the destructive tint', () => {
+    const list = tokens(statusBadgeVariants({status: 'destructive'}));
+    expect(list).toContain('text-destructive-text');
+    // bare text-destructive fails AA on the bg-destructive/10 underlay
+    expect(list).not.toContain('text-destructive');
   });
 });

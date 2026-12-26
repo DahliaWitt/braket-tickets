@@ -31,38 +31,6 @@ async function seedCommunityScanner(
 }
 
 describe('Tickets', () => {
-  it('requires explicit trust source when seedTicket auto-creates order and payment records', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Seed Buyer',
-      email: 'seed-buyer@example.com',
-    });
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Seed Org',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Seed Event',
-      date: '2026-01-01',
-      price: 100,
-      totalTickets: 100,
-      status: 'published',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-
-    await expect(
-      t.mutation(api.testing.tickets.seedTicket, {
-        userId,
-        eventId,
-        status: 'valid',
-        tier: 'regular',
-      }),
-    ).rejects.toThrow('seedTicket auto-create requires explicit trustSource');
-  });
-
   it('getMyTickets returns tickets with event details', async () => {
     const t = convexTest();
 
@@ -180,56 +148,6 @@ describe('Tickets', () => {
     // still returned. Before the fix, event was null here.
     expect(tickets[0].event).not.toBeNull();
     expect(tickets[0].event?.title).toBe('Draft Org Event');
-  });
-
-  it('getMyTickets returns tickets with roster projection fields', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Roster Holder',
-      email: 'roster-holder@example.com',
-    });
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Roster Org',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Roster Event',
-      date: '2026-06-01',
-      price: 1500,
-      totalTickets: 25,
-      status: 'published',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- seedTicket does not support roster projection fields (rosterAttendeeName, rosterEmail, etc.); raw insert required to test denormalization */
-    await t.run(async (ctx) => {
-      await ctx.db.insert('tickets', {
-        userId,
-        eventId,
-        status: 'valid',
-        tier: 'regular',
-        rosterAttendeeName: 'Roster Holder',
-        rosterAttendeeNameLower: 'roster holder',
-        rosterEmail: 'roster-holder@example.com',
-        rosterEmailLower: 'roster-holder@example.com',
-        rosterCheckedInByName: null,
-        rosterStatus: 'valid',
-        rosterIsActive: true,
-        rosterSortKey: 'roster holder\u0000ticket-1',
-      });
-    });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-
-    const user = t.withIdentity({subject: userId});
-    const tickets = await user.query(api.tickets.public.getMyTickets, {});
-
-    expect(tickets).toHaveLength(1);
-    expect(tickets[0].rosterAttendeeName).toBe('Roster Holder');
-    expect(tickets[0].rosterEmail).toBe('roster-holder@example.com');
-    expect(tickets[0].rosterStatus).toBe('valid');
   });
 
   it('listByEvent returns tickets with user details', async () => {

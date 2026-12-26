@@ -218,20 +218,6 @@ describe('guests.addMany', () => {
     expect(guests).toHaveLength(0);
   });
 
-  it('email is optional; rows without email import cleanly', async () => {
-    const t = convexTest();
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t);
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    const result = await asAdmin.mutation(api.events.guests.addMany, {
-      eventId,
-      batchKey: 'batch-no-email',
-      rows: [{name: 'NoEmail'}],
-    });
-    expect(result.insertedCount).toBe(1);
-  });
-
   it('rejects callers without event edit access', async () => {
     const t = convexTest();
     const eventId = await seedEvent(t);

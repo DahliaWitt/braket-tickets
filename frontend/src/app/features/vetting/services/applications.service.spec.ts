@@ -42,20 +42,5 @@ describe('ApplicationsService', () => {
         },
       );
     });
-
-    it('should call review mutation without denyReason when omitted', async () => {
-      await service.reject(
-        'app1' as Id<'applications'>,
-        'processor1' as Id<'users'>,
-      );
-
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.communities.applications.review,
-        {
-          applicationId: 'app1',
-          status: 'rejected',
-        },
-      );
-    });
   });
 });

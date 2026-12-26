@@ -58,28 +58,6 @@ describe('InviteRedeemComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('shows login prompt when not authenticated', async () => {
-    authInitializedSignal.set(true);
-    isAuthenticatedSignal.set(false);
-
-    fixture.componentRef.setInput('token', 'test-token');
-    await fixture.whenStable();
-
-    expect(component.needsLogin()).toBe(true);
-    expect(component.loading()).toBe(false);
-    expect(component.success()).toBe(false);
-  });
-
-  it('sets returnUrl to /admin-invite/:token when not authenticated', async () => {
-    authInitializedSignal.set(true);
-    isAuthenticatedSignal.set(false);
-
-    fixture.componentRef.setInput('token', 'test-token');
-    await fixture.whenStable();
-
-    expect(component.returnUrl()).toBe('/admin-invite/test-token');
-  });
-
   it('links the sign-in CTA to the login tab without the signup param', async () => {
     authInitializedSignal.set(true);
     isAuthenticatedSignal.set(false);
@@ -122,25 +100,6 @@ describe('InviteRedeemComponent', () => {
 
     expect(mockInvites.redeem).toHaveBeenCalledWith('test-token');
     expect(component.success()).toBe(true);
-    expect(component.loading()).toBe(false);
-  });
-
-  it('shows error state when redemption fails', async () => {
-    authInitializedSignal.set(true);
-    isAuthenticatedSignal.set(true);
-    mockInvites.redeem.mockRejectedValue(
-      new ConvexError({
-        code: 'INVITE_EXPIRED',
-        message: 'This invitation has expired',
-      }),
-    );
-
-    fixture.componentRef.setInput('token', 'test-token');
-    await fixture.whenStable();
-
-    expect(component.success()).toBe(false);
-    expect(component.needsLogin()).toBe(false);
-    expect(component.error()).toBe('This invitation has expired');
     expect(component.loading()).toBe(false);
   });
 

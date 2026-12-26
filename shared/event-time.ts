@@ -328,7 +328,7 @@ export function startOfTodayInEventTimeZone(
   return startOfDateKeyInEventTimeZone(todayDateKey(options), options);
 }
 
-export function hasEventDatePassed(
+function hasEventDatePassed(
   startsAtUtc: string,
   options?: EventTimeOptions,
 ): boolean {

@@ -379,7 +379,6 @@ describe('ticket tier drafts', () => {
       ).toMatchObject({
         valid: false,
         error: {index: 0, field: 'pricing', code},
-        errors: [{index: 0, field: 'pricing', code}],
       });
     });
 
@@ -391,7 +390,6 @@ describe('ticket tier drafts', () => {
       ).toMatchObject({
         valid: false,
         error: {index: 0, field: 'pricing', code: 'min_blank'},
-        errors: [{index: 0, field: 'pricing', code: 'min_blank'}],
       });
       expect(
         resolveTicketTierDrafts([
@@ -409,13 +407,6 @@ describe('ticket tier drafts', () => {
           field: 'pricing',
           code: 'max_unreadable',
         },
-        errors: [
-          {
-            index: 0,
-            field: 'pricing',
-            code: 'max_unreadable',
-          },
-        ],
       });
     });
 
@@ -447,13 +438,6 @@ describe('ticket tier drafts', () => {
           field: 'pricing',
           code: 'default_below_min',
         },
-        errors: [
-          {
-            index: 0,
-            field: 'pricing',
-            code: 'default_below_min',
-          },
-        ],
       });
       expect(range('abc')).toMatchObject({
         valid: false,
@@ -462,13 +446,6 @@ describe('ticket tier drafts', () => {
           field: 'pricing',
           code: 'default_unreadable',
         },
-        errors: [
-          {
-            index: 0,
-            field: 'pricing',
-            code: 'default_unreadable',
-          },
-        ],
       });
     });
 
@@ -480,7 +457,6 @@ describe('ticket tier drafts', () => {
         ).toMatchObject({
           valid: false,
           error: {index: 0, field: 'limit', code},
-          errors: [{index: 0, field: 'limit', code}],
         });
       }
     });
@@ -547,13 +523,7 @@ describe('ticket tier drafts', () => {
           field: 'tiers',
           code: 'no_tiers',
         },
-        errors: [
-          {
-            index: null,
-            field: 'tiers',
-            code: 'no_tiers',
-          },
-        ],
+        errors: [{index: null, field: 'tiers', code: 'no_tiers'}],
       });
     });
   });

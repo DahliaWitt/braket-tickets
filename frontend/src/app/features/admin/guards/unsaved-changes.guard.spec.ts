@@ -1,14 +1,17 @@
-import { TestBed } from '@angular/core/testing';
-import { signal } from '@angular/core';
-import { type ActivatedRouteSnapshot, type RouterStateSnapshot } from '@angular/router';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import {TestBed} from '@angular/core/testing';
+import {signal} from '@angular/core';
+import {
+  type ActivatedRouteSnapshot,
+  type RouterStateSnapshot,
+} from '@angular/router';
+import {vi, describe, it, expect, beforeEach} from 'vitest';
 
-import { BraAlertDialogService } from '@ui/components/composites/alert-dialog/alert-dialog.service';
-import { unsavedChangesGuard } from './unsaved-changes.guard';
-import type { HasUnsavedChanges } from './unsaved-changes.guard';
+import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
+import {unsavedChangesGuard} from './unsaved-changes.guard';
+import type {HasUnsavedChanges} from './unsaved-changes.guard';
 
 describe('unsavedChangesGuard', () => {
-  let mockDialogService: { confirm: ReturnType<typeof vi.fn> };
+  let mockDialogService: {confirm: ReturnType<typeof vi.fn>};
   const currentRoute = {} as ActivatedRouteSnapshot;
   const currentState = {} as RouterStateSnapshot;
   const nextState = {} as RouterStateSnapshot;
@@ -20,13 +23,13 @@ describe('unsavedChangesGuard', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        { provide: BraAlertDialogService, useValue: mockDialogService },
+        {provide: BraAlertDialogService, useValue: mockDialogService},
       ],
     });
   });
 
   it('should allow navigation when form is not dirty', () => {
-    const component = { isDirty: signal(false) } as HasUnsavedChanges;
+    const component = {isDirty: signal(false)} as HasUnsavedChanges;
 
     const result = TestBed.runInInjectionContext(() =>
       unsavedChangesGuard(component, currentRoute, currentState, nextState),
@@ -37,7 +40,7 @@ describe('unsavedChangesGuard', () => {
   });
 
   it('should show confirmation dialog when form is dirty', () => {
-    const component = { isDirty: signal(true) } as HasUnsavedChanges;
+    const component = {isDirty: signal(true)} as HasUnsavedChanges;
 
     void TestBed.runInInjectionContext(() =>
       unsavedChangesGuard(component, currentRoute, currentState, nextState),
@@ -47,17 +50,20 @@ describe('unsavedChangesGuard', () => {
       expect.objectContaining({
         zTitle: 'Unsaved Changes',
         zOkDestructive: true,
+        zMaskClosable: false,
       }),
     );
   });
 
   it('should resolve true when user confirms discard', async () => {
-    const component = { isDirty: signal(true) } as HasUnsavedChanges;
+    const component = {isDirty: signal(true)} as HasUnsavedChanges;
 
-    mockDialogService.confirm.mockImplementation((config: { zOnOk: () => void }) => {
-      // Simulate user clicking "Discard Changes"
-      config.zOnOk();
-    });
+    mockDialogService.confirm.mockImplementation(
+      (config: {zOnOk: () => void}) => {
+        // Simulate user clicking "Discard Changes"
+        config.zOnOk();
+      },
+    );
 
     const result = TestBed.runInInjectionContext(() =>
       unsavedChangesGuard(component, currentRoute, currentState, nextState),
@@ -67,12 +73,14 @@ describe('unsavedChangesGuard', () => {
   });
 
   it('should resolve false when user cancels', async () => {
-    const component = { isDirty: signal(true) } as HasUnsavedChanges;
+    const component = {isDirty: signal(true)} as HasUnsavedChanges;
 
-    mockDialogService.confirm.mockImplementation((config: { zOnCancel: () => void }) => {
-      // Simulate user clicking "Keep Editing"
-      config.zOnCancel();
-    });
+    mockDialogService.confirm.mockImplementation(
+      (config: {zOnCancel: () => void}) => {
+        // Simulate user clicking "Keep Editing"
+        config.zOnCancel();
+      },
+    );
 
     const result = TestBed.runInInjectionContext(() =>
       unsavedChangesGuard(component, currentRoute, currentState, nextState),
@@ -82,7 +90,7 @@ describe('unsavedChangesGuard', () => {
   });
 
   it('should reject without registering a global Escape listener when dialog creation fails', async () => {
-    const component = { isDirty: signal(true) } as HasUnsavedChanges;
+    const component = {isDirty: signal(true)} as HasUnsavedChanges;
     const addEventListenerSpy = vi.spyOn(document, 'addEventListener');
     const removeEventListenerSpy = vi.spyOn(document, 'removeEventListener');
     const error = new Error('dialog creation failed');
@@ -96,21 +104,11 @@ describe('unsavedChangesGuard', () => {
     );
 
     await expect(result).rejects.toThrow(error);
-    expect(addEventListenerSpy.mock.calls.some(([type]) => type === 'keydown')).toBe(false);
-    expect(removeEventListenerSpy.mock.calls.some(([type]) => type === 'keydown')).toBe(false);
-  });
-
-  it('should disable backdrop click dismissal', () => {
-    const component = { isDirty: signal(true) } as HasUnsavedChanges;
-
-    void TestBed.runInInjectionContext(() =>
-      unsavedChangesGuard(component, currentRoute, currentState, nextState),
-    );
-
-    expect(mockDialogService.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        zMaskClosable: false,
-      }),
-    );
+    expect(
+      addEventListenerSpy.mock.calls.some(([type]) => type === 'keydown'),
+    ).toBe(false);
+    expect(
+      removeEventListenerSpy.mock.calls.some(([type]) => type === 'keydown'),
+    ).toBe(false);
   });
 });

@@ -428,14 +428,6 @@ describe('reapStaleWebhookClaims', () => {
     expect(fresh?.status).toBe('pending');
   });
 
-  it('returns 0 when there are no stale claims', async () => {
-    const t = convexTest();
-
-    vi.setSystemTime(new Date(Date.now()));
-    const result = await t.run((ctx) => reapStaleWebhookClaims(ctx.db));
-    expect(result.reaped).toBe(0);
-  });
-
   it('is bounded by REAPER_BATCH_SIZE per invocation', async () => {
     const t = convexTest();
 

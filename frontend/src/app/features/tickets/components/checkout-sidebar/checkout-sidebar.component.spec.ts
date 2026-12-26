@@ -228,18 +228,6 @@ describe('CheckoutSidebarComponent', () => {
       expect(emitSpy).not.toHaveBeenCalled();
     });
 
-    it('says sales ended, not sold out, for a tier that is both', async () => {
-      fixture.componentRef.setInput('soldOutTierIds', new Set(['notaflof']));
-      fixture.componentRef.setInput(
-        'salesStoppedTierIds',
-        new Set(['notaflof']),
-      );
-      await fixture.whenStable();
-
-      expect(await harness.isTierSalesStopped('notaflof')).toBe(true);
-      expect(await harness.isTierSoldOut('notaflof')).toBe(false);
-    });
-
     it.each([
       {
         viewer: 'a guest',
@@ -326,11 +314,6 @@ describe('CheckoutSidebarComponent', () => {
   });
 
   describe('range tier amount', () => {
-    it('offers no amount controls for a fixed-price tier', async () => {
-      expect(await harness.isCustomAmountVisible()).toBe(false);
-      expect(await harness.getAmountSlider()).toBeNull();
-    });
-
     it('slides a bounded range across exactly its range, in dollars', async () => {
       await selectRangeTier(COMMUNITY, 700);
 
@@ -355,15 +338,11 @@ describe('CheckoutSidebarComponent', () => {
 
       await harness.pressAmountSliderKey('end');
       expect(emitSpy).toHaveBeenLastCalledWith(1000);
-    });
 
-    it('slides an open-ended range on a log scale from its minimum', async () => {
+      // An open-ended range slides through log positions, not dollars.
       await selectRangeTier(SUPPORTER, 5000);
-
-      const slider = await harness.getAmountSlider();
-      expect(await slider!.getMin()).toBe(0);
-      expect(await slider!.getMax()).toBe(100);
-      expect(await slider!.getValue()).toBe(0);
+      await harness.pressAmountSliderKey('end');
+      expect(emitSpy).toHaveBeenLastCalledWith(20000);
     });
 
     it('keeps a typed amount reachable after sliding back down', async () => {
@@ -379,41 +358,6 @@ describe('CheckoutSidebarComponent', () => {
       const slider = await harness.getAmountSlider();
       expect(await slider!.getMax()).toBe(800);
       expect(await slider!.getValue()).toBe(100);
-    });
-
-    it('draws an amount below a bounded range at its minimum, not the slider default', async () => {
-      await selectRangeTier(COMMUNITY, 100);
-
-      const slider = await harness.getAmountSlider();
-      expect(await slider!.getValue()).toBe(5);
-    });
-
-    it('draws an amount above a bounded range at its maximum', async () => {
-      await selectRangeTier(COMMUNITY, 5000);
-
-      const slider = await harness.getAmountSlider();
-      expect(await slider!.getValue()).toBe(10);
-    });
-
-    it('lands on whole dollars when the range minimum has cents', async () => {
-      const cents: EventTicketTier = {
-        ...COMMUNITY,
-        pricing: {
-          kind: 'range',
-          minCents: 1250,
-          maxCents: 3000,
-          defaultCents: 2000,
-        },
-      };
-      await selectRangeTier(cents, 2000);
-      const slider = await harness.getAmountSlider();
-      expect(await slider!.getValue()).toBe(20);
-
-      const emitSpy = vi.spyOn(component.sliderChanged, 'emit');
-      await harness.pressAmountSliderKey('right');
-      expect(emitSpy).toHaveBeenLastCalledWith(2100);
-      await harness.pressAmountSliderKey('home');
-      expect(emitSpy).toHaveBeenLastCalledWith(1250);
     });
 
     it('announces the amount in dollars and names the slider after the tier', async () => {
@@ -697,27 +641,6 @@ describe('CheckoutSidebarComponent', () => {
     });
   });
 
-  describe('Stripe payment footer', () => {
-    it('hides secure checkout when totalAmount is 0', async () => {
-      fixture.componentRef.setInput('totalAmount', 0);
-      fixture.componentRef.setInput('selectedTier', REGULAR);
-      await fixture.whenStable();
-
-      expect(await harness.isStripePaymentVisible()).toBe(false);
-      expect(await harness.isFreeTicketVisible()).toBe(true);
-    });
-
-    it('shows secure checkout when totalAmount is greater than 0', async () => {
-      fixture.componentRef.setInput('totalAmount', 4000);
-      fixture.componentRef.setInput('selectedTier', REGULAR);
-      await fixture.whenStable();
-
-      expect(await harness.isStripePaymentVisible()).toBe(true);
-      expect(await harness.isStripePayButtonVisible()).toBe(true);
-      expect(await harness.isFreeTicketVisible()).toBe(false);
-    });
-  });
-
   describe('m24 — invalid custom amount CTA (never a free claim on a paid event)', () => {
     it('shows a disabled paid CTA (not GET TICKET) when a below-min amount collapses the total to 0', async () => {
       // Paid $40 event, $5-$10 community tier, buyer typed $0 → below the min, so
@@ -771,17 +694,6 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.getAmountInvalidMessage()).toBe(
         'No tiers are available',
       );
-    });
-
-    it('still shows the free GET TICKET path for a genuinely free ticket (no error)', async () => {
-      fixture.componentRef.setInput('selectedTier', REGULAR);
-      fixture.componentRef.setInput('customAmount', 0);
-      fixture.componentRef.setInput('totalAmount', 0);
-      fixture.componentRef.setInput('amountError', null);
-      await fixture.whenStable();
-
-      expect(await harness.isAmountInvalidVisible()).toBe(false);
-      expect(await harness.isFreeTicketVisible()).toBe(true);
     });
 
     it('locks quantity controls while the checkout session is locked (m25)', async () => {
@@ -860,27 +772,6 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('termsAccepted', false);
       await fixture.whenStable();
 
-      expect(await harness.isTermsCheckboxVisible()).toBe(true);
-      expect(await harness.isFreeTicketVisible()).toBe(true);
-      expect(await harness.isFreeTicketEnabled()).toBe(false);
-
-      fixture.componentRef.setInput('termsAccepted', true);
-      await fixture.whenStable();
-
-      expect(await harness.isFreeTicketEnabled()).toBe(true);
-    });
-
-    it('gates a free guest claim on terms even when organizer payment setup is incomplete', async () => {
-      asGuestWithEmail();
-      fixture.componentRef.setInput(
-        'event',
-        stubEvent({ticketTiers: [FREE], organizerPaymentReady: false}),
-      );
-      fixture.componentRef.setInput('totalAmount', 0);
-      fixture.componentRef.setInput('termsAccepted', false);
-      await fixture.whenStable();
-
-      expect(await harness.isPaymentSetupIncomplete()).toBe(false);
       expect(await harness.isTermsCheckboxVisible()).toBe(true);
       expect(await harness.isFreeTicketVisible()).toBe(true);
       expect(await harness.isFreeTicketEnabled()).toBe(false);

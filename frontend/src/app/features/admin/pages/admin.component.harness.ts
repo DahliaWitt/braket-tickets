@@ -16,11 +16,6 @@ export class AdminComponentHarness extends ComponentHarness {
     return this.getShell();
   }
 
-  async getTabLabels(): Promise<string[]> {
-    const shell = await this.getShell();
-    return shell.getTabLabels();
-  }
-
   async hasCommunityList(): Promise<boolean> {
     return (await this.getCommunityList()) !== null;
   }

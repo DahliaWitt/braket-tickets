@@ -20,7 +20,6 @@ export class AccountComponentHarness extends ComponentHarness {
 
   // Profile form
   protected getProfileNameInput = this.locatorFor('input[id="profile-name"]');
-  protected getProfileNameLabel = this.locatorFor('label[for="profile-name"]');
 
   async getPasswordSubmitButton(): Promise<ZardButtonComponentHarness> {
     const buttons = await this.getAllButtons();
@@ -386,6 +385,13 @@ export class AccountComponentHarness extends ComponentHarness {
     await btn.click();
   }
 
+  async getEmailChangeError(): Promise<string | null> {
+    const el = await this.locatorForOptional(
+      'button[id="request-email-change"] ~ [role="alert"] p',
+    )();
+    return el ? el.text() : null;
+  }
+
   async isEmailSubmitEnabled(): Promise<boolean> {
     const buttons = await this.getAllButtons();
     for (const button of buttons) {
@@ -406,18 +412,6 @@ export class AccountComponentHarness extends ComponentHarness {
   async isPasswordSubmitDisabled(): Promise<boolean> {
     const button = await this.getPasswordSubmitButton();
     return button.isDisabled();
-  }
-
-  // Profile submit enabled/disabled state
-  async isProfileSubmitEnabled(): Promise<boolean> {
-    const buttons = await this.getAllButtons();
-    for (const button of buttons) {
-      const text = await button.getText();
-      if (text.includes('SAVE PROFILE')) {
-        return !(await button.isDisabled());
-      }
-    }
-    throw new Error('Profile submit button not found');
   }
 
   // Email preferences
@@ -564,11 +558,5 @@ export class AccountComponentHarness extends ComponentHarness {
   async hasProfileNameInput(): Promise<boolean> {
     const el = await this.locatorForOptional('input[id="profile-name"]')();
     return el !== null;
-  }
-
-  async profileNameLabelUsesForegroundToken(): Promise<boolean> {
-    const label = await this.getProfileNameLabel();
-    const classes = await label.getAttribute('class');
-    return classes?.split(/\s+/u).includes('text-foreground') ?? false;
   }
 }

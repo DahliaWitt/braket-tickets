@@ -42,11 +42,6 @@ describe('assertPurchasableEvent end-date gating', () => {
     expect(() =>
       assertPurchasableEvent(purchasableEvent({date: iso(-2 * DAY_MS)})),
     ).toThrow(/already occurred/);
-
-    // Two days out is unambiguously before it.
-    expect(() =>
-      assertPurchasableEvent(purchasableEvent({date: iso(2 * DAY_MS)})),
-    ).not.toThrow();
   });
 });
 

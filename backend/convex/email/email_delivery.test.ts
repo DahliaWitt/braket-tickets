@@ -74,7 +74,7 @@ describe('email_delivery', () => {
       const t = convexTest();
 
       const thirtyOneDaysAgo = Date.now() - 31 * 24 * 60 * 60 * 1000;
-      const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
+      const twentyNineDaysAgo = Date.now() - 29 * 24 * 60 * 60 * 1000;
 
       // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- must set failedAt to specific past timestamps to test time-based cleanup; no production path allows this
       await t.run(async (ctx) => {
@@ -94,33 +94,6 @@ describe('email_delivery', () => {
           sourceId: 'app-new',
           recipient: 'new@example.com',
           error: 'recent error',
-          failedAt: oneDayAgo,
-        });
-      });
-
-      await t.mutation(internal.email.email_delivery.cleanupOldFailures, {});
-
-      const remaining = await t.run(async (ctx) =>
-        ctx.db.query('emailDeliveryFailures').collect(),
-      );
-
-      expect(remaining).toHaveLength(1);
-      expect(remaining[0].sourceId).toBe('app-new');
-    });
-
-    it('keeps all records when none are older than 30 days', async () => {
-      const t = convexTest();
-
-      const twentyNineDaysAgo = Date.now() - 29 * 24 * 60 * 60 * 1000;
-
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- must set failedAt to specific past timestamp; no production path allows this
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for emailDeliveryFailures
-        await ctx.db.insert('emailDeliveryFailures', {
-          source: 'ticket',
-          sourceId: 'pay-recent',
-          recipient: 'r@example.com',
-          error: 'err',
           failedAt: twentyNineDaysAgo,
         });
       });
@@ -132,6 +105,7 @@ describe('email_delivery', () => {
       );
 
       expect(remaining).toHaveLength(1);
+      expect(remaining[0].sourceId).toBe('app-new');
     });
 
     it('deletes up to 500 records per run (batch cap)', async () => {

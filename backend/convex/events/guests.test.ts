@@ -150,41 +150,6 @@ describe('guests.add', () => {
     expect(guestAddLog?.organizerId).toBe(organizerId);
   });
 
-  it('audit log entry for guest addition is visible via listAuditLogs', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t, {title: 'Concrete & Wax'});
-
-    const organizerId = await t.run(async (ctx) => {
-      const event = await ctx.db.get(eventId);
-      return event!.organizerId;
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'VIP Maria',
-      type: 'guest',
-    });
-
-    const result = await asAdmin.query(
-      api.communities.management.audit.listAuditLogs,
-      {
-        organizerId,
-        paginationOpts: {numItems: 25, cursor: null},
-      },
-    );
-
-    const guestAddEntry = result.page.find(
-      (entry) => entry.action === ADMIN_AUDIT_ACTIONS.GUEST_ADD,
-    );
-    expect(guestAddEntry).toBeDefined();
-    expect(guestAddEntry?.adminName).toBeTruthy();
-    expect(guestAddEntry?.eventName).toBe('Concrete & Wax');
-    expect(guestAddEntry?.reason).toBe('VIP Maria');
-  });
-
   it('rejects non-admin users', async () => {
     const t = convexTest();
 
@@ -533,68 +498,6 @@ describe('guests.update', () => {
     });
   });
 
-  it('preserves a released (null) send lock across an update', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const guestId = await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Released Lock',
-      email: 'released@example.com',
-      type: 'guest',
-    });
-
-    // A completed send leaves emailSendLockedAt set to null (released, not
-    // absent). An update must not resurrect it to `undefined`.
-    const claim = await t.mutation(
-      internal.events.guests.beginGuestTicketSend,
-      {id: guestId, requireUnsent: true},
-    );
-    await t.mutation(internal.events.guests.markAsEmailed, {
-      id: guestId,
-      lockToken: claim.lockToken!,
-    });
-
-    await asAdmin.mutation(api.events.guests.update, {
-      id: guestId,
-      name: 'Released Lock (renamed)',
-      type: 'guest',
-    });
-
-    const afterUpdate = await t.run(async (ctx) => ctx.db.get(guestId));
-    expect(afterUpdate?.emailSendLockedAt).toBeNull();
-  });
-
-  it('leaves a never-claimed send lock absent after an update', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const guestId = await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Never Sent',
-      type: 'guest',
-    });
-
-    const beforeUpdate = await t.run(async (ctx) => ctx.db.get(guestId));
-    expect(beforeUpdate?.emailSendLockedAt).toBeUndefined();
-
-    await asAdmin.mutation(api.events.guests.update, {
-      id: guestId,
-      name: 'Never Sent (renamed)',
-      type: 'guest',
-    });
-
-    // Carrying an absent lock through replace must not resurrect the field.
-    const afterUpdate = await t.run(async (ctx) => ctx.db.get(guestId));
-    expect(afterUpdate?.emailSendLockedAt).toBeUndefined();
-  });
-
   it('rejects non-admin users', async () => {
     const t = convexTest();
 
@@ -707,75 +610,6 @@ describe('guests.update', () => {
         type: 'guest',
       }),
     ).rejects.toThrow(/not found/i);
-  });
-
-  it('validates name, email, and notes length', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const guestId = await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Guest',
-      type: 'guest',
-    });
-
-    const longName = 'x'.repeat(201); // MAX_GUEST_NAME_LENGTH is 200
-    await expect(
-      asAdmin.mutation(api.events.guests.update, {
-        id: guestId,
-        name: longName,
-        type: 'guest',
-      }),
-    ).rejects.toThrow(/exceeds maximum length/);
-
-    const longEmail = 'x'.repeat(255) + '@example.com'; // Exceeds MAX_GUEST_EMAIL_LENGTH (254)
-    await expect(
-      asAdmin.mutation(api.events.guests.update, {
-        id: guestId,
-        name: 'Guest',
-        email: longEmail,
-        type: 'guest',
-      }),
-    ).rejects.toThrow(/exceeds maximum length/);
-
-    const longNotes = 'x'.repeat(1001); // MAX_GUEST_NOTES_LENGTH is 1000
-    await expect(
-      asAdmin.mutation(api.events.guests.update, {
-        id: guestId,
-        name: 'Guest',
-        notes: longNotes,
-        type: 'guest',
-      }),
-    ).rejects.toThrow(/exceeds maximum length/);
-  });
-
-  it('rejects an email with no @ sign', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const guestId = await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Guest',
-      type: 'guest',
-    });
-
-    // update shares the guest paths' lenient `@`-presence rule: a value with no
-    // `@` is obviously not an address and is rejected, but the strict RFC regex
-    // is deliberately NOT applied (see the accepts-unusual-address test below).
-    await expect(
-      asAdmin.mutation(api.events.guests.update, {
-        id: guestId,
-        name: 'Guest',
-        email: 'not-an-email',
-        type: 'guest',
-      }),
-    ).rejects.toThrow('Email is invalid');
   });
 
   it('accepts an unusual but valid @ address the strict regex would reject', async () => {

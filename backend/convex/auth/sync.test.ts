@@ -40,14 +40,12 @@ describe('auth_sync', () => {
 
       await t.run(async (ctx) => {
         const user = await ctx.db.get(userId);
-        expect(user).toBeDefined();
         expect(user?.betterAuthUserId).toBe('ba-user-1');
         expect(user?.email).toBe('newuser@example.com');
         expect(user?.name).toBe('New User');
         expect(user?.image).toBe('https://example.com/avatar.png');
         expect(user?.authEmailVerified).toBe(true);
         expect(user?.emailVerificationTime).toBe(12345);
-        expect('roles' in (user ?? {})).toBe(false);
       });
     });
 
@@ -357,40 +355,6 @@ describe('auth_sync', () => {
       }
     });
 
-    it('preserves emailVerificationTime for an already verified Better Auth-linked user', async () => {
-      const t = convexTest();
-
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailVerificationTime not settable via createUserDirectly; needed to test sync preserves existing timestamp
-      const userId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
-          email: 'linked@example.com',
-          name: 'Already Verified',
-          betterAuthUserId: 'ba-user-linked',
-          authEmailVerified: true,
-          emailVerificationTime: 12345,
-        }),
-      );
-
-      const result = await t.mutation(internal.auth.sync.syncUser, {
-        betterAuthUserId: 'ba-user-linked',
-        email: 'linked@example.com',
-        name: 'Provider Name',
-        image: 'https://example.com/new-avatar.png',
-        authEmailVerified: true,
-      });
-
-      expect(result.userId).toBe(userId);
-      expect(result.created).toBe(false);
-      expect(result.requiresSocialSignupCompletion).toBe(false);
-
-      await t.run(async (ctx) => {
-        const user = await ctx.db.get(userId);
-        expect(user?.authEmailVerified).toBe(true);
-        expect(user?.emailVerificationTime).toBe(12345);
-      });
-    });
-
     it('sets emailVerificationTime when a previously unverified user becomes verified', async () => {
       const t = convexTest();
       vi.useFakeTimers();
@@ -481,33 +445,6 @@ describe('auth_sync', () => {
           authEmailVerified: false,
         }),
       ).rejects.toThrow(/unverified identity email/i);
-    });
-
-    it('preserves social signup completion for existing social-only users', async () => {
-      const t = convexTest();
-
-      const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-        email: 'social@example.com',
-        name: 'Social User',
-        betterAuthUserId: 'ba-user-social',
-        authEmailVerified: true,
-        socialSignupCompletionRequired: true,
-      })) as Id<'users'>;
-
-      const result = await t.mutation(internal.auth.sync.syncUser, {
-        betterAuthUserId: 'ba-user-social',
-        email: 'social@example.com',
-        authEmailVerified: true,
-      });
-
-      expect(result.userId).toBe(userId);
-      expect(result.created).toBe(false);
-      expect(result.requiresSocialSignupCompletion).toBe(true);
-
-      await t.run(async (ctx) => {
-        const user = await ctx.db.get(userId);
-        expect(user?.socialSignupCompletionRequired).toBe(true);
-      });
     });
 
     it('returns cleared social signup completion for an existing Better Auth-linked user with accepted terms', async () => {

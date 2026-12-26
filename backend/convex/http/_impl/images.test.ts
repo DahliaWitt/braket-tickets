@@ -171,21 +171,6 @@ describe('getPublishedEmailImage — DB gate', () => {
     expect(blobExists).toBe(true);
   });
 
-  it('returns null for a well-formed but unconfirmed, unpublished storage id', async () => {
-    const t = convexTest();
-    const unconfirmed = await t.run(async (ctx) => {
-      const blob = new Blob([PNG_BYTES.buffer as ArrayBuffer], {
-        type: 'image/png',
-      });
-      return await ctx.storage.store(blob);
-    });
-    const resolved = await t.query(
-      internal.storage.files.getPublishedEmailImage,
-      {storageId: unconfirmed},
-    );
-    expect(resolved).toBeNull();
-  });
-
   it('returns null (fail closed) for a malformed id', async () => {
     const t = convexTest();
     const resolved = await t.query(

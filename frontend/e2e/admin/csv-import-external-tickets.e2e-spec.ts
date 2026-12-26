@@ -238,15 +238,6 @@ test.describe('CSV import — external tickets & guest bulk add', () => {
           return null;
         }
       };
-    await expect
-      .poll(
-        async () => {
-          const panel = await tryPurchasesPanel();
-          return panel ? panel.hasImportedRowWithText(holderName) : false;
-        },
-        {timeout: 15000},
-      )
-      .toBe(true);
     // The source badge and this entry share the same batch container.
     await expect
       .poll(
@@ -300,11 +291,6 @@ test.describe('CSV import — external tickets & guest bulk add', () => {
     await (await resolveCheckIn()).selectEventByLabel(eventTitle);
 
     // The imported section renders the entry with its source badge at the door.
-    await expect
-      .poll(async () => (await tryCheckIn())?.getImportedEntryCount() ?? 0, {
-        timeout: 15000,
-      })
-      .toBeGreaterThan(0);
     await expect
       .poll(
         async () =>

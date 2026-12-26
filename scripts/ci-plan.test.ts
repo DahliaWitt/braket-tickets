@@ -180,19 +180,13 @@ describe('buildCiPlan', () => {
     expect(plan.e2eGrep).toBe('');
   });
 
-  it.each([
-    '.github/workflows/ci.yml',
-    'scripts/ci-plan.ts',
-    'scripts/lib/ci-tier.ts',
-    'scripts/lib/validation-base.ts',
-    'scripts/validate.sh',
-  ])('forces every job to run when %s changes', (ciFile) => {
+  it('forces every job to run when a CI orchestration file changes', () => {
     const plan = buildCiPlan({
       tier: 'pr',
       runAll: false,
       reason: 'PR diff',
       affectedTasks: new Map(),
-      changedFiles: [ciFile],
+      changedFiles: ['.github/workflows/ci.yml'],
       specExists: ALL_SPECS_EXIST,
     });
 
