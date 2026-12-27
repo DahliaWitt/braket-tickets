@@ -68,6 +68,14 @@ export class BraDialogHarness extends ComponentHarness {
     return className.split(/\s+/).includes('overflow-y-auto');
   }
 
+  /** Whether everything behind the dialog is hidden from assistive technology. */
+  async isPageHidden(): Promise<boolean> {
+    const hidden = await this.documentRootLocatorFactory().locatorForOptional(
+      'body > [aria-hidden="true"]',
+    )();
+    return hidden !== null;
+  }
+
   /** Text of the element that `aria-labelledby` points to. */
   async getLabelText(): Promise<string | null> {
     return this.getReferencedText('aria-labelledby');

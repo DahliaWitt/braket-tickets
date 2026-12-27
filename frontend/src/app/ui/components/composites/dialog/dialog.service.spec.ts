@@ -58,7 +58,6 @@ describe('BraDialogService', () => {
     const opener = fixture.componentInstance.opener().nativeElement;
     opener.focus();
     return {
-      app: fixture.nativeElement as HTMLElement,
       content: fixture.componentInstance.content(),
       dialogs: TestBed.inject(BraDialogService),
       loader,
@@ -104,12 +103,12 @@ describe('BraDialogService', () => {
   });
 
   it('loops focus, hides the app from assistive tech, then returns focus', async () => {
-    const {app, dialogs, loader, opener} = await setup();
+    const {dialogs, loader, opener} = await setup();
     dialogs.create({zTitle: 'Delete event', zOkText: 'Delete'});
     const dialog = await loader.getHarness(BraDialogHarness);
 
     await expect.poll(() => dialog.isCancelFocused()).toBe(true);
-    expect(app.getAttribute('aria-hidden')).toBe('true');
+    expect(await dialog.isPageHidden()).toBe(true);
 
     await dialog.focusEndTrapAnchor();
     expect(await dialog.isHeaderCloseFocused()).toBe(true);
@@ -118,7 +117,7 @@ describe('BraDialogService', () => {
 
     await dialog.clickCancel();
     expect(document.activeElement).toBe(opener);
-    await expect.poll(() => app.getAttribute('aria-hidden')).toBeNull();
+    await expect.poll(() => dialog.isPageHidden()).toBe(false);
   });
 
   it('focuses the dialog itself when it has no controls', async () => {
@@ -166,7 +165,7 @@ describe('BraDialogService', () => {
   });
 
   it('closes stacked dialogs one Escape at a time', async () => {
-    const {app, dialogs, loader} = await setup();
+    const {dialogs, loader} = await setup();
     dialogs.create({zTitle: 'Lower'});
     dialogs.create({zTitle: 'Upper'});
 
@@ -176,7 +175,7 @@ describe('BraDialogService', () => {
     const [lower, ...rest] = await loader.getAllHarnesses(BraDialogHarness);
     expect(rest).toEqual([]);
     expect(await lower?.getTitleText()).toBe('Lower');
-    expect(app.getAttribute('aria-hidden')).toBe('true');
+    expect(await lower?.isPageHidden()).toBe(true);
 
     await lower?.pressEscape();
     expect(await loader.hasHarness(BraDialogHarness)).toBe(false);
