@@ -687,8 +687,9 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     expect(await refundRows()).toEqual([['re_1_goodwill', 1000, -1000]]);
     expect(await ticketStatuses()).toEqual(['valid', 'valid', 'valid']);
 
-    // $10 + $15 + $25 covers two $25 tickets. The failed refund returned no
-    // money. The last two deliveries are a redelivery and a second event.
+    // $10 + $15 + $25 covers two $25 tickets. The failed and canceled refunds
+    // returned no money. The last two deliveries are a redelivery and a second
+    // event.
     setRefunds(
       stripeRefund('re_4_pending', 2500, {
         status: 'pending',
@@ -702,6 +703,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
         },
       }),
       stripeRefund('re_3_failed', 2500, {status: 'failed'}),
+      stripeRefund('re_3_canceled', 2500, {status: 'canceled'}),
       stripeRefund('re_2_partial', 1500),
       goodwill,
     );
@@ -773,8 +775,8 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
   it('records the other refunds when one has no balance transaction, then settles it on retry', async () => {
     const {ctx, ticketIds, ticketStatuses, refundRows} = await seedPaidOrder();
     const {stripe, setRefunds} = stripeWithRefunds();
-    // An app refund of the third ticket.
-    const metadata = {braketTicketId: ticketIds[2]!};
+    // An app refund of the first ticket, which the oldest refund takes first.
+    const metadata = {braketTicketId: ticketIds[0]!};
     const newest = stripeRefund('re_3_newest', 1000);
     const oldest = stripeRefund('re_1_oldest', 2500);
     const event = chargeRefundedEvent('evt_missing_balance', 6000);
@@ -794,7 +796,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       ['re_1_oldest', 2500, -2500],
       ['re_3_newest', 1000, -1000],
     ]);
-    // The skipped refund must not count yet, or its $25 cancels ticket two.
+    // The skipped refund must not count yet, or its $25 cancels a second ticket.
     expect(await ticketStatuses()).toEqual(['refunded', 'valid', 'valid']);
 
     // Stripe redelivers the same event id, so the failed delivery must have
@@ -810,7 +812,55 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       ['re_2_unsettled', 2500, -2500],
       ['re_3_newest', 1000, -1000],
     ]);
-    expect(await ticketStatuses()).toEqual(['refunded', 'valid', 'refunded']);
+    // Two paid-back tickets must be cancelled, though both refunds were for the
+    // first one.
+    expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
+  });
+
+  // Anyone who can open the refund in Stripe can edit its metadata.
+  it('never cancels more than the refunded money covers, whatever ticket the metadata names', async () => {
+    const {t, ctx, ticketIds, ticketStatuses, refundRows} =
+      await seedPaidOrder();
+    const {stripe, setRefunds} = stripeWithRefunds();
+    const [checkedInId, , thirdTicketId] = ticketIds;
+    await t.run(async (testCtx) =>
+      testCtx.db.patch('tickets', checkedInId!, {status: 'used'}),
+    );
+
+    setRefunds(
+      stripeRefund('re_1_small', 100, {
+        metadata: {braketTicketId: checkedInId},
+      }),
+    );
+    await dispatchStripeEvent(
+      ctx,
+      chargeRefundedEvent('evt_small', 100),
+      stripe,
+      ACCOUNT_ID,
+    );
+    expect(await ticketStatuses()).toEqual(['used', 'valid', 'valid']);
+
+    // The first event covers one ticket. The second only renames it.
+    for (const [eventId, braketTicketId] of [
+      ['evt_full', 'not-a-ticket'],
+      ['evt_renamed', thirdTicketId],
+    ]) {
+      setRefunds(
+        stripeRefund('re_2_full', 2500, {metadata: {braketTicketId}}),
+        stripeRefund('re_1_small', 100),
+      );
+      await dispatchStripeEvent(
+        ctx,
+        chargeRefundedEvent(eventId!, 2600),
+        stripe,
+        ACCOUNT_ID,
+      );
+      expect(await refundRows()).toEqual([
+        ['re_1_small', 100, -100],
+        ['re_2_full', 2500, -2500],
+      ]);
+      expect(await ticketStatuses()).toEqual(['used', 'refunded', 'valid']);
+    }
   });
 });
 

@@ -196,6 +196,8 @@ type ApplyExternalRefundArgs = {
   ledgerRefundAmountCents?: number;
   stripeEventId?: string;
   ticketIdsToRefund?: Id<'tickets'>[];
+  /** Cancelled first if it is valid and the refunded money covers a ticket. */
+  preferredTicketId?: string;
   refundedBy?: Id<'users'>;
   lostProcessingFeeCents?: number;
   processorFeeCents?: number;
@@ -1338,24 +1340,6 @@ export async function applyExternalRefundHandler(
     ledgerRefundedAfter - previousRefundedAmount,
   );
 
-  if (
-    previousRefundedAmount >= args.refundedAmountCents &&
-    args.ticketIdsToRefund === undefined
-  ) {
-    // No tickets to cancel (the cumulative total is stale or already
-    // applied), but a delayed webhook for a refund the ledger had not seen
-    // still confirms that refund's money.
-    await confirmAppliedRefund(ctx, {
-      order,
-      stripeRefundId: args.stripeRefundId,
-      newlyRecordedRefundCents,
-      ticketsCancelled: 0,
-      refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
-      ledgerRefundedAfter,
-    });
-    return null;
-  }
-
   // Bounded to one order's tickets (product design: 1–10 per order).
   // eslint-disable-next-line @convex-dev/no-collect-in-query
   const orderTickets = await ctx.db
@@ -1386,13 +1370,19 @@ export async function applyExternalRefundHandler(
         // of the remaining valid tickets, so a `used` ticket is never
         // invalidated to "fill" the refund (that is only ever done via the
         // explicit forceRefundAll path, which passes ticketIdsToRefund).
-        const validTickets = activeTickets.filter((ticket) =>
-          isValidTicketStatus(ticket.status),
-        );
+        const validTickets = activeTickets
+          .filter((ticket) => isValidTicketStatus(ticket.status))
+          .sort(
+            (a, b) =>
+              Number(b._id === args.preferredTicketId) -
+              Number(a._id === args.preferredTicketId),
+          );
+        // Count from the ledger too: another refund may already have taken
+        // the ticket this one was for, and then a different ticket is due.
         const refundableTicketCount = calculateRefundedTicketCount(
           order.amountCents,
           order.quantity,
-          args.refundedAmountCents,
+          Math.max(args.refundedAmountCents, ledgerRefundedAfter),
         );
         const newlyRefundableCount = Math.max(
           0,

@@ -663,11 +663,12 @@ async function handleChargeRefunded(
   }
 
   // Record every refund on the charge. The ledger keeps one row per refund id,
-  // so known refunds add nothing.
-  const liveRefunds = refunds.data.filter(
-    (refund) => refund.status !== 'failed' && refund.status !== 'canceled',
-  );
-  const readyRefunds = liveRefunds.flatMap((refund) => {
+  // so known refunds add nothing. Each call cancels as many tickets as the
+  // recorded money covers, so the order of the refunds does not matter.
+  let hasUnsettledRefund = false;
+  for (const refund of refunds.data) {
+    if (refund.status === 'failed' || refund.status === 'canceled') continue;
+
     const balanceTransaction = resolveExpandedBalanceTransaction(
       refund.balance_transaction,
     );
@@ -675,49 +676,28 @@ async function handleChargeRefunded(
       logger.warn('stripe', 'refund missing balance_transaction', {
         stripeRefundId: refund.id,
       });
-      return [];
+      hasUnsettledRefund = true;
+      continue;
     }
-    return [
-      {
-        ...extractBalanceTransactionLedgerFields(balanceTransaction),
-        id: refund.id,
-        amountCents: refund.amount,
-        ticketId: refund.metadata?.[REFUND_TICKET_METADATA_KEY] as
-          Id<'tickets'> | undefined,
-      },
-    ];
-  });
 
-  // Total only the refunds recorded here. `charge.amount_refunded` can be older
-  // or newer than this list, and money without its refund cancels a wrong
-  // ticket.
-  const refundedAmountCents = readyRefunds.reduce(
-    (total, refund) => total + refund.amountCents,
-    0,
-  );
-
-  // Refunds that name their ticket go first. The others cancel any valid
-  // tickets up to the total, so they must see the named tickets as cancelled.
-  for (const refund of [
-    ...readyRefunds.filter(({ticketId}) => ticketId),
-    ...readyRefunds.filter(({ticketId}) => !ticketId),
-  ]) {
+    const {processorFeeCents, platformFeeCents, connectedAccountNetCents} =
+      extractBalanceTransactionLedgerFields(balanceTransaction);
     // No `stripeEventId`: the ledger keeps one refund row per event id, which
     // would drop the second refund recorded from this event.
     await ctx.runMutation(internal.orders.core.applyExternalRefund, {
       orderId: order._id,
-      refundedAmountCents,
-      ...(refund.ticketId ? {ticketIdsToRefund: [refund.ticketId]} : {}),
+      refundedAmountCents: refund.amount,
+      preferredTicketId: refund.metadata?.[REFUND_TICKET_METADATA_KEY],
       stripeRefundId: refund.id,
-      ledgerRefundAmountCents: refund.amountCents,
-      processorFeeCents: refund.processorFeeCents,
-      platformFeeCents: refund.platformFeeCents,
-      connectedAccountNetCents: refund.connectedAccountNetCents,
+      ledgerRefundAmountCents: refund.amount,
+      processorFeeCents,
+      platformFeeCents,
+      connectedAccountNetCents,
     });
   }
 
   // Ask for a retry only after recording the refunds that are ready.
-  if (readyRefunds.length < liveRefunds.length) {
+  if (hasUnsettledRefund) {
     throw new Error('Refund balance transaction is not available yet');
   }
   return {orderId: order._id};
