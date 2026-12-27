@@ -395,11 +395,10 @@
 
 /* Page entrances inside the router outlet play on the first page load only.
    After a route change the view transition crossfade handles them. Content
-   that appears later, from a click, a scan or an error, sets data-state="open"
-   and still animates. Overlays sit outside .flex-outlet and always animate. */
-html[data-nav-transition]
-  .flex-outlet
-  [class*='animate-in']:not([data-state='open']) {
+   that opens and closes, or appears after a click, a scan or an error, has a
+   data-state and still animates. Overlays sit outside .flex-outlet and always
+   animate. */
+html[data-nav-transition] .flex-outlet [class*='animate-in']:not([data-state]) {
   animation: none !important;
 }
 

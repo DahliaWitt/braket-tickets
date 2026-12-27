@@ -562,7 +562,9 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   readonly createFormLabel = signal('');
   readonly createFormMaxRedemptions = signal('');
   readonly createFormExpires = signal('');
-  readonly clipboardStatus = signal<string | null>(null);
+  readonly clipboardStatus = signal<{message: string; copied: boolean} | null>(
+    null,
+  );
   readonly createdLinkTokens = signal<Record<string, string>>({});
 
   openCreateDialog(): void {
@@ -635,14 +637,11 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
         [result.linkId]: result.token,
       }));
 
-      const copied = await this.copyToClipboard(
+      await this.copyClipboardWithFeedback(
         this.browser.absoluteUrl(`/invite/${result.token}`),
+        `Copied link for ${label ?? 'new link'}`,
+        'Link created, but not copied. Use its copy button before you leave this page.',
       );
-      if (copied) {
-        const copiedMessage = `Copied link for ${label ?? 'new link'}`;
-        this.clipboardStatus.set(copiedMessage);
-        toast.success(copiedMessage);
-      }
     } catch (e) {
       logger.error('Failed to create magic link', e);
       const message = extractErrorMessage(e) || 'Failed to create link';
@@ -713,22 +712,19 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     return this.createdLinkTokens()[linkId] ?? null;
   }
 
-  private async copyToClipboard(text: string): Promise<boolean> {
-    try {
-      await this.browser.writeClipboardText(text);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   private async copyClipboardWithFeedback(
     text: string,
     successMessage: string,
     errorMessage: string,
   ): Promise<void> {
-    const copied = await this.copyToClipboard(text);
-    this.clipboardStatus.set(copied ? successMessage : errorMessage);
+    const copied = await this.browser.writeClipboardText(text).then(
+      () => true,
+      () => false,
+    );
+    this.clipboardStatus.set({
+      message: copied ? successMessage : errorMessage,
+      copied,
+    });
     if (copied) {
       toast.success(successMessage);
     } else {

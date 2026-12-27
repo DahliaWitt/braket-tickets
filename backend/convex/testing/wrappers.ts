@@ -86,25 +86,9 @@ export const seedOrderStatusValidator = v.union(
   v.literal('refunded'),
 );
 
-const betterAuthCookieValidator = v.object({
-  name: v.string(),
-  value: v.string(),
-  domain: v.string(),
-  path: v.string(),
-  expires: v.number(),
-  sameSite: v.optional(
-    v.union(v.literal('Strict'), v.literal('Lax'), v.literal('None')),
-  ),
-  httpOnly: v.boolean(),
-  secure: v.boolean(),
-});
-
 export const seedUserAndGetTokensResultValidator = v.object({
-  token: v.string(),
-  refreshToken: v.string(),
   userId: v.id('users'),
   email: v.string(),
-  cookies: v.array(betterAuthCookieValidator),
 });
 
 export const seedDemoDataValidator = v.object({
