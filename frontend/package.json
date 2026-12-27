@@ -65,6 +65,7 @@
     "convex-angular": "^1.11.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
+    "lucide": "1.25.0",
     "ng-apexcharts": "^3.2.0",
     "ngx-sonner": "^3.1.0",
     "qr-scanner": "^1.4.2",
