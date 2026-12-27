@@ -319,18 +319,13 @@
                     >Type</span
                   >
                   <z-select
-                    [zValue]="question.type || 'text'"
+                    [value]="question.type || 'text'"
+                    [zOptions]="questionTypeOptions"
                     [zAriaLabelledBy]="'type-' + i"
                     zPlaceholder="Select question type"
                     class="w-full font-sans"
-                    (zSelectionChange)="onQuestionTypeChange(i, $event)"
-                  >
-                    <z-select-item zValue="text">Short Text</z-select-item>
-                    <z-select-item zValue="long_text">Long Text</z-select-item>
-                    <z-select-item zValue="boolean">Yes/No</z-select-item>
-                    <z-select-item zValue="select">Dropdown</z-select-item>
-                    <z-select-item zValue="checkbox">Checkboxes</z-select-item>
-                  </z-select>
+                    (valueChange)="onQuestionTypeChange(i, $event)"
+                  />
                 </div>
               </div>
               @if (needsOptions(question.type)) {

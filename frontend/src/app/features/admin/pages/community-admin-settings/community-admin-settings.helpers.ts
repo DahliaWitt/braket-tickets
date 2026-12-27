@@ -65,7 +65,21 @@ export function isProfileDirty(
   );
 }
 
-export function buildDigestHourOptions(): {utcHour: number; label: string}[] {
+export const VETTING_QUESTION_TYPE_OPTIONS = [
+  {value: 'text', label: 'Short Text'},
+  {value: 'long_text', label: 'Long Text'},
+  {value: 'boolean', label: 'Yes/No'},
+  {value: 'select', label: 'Dropdown'},
+  {value: 'checkbox', label: 'Checkboxes'},
+] as const;
+
+export const NOTIFICATION_MODE_OPTIONS = [
+  {value: 'off', label: 'Off'},
+  {value: 'all', label: 'All (immediate)'},
+  {value: 'digest', label: 'Daily digest'},
+] as const;
+
+export function buildDigestHourOptions(): {value: string; label: string}[] {
   return Array.from({length: 24}, (_, i) => {
     const date = new Date();
     date.setUTCHours(i, 0, 0, 0);
@@ -73,7 +87,7 @@ export function buildDigestHourOptions(): {utcHour: number; label: string}[] {
       hour: 'numeric',
       minute: '2-digit',
     });
-    return {utcHour: i, label: localHour};
+    return {value: i.toString(), label: localHour};
   });
 }
 

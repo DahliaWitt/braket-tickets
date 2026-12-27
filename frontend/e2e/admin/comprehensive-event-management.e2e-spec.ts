@@ -494,19 +494,19 @@ test.describe('Comprehensive Admin Event Management', () => {
         {
           name: 'Guest One',
           email: `guest1-${Date.now()}@test.com`,
-          type: 'guest',
+          typeLabel: 'Guest',
           notes: 'Regular guest',
         },
         {
           name: 'Guest Two',
           email: `guest2-${Date.now()}@test.com`,
-          type: 'artist guest',
+          typeLabel: 'Artist Guest',
           notes: 'Performing artist',
         },
         {
           name: 'Guest Three',
           email: `guest3-${Date.now()}@test.com`,
-          type: 'staff',
+          typeLabel: 'Staff',
           notes: 'Security team',
         },
       ];
@@ -542,14 +542,10 @@ test.describe('Comprehensive Admin Event Management', () => {
         await expect(emailInput).toHaveValue(guest.email);
         await notesInput.fill(guest.notes);
 
-        // Open the select dropdown and wait for the overlay item to appear.
-        // Use [value="..."] for exact matching — :has-text("guest") also matches "artist guest".
-        await dialog.locator('z-select').click();
-        const selectItem = adminPage.locator(
-          `z-select-item[value="${guest.type}"]`,
+        const typeSelect = await createEnvironment(adminPage).getHarness(
+          ZardSelectComponentHarness,
         );
-        await expect(selectItem).toBeVisible({timeout: 3000});
-        await selectItem.click();
+        await typeSelect.selectOption(guest.typeLabel);
 
         // Verify the Add Guest button is enabled (name is required for isValid())
         const addGuestBtn = dialog.getByRole('button', {name: 'Add Guest'});

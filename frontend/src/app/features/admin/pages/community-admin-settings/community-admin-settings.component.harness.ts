@@ -578,7 +578,12 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
 
   async selectNotifMode(mode: 'off' | 'all' | 'digest'): Promise<void> {
     const select = await this.getNotificationModeSelect();
-    await select.selectOptionByValue(mode);
+    const labels = {
+      off: 'Off',
+      all: 'All (immediate)',
+      digest: 'Daily digest',
+    };
+    await select.selectOption(labels[mode]);
   }
 
   async getSelectedNotifMode(): Promise<string> {

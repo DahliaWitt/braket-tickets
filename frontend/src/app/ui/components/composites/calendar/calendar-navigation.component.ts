@@ -7,18 +7,17 @@ import {
   ViewEncapsulation,
 } from '@angular/core';
 
-import { calendarNavVariants } from './calendar.variants';
-import { ZardButtonComponent } from '@ui/components/primitives/button/button.component';
-import { ZardIconComponent } from '@ui/components/primitives/icon/icon.component';
-import { ZardSelectItemComponent } from '@ui/components/primitives/select/select-item.component';
-import { ZardSelectComponent } from '@ui/components/primitives/select/select.component';
+import {calendarNavVariants} from './calendar.variants';
+import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 
-import { mergeClasses } from '@ui/utils/merge-classes';
-import { logger } from '@/utils/logger';
+import {mergeClasses} from '@ui/utils/merge-classes';
+import {logger} from '@/utils/logger';
 
 @Component({
   selector: 'bra-calendar-navigation',
-  imports: [ZardButtonComponent, ZardIconComponent, ZardSelectComponent, ZardSelectItemComponent],
+  imports: [ZardButtonComponent, ZardIconComponent, ZardSelectComponent],
   template: `
     <div [class]="navClasses()">
       <button
@@ -38,27 +37,19 @@ import { logger } from '@/utils/logger';
       <div class="flex items-center space-x-2">
         <!-- Month Select -->
         <z-select
-          [zValue]="currentMonth()"
-          [zLabel]="currentMonthName()"
+          [value]="currentMonth()"
+          [zOptions]="monthOptions"
           zAriaLabel="Select month"
-          (zSelectionChange)="onMonthChange($event)"
-        >
-          @for (month of months; track $index) {
-            <z-select-item [zValue]="$index.toString()">{{ month }}</z-select-item>
-          }
-        </z-select>
+          (valueChange)="onMonthChange($event)"
+        />
 
         <!-- Year Select -->
         <z-select
-          [zValue]="currentYear()"
-          [zLabel]="currentYear()"
+          [value]="currentYear()"
+          [zOptions]="yearOptions()"
           zAriaLabel="Select year"
-          (zSelectionChange)="onYearChange($event)"
-        >
-          @for (year of availableYears(); track year) {
-            <z-select-item [zValue]="year.toString()">{{ year }}</z-select-item>
-          }
-        </z-select>
+          (valueChange)="onYearChange($event)"
+        />
       </div>
 
       <button
@@ -93,7 +84,7 @@ export class BraCalendarNavigationComponent {
   readonly previousMonth = output();
   readonly nextMonth = output();
 
-  readonly months = [
+  protected readonly monthOptions = [
     'Jan',
     'Feb',
     'Mar',
@@ -106,25 +97,22 @@ export class BraCalendarNavigationComponent {
     'Oct',
     'Nov',
     'Dec',
-  ];
+  ].map((label, index) => ({value: index.toString(), label}));
 
-  protected readonly navClasses = computed(() => mergeClasses(calendarNavVariants()));
+  protected readonly navClasses = computed(() =>
+    mergeClasses(calendarNavVariants()),
+  );
 
-  protected readonly availableYears = computed(() => {
-    const minYear = this.minDate()?.getFullYear() ?? new Date().getFullYear() - 10;
-    const maxYear = this.maxDate()?.getFullYear() ?? new Date().getFullYear() + 10;
+  protected readonly yearOptions = computed(() => {
+    const minYear =
+      this.minDate()?.getFullYear() ?? new Date().getFullYear() - 10;
+    const maxYear =
+      this.maxDate()?.getFullYear() ?? new Date().getFullYear() + 10;
     const years = [];
     for (let i = minYear; i <= maxYear; i++) {
-      years.push(i);
+      years.push({value: i.toString(), label: i.toString()});
     }
     return years;
-  });
-
-  protected readonly currentMonthName = computed(() => {
-    const selectedMonth = Number.parseInt(this.currentMonth());
-    if (!Number.isNaN(selectedMonth) && this.months[selectedMonth])
-      return this.months[selectedMonth];
-    return this.months[new Date().getMonth()];
   });
 
   protected isPreviousDisabled(): boolean {

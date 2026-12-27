@@ -40,7 +40,6 @@ import {ActivatedRoute, Router} from '@angular/router';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
-import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
@@ -64,6 +63,8 @@ import {
   addVettingQuestion,
   buildCommunityProfileFormValue,
   buildDigestHourOptions,
+  NOTIFICATION_MODE_OPTIONS,
+  VETTING_QUESTION_TYPE_OPTIONS,
   type CommunityProfileFormValue,
   DebounceTimer,
   getMatchedOrganizer,
@@ -108,7 +109,6 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
     ZardButtonComponent,
     ZardIconComponent,
     ZardSelectComponent,
-    ZardSelectItemComponent,
     ZardInputDirective,
     ZardTooltipDirective,
     ZardSkeletonComponent,
@@ -374,9 +374,9 @@ export class CommunityAdminSettingsComponent {
   protected readonly notifDigestHour = signal<number>(9);
   protected readonly notifSaving = this.saveNotificationPrefMutation.isLoading;
 
-  protected readonly digestHourOptions = computed(() => {
-    return buildDigestHourOptions();
-  });
+  protected readonly questionTypeOptions = VETTING_QUESTION_TYPE_OPTIONS;
+  protected readonly notifModeOptions = NOTIFICATION_MODE_OPTIONS;
+  protected readonly digestHourOptions = buildDigestHourOptions();
 
   // Stripe Connect state (per selected community)
   readonly stripeConnectedAccountId = signal<string | null>(null);
@@ -673,8 +673,7 @@ export class CommunityAdminSettingsComponent {
 
   protected readonly needsOptions = needsVettingOptions;
 
-  onQuestionTypeChange(index: number, value: string | string[]): void {
-    if (typeof value !== 'string') return;
+  onQuestionTypeChange(index: number, value: string): void {
     this.vettingModel.update((questions) =>
       onVettingQuestionTypeChange(questions, index, value),
     );
@@ -856,12 +855,12 @@ export class CommunityAdminSettingsComponent {
     }
   }
 
-  protected onNotifModeChange(value: string | string[]): void {
+  protected onNotifModeChange(value: string): void {
     this.notifMode.set(value as 'off' | 'all' | 'digest');
   }
 
-  protected onDigestHourChange(value: string | string[]): void {
-    this.notifDigestHour.set(+(value as string));
+  protected onDigestHourChange(value: string): void {
+    this.notifDigestHour.set(+value);
   }
 
   async saveNotificationPreference(): Promise<void> {

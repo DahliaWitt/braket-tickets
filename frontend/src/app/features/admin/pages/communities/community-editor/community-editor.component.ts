@@ -34,7 +34,6 @@ import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.compo
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
-import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
@@ -63,6 +62,7 @@ import {
   addVettingQuestion,
   removeVettingQuestion,
   publicationStatusOptions,
+  VETTING_QUESTION_TYPE_OPTIONS,
   type VettingQuestionFormValue,
   vettingQuestionProblems,
 } from '../../community-admin-settings/community-admin-settings.helpers';
@@ -92,7 +92,6 @@ const COMMUNITY_SLUG_ERROR =
     ZardSwitchComponent,
     ZardSkeletonComponent,
     ZardSelectComponent,
-    ZardSelectItemComponent,
     ZardInputDirective,
     StripeConnectEmbedComponent,
     EmptyStateComponent,
@@ -404,8 +403,9 @@ export class AdminCommunityEditorComponent {
     return needsVettingOptions(type);
   }
 
-  onQuestionTypeChange(index: number, value: string | string[]): void {
-    if (typeof value !== 'string') return;
+  protected readonly questionTypeOptions = VETTING_QUESTION_TYPE_OPTIONS;
+
+  onQuestionTypeChange(index: number, value: string): void {
     this.communityModel.update((model) => ({
       ...model,
       vettingQuestions: model.vettingQuestions.map((question, questionIndex) =>

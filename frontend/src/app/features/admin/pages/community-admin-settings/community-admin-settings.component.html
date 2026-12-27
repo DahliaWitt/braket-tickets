@@ -740,22 +740,13 @@
                       >Type</span
                     >
                     <z-select
-                      [zValue]="question.type || 'text'"
+                      [value]="question.type || 'text'"
+                      [zOptions]="questionTypeOptions"
                       [zAriaLabelledBy]="'settings-type-' + i"
                       zPlaceholder="Select question type"
                       class="w-full font-sans [&_button]:h-11"
-                      (zSelectionChange)="onQuestionTypeChange(i, $event)"
-                    >
-                      <z-select-item zValue="text">Short Text</z-select-item>
-                      <z-select-item zValue="long_text"
-                        >Long Text</z-select-item
-                      >
-                      <z-select-item zValue="boolean">Yes/No</z-select-item>
-                      <z-select-item zValue="select">Dropdown</z-select-item>
-                      <z-select-item zValue="checkbox"
-                        >Checkboxes</z-select-item
-                      >
-                    </z-select>
+                      (valueChange)="onQuestionTypeChange(i, $event)"
+                    />
                   </div>
                 </div>
 
@@ -1154,16 +1145,13 @@
           >
           <z-select
             data-testid="notif-mode-select"
-            [zValue]="notifMode()"
+            [value]="notifMode()"
+            [zOptions]="notifModeOptions"
             zAriaLabelledBy="notif-mode-label"
             zPlaceholder="Select notification mode"
             class="w-full font-sans"
-            (zSelectionChange)="onNotifModeChange($event)"
-          >
-            <z-select-item zValue="off">Off</z-select-item>
-            <z-select-item zValue="all">All (immediate)</z-select-item>
-            <z-select-item zValue="digest">Daily digest</z-select-item>
-          </z-select>
+            (valueChange)="onNotifModeChange($event)"
+          />
         </div>
 
         @if (notifMode() === 'digest') {
@@ -1174,18 +1162,13 @@
               >Digest Time (local)</span
             >
             <z-select
-              [zValue]="notifDigestHour().toString()"
+              [value]="notifDigestHour().toString()"
+              [zOptions]="digestHourOptions"
               zAriaLabelledBy="notif-digest-hour-label"
               zPlaceholder="Select time"
               class="w-full font-sans"
-              (zSelectionChange)="onDigestHourChange($event)"
-            >
-              @for (opt of digestHourOptions(); track opt.utcHour) {
-                <z-select-item [zValue]="opt.utcHour.toString()">{{
-                  opt.label
-                }}</z-select-item>
-              }
-            </z-select>
+              (valueChange)="onDigestHourChange($event)"
+            />
           </div>
         }
       </div>
