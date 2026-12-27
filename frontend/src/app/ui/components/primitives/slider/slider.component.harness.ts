@@ -1,37 +1,36 @@
-import {ComponentHarness} from '@angular/cdk/testing';
+import {ComponentHarness, type TestKey} from '@angular/cdk/testing';
 
 export class ZardSliderHarness extends ComponentHarness {
   static hostSelector = 'z-slider';
 
-  private readonly thumb = this.locatorFor('[data-slot="slider-thumb"]');
+  private readonly thumb = this.locatorFor('[role="slider"]');
 
   async getValue(): Promise<number> {
-    const thumb = await this.thumb();
-    return Number(await thumb.getAttribute('aria-valuenow'));
+    return Number(await (await this.thumb()).getAttribute('aria-valuenow'));
   }
 
   async getMax(): Promise<number> {
-    const thumb = await this.thumb();
-    return Number(await thumb.getAttribute('aria-valuemax'));
+    return Number(await (await this.thumb()).getAttribute('aria-valuemax'));
   }
 
   async getMin(): Promise<number> {
-    const thumb = await this.thumb();
-    return Number(await thumb.getAttribute('aria-valuemin'));
+    return Number(await (await this.thumb()).getAttribute('aria-valuemin'));
   }
 
   async getValueText(): Promise<string | null> {
-    const thumb = await this.thumb();
-    return thumb.getAttribute('aria-valuetext');
+    return (await this.thumb()).getAttribute('aria-valuetext');
   }
 
   async getAccessibleName(): Promise<string | null> {
-    const thumb = await this.thumb();
-    return thumb.getAttribute('aria-label');
+    return (await this.thumb()).getAttribute('aria-label');
   }
 
   async isDisabled(): Promise<boolean> {
-    const host = await this.host();
-    return (await host.getAttribute('aria-disabled')) === 'true';
+    const disabled = await (await this.thumb()).getAttribute('aria-disabled');
+    return disabled === 'true';
+  }
+
+  async pressKey(key: TestKey): Promise<void> {
+    await (await this.thumb()).sendKeys(key);
   }
 }
