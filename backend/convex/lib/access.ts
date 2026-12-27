@@ -49,6 +49,10 @@ import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {
   authzUserId,
   getEffectivePermissionsForScopeAndGlobal,
+  isCommunityAdmin,
+  isCommunityMember,
+  listOneHopTrustingAccessOrganizers,
+  listUserOrganizerIdsByRoles,
   organizerScope,
 } from './authz';
 import {
@@ -96,6 +100,14 @@ export type CheckInAccess = {
   canScan: boolean;
   isEditor: boolean;
 };
+
+export type UserOrganizerApproval =
+  | {organizer: Doc<'organizers'>; source: 'direct'}
+  | {
+      organizer: Doc<'organizers'>;
+      source: 'shared';
+      viaOrganizer: Doc<'organizers'>;
+    };
 
 type EventVisibilityOrganizer = Pick<
   Doc<'organizers'>,
@@ -217,6 +229,10 @@ export async function filterViewableEvents(
   ctx: AccessCtx,
   userId: Id<'users'> | null,
   events: ReadonlyArray<Doc<'events'>>,
+  options?: {
+    /** Optional extra predicate on each event's organizer (e.g. public directory eligibility). */
+    organizerPredicate?: (organizer: Doc<'organizers'>) => boolean;
+  },
 ): Promise<Doc<'events'>[]> {
   const uniqueOrganizerIds = [
     ...new Set(events.map((event) => event.organizerId)),
@@ -233,12 +249,18 @@ export async function filterViewableEvents(
     ]),
   );
 
+  const organizerPredicate = options?.organizerPredicate;
   const decisions = await Promise.all(
-    events.map((event) =>
-      canViewEvent(ctx, userId, event, {
-        organizer: organizerById.get(event.organizerId) ?? null,
-      }),
-    ),
+    events.map(async (event) => {
+      const organizer = organizerById.get(event.organizerId) ?? null;
+      if (
+        organizerPredicate &&
+        (organizer === null || !organizerPredicate(organizer))
+      ) {
+        return false;
+      }
+      return canViewEvent(ctx, userId, event, {organizer});
+    }),
   );
 
   return events.filter((_, index) => decisions[index]);
@@ -501,6 +523,111 @@ export async function canManageCommunity(
     'community:admin',
     organizerScope(organizerId),
   );
+}
+
+/**
+ * Whether a user holds a direct `'member'` role in the given community.
+ *
+ * Intentionally does NOT fall back to global `root_admin`: callers such as
+ * `communities.admins.isMemberOf` distinguish direct community members from
+ * platform admins viewing another community.
+ */
+export async function hasDirectCommunityMembership(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+  organizerId: Id<'organizers'>,
+): Promise<boolean> {
+  return isCommunityMember(ctx, userId, organizerId);
+}
+
+/**
+ * Whether a user is allowed to opt out of a community's marketing emails.
+ *
+ * Direct community admins cannot opt out of their own community's marketing
+ * emails. Intentionally checks the direct `'community_admin'` role rather than
+ * global `root_admin`.
+ */
+export async function canOptOutOfCommunityMarketing(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+  organizerId: Id<'organizers'>,
+): Promise<boolean> {
+  return !(await isCommunityAdmin(ctx, userId, organizerId));
+}
+
+/**
+ * Return organizer IDs where the user holds an explicit community-level scan
+ * assignment (`community_scanner` or `community_admin`).
+ *
+ * Intentionally does not expand global `root_admin` to every organizer — this
+ * drives scanner-specific assignment and event views.
+ */
+export async function listScannableCommunityIds(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+): Promise<Id<'organizers'>[]> {
+  return listUserOrganizerIdsByRoles(ctx, userId, [
+    'community_scanner',
+    'community_admin',
+  ]);
+}
+
+/**
+ * Resolve all communities a user has direct membership in or one-hop shared
+ * access to through a direct membership.
+ *
+ * Direct memberships appear first and take precedence over shared access when
+ * both exist. Trust-link fan-out across direct memberships runs in parallel.
+ */
+export async function listUserApprovedOrganizers(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+): Promise<UserOrganizerApproval[]> {
+  const directOrganizerIds = await listUserOrganizerIdsByRoles(ctx, userId, [
+    'member',
+  ]);
+  if (directOrganizerIds.length === 0) {
+    return [];
+  }
+
+  const directOrganizers = (
+    await Promise.all(
+      directOrganizerIds.map((organizerId) =>
+        ctx.db.get('organizers', organizerId),
+      ),
+    )
+  ).filter((organizer): organizer is Doc<'organizers'> => organizer !== null);
+
+  if (directOrganizers.length === 0) {
+    return [];
+  }
+
+  const approvals: UserOrganizerApproval[] = [];
+  const seenOrganizerIds = new Set<Id<'organizers'>>();
+
+  for (const organizer of directOrganizers) {
+    approvals.push({organizer, source: 'direct'});
+    seenOrganizerIds.add(organizer._id);
+  }
+
+  const trustingByVia = await Promise.all(
+    directOrganizers.map((viaOrganizer) =>
+      listOneHopTrustingAccessOrganizers(ctx, viaOrganizer._id),
+    ),
+  );
+
+  for (let index = 0; index < directOrganizers.length; index += 1) {
+    const viaOrganizer = directOrganizers[index]!;
+    for (const organizer of trustingByVia[index]!) {
+      if (seenOrganizerIds.has(organizer._id)) {
+        continue;
+      }
+      approvals.push({organizer, source: 'shared', viaOrganizer});
+      seenOrganizerIds.add(organizer._id);
+    }
+  }
+
+  return approvals;
 }
 
 // Platform admin
