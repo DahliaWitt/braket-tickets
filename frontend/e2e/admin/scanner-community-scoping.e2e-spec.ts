@@ -38,8 +38,8 @@ async function seedScannerUser(
 ) {
   const email = `scanner-${opts.suffix}@example.com`;
   const password = 'Scanner123!';
-  const tokens = await convexHelper.action(
-    api.testing.users_node.seedUserAndGetTokens,
+  const seededUser = await convexHelper.action(
+    api.testing.users_node.seedUserViaSignUp,
     {
       email,
       password,
@@ -47,11 +47,11 @@ async function seedScannerUser(
     },
   );
   await convexHelper.mutation(api.testing.communities.seedCommunityScanner, {
-    userId: tokens.userId as Id<'users'>,
+    userId: seededUser.userId as Id<'users'>,
     organizerId: opts.orgId,
     grantedBy: opts.grantedBy,
   });
-  return {email, password, userId: tokens.userId as Id<'users'>};
+  return {email, password, userId: seededUser.userId as Id<'users'>};
 }
 
 test.describe('Scanner Community Scoping', () => {

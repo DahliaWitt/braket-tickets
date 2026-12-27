@@ -1,6 +1,6 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
-import {canViewEvent} from '../../lib/access';
+import {filterViewableEvents} from '../../lib/access';
 import {calculateEventInventory} from '../../lib/inventory';
 import {hasEventEnded, ongoingEventStartLowerBound} from '../../lib/timezone';
 import {isEligibleForPublicDirectory} from '../../lib/communities/public';
@@ -48,34 +48,9 @@ async function filterLandingPageEvents(
   ctx: QueryCtx,
   events: ReadonlyArray<Doc<'events'>>,
 ): Promise<Doc<'events'>[]> {
-  const uniqueOrganizerIds = [
-    ...new Set(events.map((event) => event.organizerId)),
-  ];
-  const organizers = await Promise.all(
-    uniqueOrganizerIds.map((organizerId) =>
-      ctx.db.get('organizers', organizerId),
-    ),
-  );
-  const organizerById = new Map(
-    uniqueOrganizerIds.map((organizerId, index) => [
-      organizerId,
-      organizers[index] ?? null,
-    ]),
-  );
-
-  const decisions = await Promise.all(
-    events.map(async (event) => {
-      const organizer = organizerById.get(event.organizerId);
-      return (
-        organizer !== null &&
-        organizer !== undefined &&
-        (await canViewEvent(ctx, null, event, {organizer})) &&
-        isEligibleForPublicDirectory(organizer)
-      );
-    }),
-  );
-
-  return events.filter((_, index) => decisions[index]);
+  return filterViewableEvents(ctx, null, events, {
+    organizerPredicate: isEligibleForPublicDirectory,
+  });
 }
 
 export async function listPublicUpcomingCards(ctx: QueryCtx) {

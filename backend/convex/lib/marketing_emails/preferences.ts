@@ -42,6 +42,9 @@ export async function getMarketingPreferencesByOrganizer(
   db: Pick<DatabaseReader, 'query'>,
   organizerId: Id<'organizers'>,
 ): Promise<Map<Id<'users'>, Doc<'marketingEmailPreferences'>>> {
+  // Deliberate full scan: scoped to one organizer; announcement audience
+  // resolution requires the complete consent map so opted-in direct members
+  // are included and opted-out trust-linked members are reliably suppressed.
   const preferences = await collectAllQueryUnsafe(
     db
       .query('marketingEmailPreferences')
@@ -233,6 +236,9 @@ export async function unsubscribeAllMarketingPreferencesForUser(
     adminOrganizerIds?: Id<'organizers'>[];
   },
 ): Promise<void> {
+  // Deliberate full scan: scoped to one user (at most one row per community);
+  // global unsubscribe must opt the user out of every non-admin community
+  // preference row (CAN-SPAM compliance).
   const preferences = await collectAllQueryUnsafe(
     db
       .query('marketingEmailPreferences')
@@ -263,6 +269,9 @@ export async function reEnableAllMarketingPreferencesForUser(
     updatedAt?: number;
   },
 ): Promise<void> {
+  // Deliberate full scan: scoped to one user (at most one row per community);
+  // re-enabling marketing must flip every opted-out preference row for the
+  // user back to optedIn: true in one transaction.
   const preferences = await collectAllQueryUnsafe(
     db
       .query('marketingEmailPreferences')
@@ -290,6 +299,9 @@ export async function getUserMarketingPreferences(
     adminOrganizerIds?: Id<'organizers'>[];
   },
 ): Promise<UserMarketingPreference[]> {
+  // Deliberate full scan: scoped to one user (at most one row per community);
+  // the settings and token-scoped preference views need the complete list of
+  // communities holding a preference for that user.
   const preferences = await collectAllQueryUnsafe(
     db
       .query('marketingEmailPreferences')

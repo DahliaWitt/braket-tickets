@@ -34,7 +34,7 @@ test.describe('Account Management', () => {
       const originalPassword = 'OriginalPassword123!';
       const newPassword = 'NewSecurePassword456!';
 
-      await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+      await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
         email: testEmail,
         password: originalPassword,
         name: 'Password Change Test User',
@@ -94,7 +94,7 @@ test.describe('Account Management', () => {
       const wrongPassword = 'WrongPassword999!';
       const newPassword = 'NewPassword456!';
 
-      await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+      await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
         email: testEmail,
         password: originalPassword,
         name: 'Wrong Password Test User',

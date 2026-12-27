@@ -42,7 +42,6 @@ import {
   listApplicationsAcrossOrganizers,
   listApplicationsForOrganizer,
   mapApplicationsWithOrganizers,
-  pickLatestApplicationByCreationTime,
 } from '../../lib/applications/read_models';
 import {
   applicationsByUserAndOrganizerStatusQuery,
@@ -222,10 +221,7 @@ export async function getMyApplication(ctx: QueryCtx) {
   const userId = await getAuthUserId(ctx);
   if (!userId) return null;
 
-  // TODO(BRA-410): Cursor-paginate this query; avoid all-results reads in queries.
-  // eslint-disable-next-line @convex-dev/no-collect-in-query -- Temporary all-results API until pagination is added.
-  const apps = await applicationsByUserQuery(ctx.db, userId).collect();
-  return pickLatestApplicationByCreationTime(apps);
+  return await applicationsByUserQuery(ctx.db, userId).order('desc').first();
 }
 
 export async function getMyApplicationForOrganizer(
@@ -252,7 +248,6 @@ export async function getMyApplications(ctx: QueryCtx) {
   const rows = await applicationsByUserQuery(ctx.db, userId)
     .order('desc')
     .collect();
-  rows.sort((a, b) => b._creationTime - a._creationTime);
 
   if (rows.length === 0) return [];
   return mapApplicationsWithOrganizers(ctx, rows);

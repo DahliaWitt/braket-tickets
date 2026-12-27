@@ -174,7 +174,7 @@ test.describe('Registration Flow', () => {
       const existingPassword = 'ExistingPassword123!';
 
       // Seed an existing verified user
-      await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+      await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
         email: existingEmail,
         name: 'Existing User',
         password: existingPassword,

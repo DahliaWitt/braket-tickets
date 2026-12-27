@@ -57,7 +57,7 @@ test.describe('Partial Refund Flow', () => {
   }) => {
     // 1. Seed buyer user
     const buyerRes = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: `buyer-zero-refund-${Date.now()}@test.com`,
         password: 'Password123!',
@@ -146,7 +146,7 @@ test.describe('Partial Refund Flow', () => {
   }) => {
     // 1. Seed buyer user
     const buyerRes = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: `buyer-connect-refund-${Date.now()}@test.com`,
         password: 'Password123!',
@@ -248,7 +248,7 @@ test.describe('Partial Refund Flow', () => {
   }) => {
     // 1. Seed buyer user
     const buyerRes = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: `buyer-revenue-display-${Date.now()}@test.com`,
         password: 'Password123!',
