@@ -6,7 +6,7 @@ import {
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 
 export class BraDialogHarness extends ComponentHarness {
-  static hostSelector = 'bra-dialog[role="dialog"]';
+  static hostSelector = 'bra-dialog';
 
   private readonly title = this.locatorForOptional('[data-testid="z-title"]');
   private readonly description = this.locatorForOptional(
