@@ -5308,7 +5308,7 @@ export declare const internal: {
           lostProcessingFeeCents?: number;
           orderId: Id<"ticket_orders">;
           platformFeeCents?: number;
-          preferredTicketId?: string;
+          preferredTicketIds?: Array<string>;
           processorFeeCents?: number;
           refundedAmountCents: number;
           refundedBy?: Id<"users">;

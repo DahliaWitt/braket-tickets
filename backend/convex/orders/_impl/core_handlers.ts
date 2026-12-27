@@ -196,8 +196,8 @@ type ApplyExternalRefundArgs = {
   ledgerRefundAmountCents?: number;
   stripeEventId?: string;
   ticketIdsToRefund?: Id<'tickets'>[];
-  /** Cancelled first if it is valid and the refunded money covers a ticket. */
-  preferredTicketId?: string;
+  /** Tickets the refunds were for. Cancelled first, if the money covers them. */
+  preferredTicketIds?: string[];
   refundedBy?: Id<'users'>;
   lostProcessingFeeCents?: number;
   processorFeeCents?: number;
@@ -1370,25 +1370,32 @@ export async function applyExternalRefundHandler(
         // of the remaining valid tickets, so a `used` ticket is never
         // invalidated to "fill" the refund (that is only ever done via the
         // explicit forceRefundAll path, which passes ticketIdsToRefund).
-        const validTickets = activeTickets
-          .filter((ticket) => isValidTicketStatus(ticket.status))
+        const preferredTicketIds = new Set<string>(args.preferredTicketIds);
+        const candidates = activeTickets
+          .filter(
+            (ticket) =>
+              isValidTicketStatus(ticket.status) ||
+              preferredTicketIds.has(ticket._id),
+          )
           .sort(
             (a, b) =>
-              Number(b._id === args.preferredTicketId) -
-              Number(a._id === args.preferredTicketId),
+              Number(preferredTicketIds.has(b._id)) -
+              Number(preferredTicketIds.has(a._id)),
           );
-        // Count from the ledger too: another refund may already have taken
-        // the ticket this one was for, and then a different ticket is due.
         const refundableTicketCount = calculateRefundedTicketCount(
           order.amountCents,
           order.quantity,
-          Math.max(args.refundedAmountCents, ledgerRefundedAfter),
+          args.refundedAmountCents,
         );
         const newlyRefundableCount = Math.max(
           0,
           refundableTicketCount - alreadyRefundedCount,
         );
-        return validTickets.slice(0, newlyRefundableCount);
+        // A preferred ticket that was checked in after its refund started uses up
+        // that refund, so no other ticket is cancelled in its place.
+        return candidates
+          .slice(0, newlyRefundableCount)
+          .filter((ticket) => isValidTicketStatus(ticket.status));
       })();
 
   for (const ticket of ticketsToRefund) {
