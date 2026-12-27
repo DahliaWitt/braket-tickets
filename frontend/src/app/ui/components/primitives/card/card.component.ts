@@ -8,11 +8,11 @@ import {
   ViewEncapsulation,
 } from '@angular/core';
 
-import type {ClassValue} from 'clsx';
+import type { ClassValue } from 'clsx';
 
-import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
-import {BraStringTemplateOutletDirective} from '@ui/core/directives/string-template-outlet/string-template-outlet.directive';
-import {generateId, mergeClasses} from '@ui/utils/merge-classes';
+import { ZardButtonComponent } from '@ui/components/primitives/button/button.component';
+import { BraStringTemplateOutletDirective } from '@ui/core/directives/string-template-outlet/string-template-outlet.directive';
+import { generateId, mergeClasses } from '@ui/utils/merge-classes';
 
 import {
   cardBodyVariants,
@@ -29,26 +29,18 @@ import {
     @let title = zTitle();
     @if (title) {
       <div [class]="headerClasses()" data-slot="card-header">
-        <div
-          class="min-w-0 leading-none font-semibold"
-          [id]="titleId"
-          data-slot="card-title"
-        >
-          <ng-container *zStringTemplateOutlet="title">{{
-            title
-          }}</ng-container>
+        <div class="leading-none font-semibold min-w-0" [id]="titleId" data-slot="card-title">
+          <ng-container *zStringTemplateOutlet="title">{{ title }}</ng-container>
         </div>
 
         @let description = zDescription();
         @if (description) {
           <div
-            class="text-sm text-muted-foreground"
+            class="text-muted-foreground text-sm"
             [id]="descriptionId"
             data-slot="card-description"
           >
-            <ng-container *zStringTemplateOutlet="description">{{
-              description
-            }}</ng-container>
+            <ng-container *zStringTemplateOutlet="description">{{ description }}</ng-container>
           </div>
         }
 
@@ -109,9 +101,7 @@ export class ZardCardComponent {
   protected readonly classes = computed(() =>
     mergeClasses(cardVariants(), this.class()),
   );
-  protected readonly bodyClasses = computed(() =>
-    mergeClasses(cardBodyVariants()),
-  );
+  protected readonly bodyClasses = computed(() => mergeClasses(cardBodyVariants()));
   protected readonly footerClasses = computed(() =>
     mergeClasses(cardFooterVariants(), this.zFooterBorder() ? 'border-t' : ''),
   );
