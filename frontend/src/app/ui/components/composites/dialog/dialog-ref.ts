@@ -11,6 +11,7 @@ import type {
 export class BraDialogRef<T = unknown, R = unknown> {
   private readonly closed = new AsyncSubject<R | undefined>();
   private result?: R;
+  private closing = false;
 
   /** Emits once, as soon as the dialog is dismissed; late subscribers get it too. */
   readonly afterClosed$ = this.closed.asObservable();
@@ -33,6 +34,8 @@ export class BraDialogRef<T = unknown, R = unknown> {
       .detachments()
       .pipe(take(1))
       .subscribe(() => {
+        // The Back button removes the overlay without going through `close()`.
+        if (!this.closing) options.zOnCancel?.(this.componentInstance as T);
         this.closed.next(this.result);
         this.closed.complete();
         void container.whenRemoved().then(() => cdkRef.close());
@@ -50,6 +53,7 @@ export class BraDialogRef<T = unknown, R = unknown> {
    */
   close(result?: R): void {
     if (!this.cdkRef.overlayRef.hasAttached()) return;
+    this.closing = true;
     this.result = result;
     this.cdkRef.overlayRef.detach();
   }

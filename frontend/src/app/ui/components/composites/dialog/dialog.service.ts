@@ -23,38 +23,43 @@ export class BraDialogService {
     const content = options.zContent;
     let dialogRef!: BraDialogRef<T>;
 
-    this.dialog.open<unknown, U, T>(
-      !content || typeof content === 'string'
-        ? (BraDialogTextComponent as Type<T>)
-        : content,
-      {
-        id,
-        role: options.zVariant === 'alert' ? 'alertdialog' : 'dialog',
-        ariaModal: true,
-        ariaLabelledBy: options.zTitle ? `${id}-title` : null,
-        ariaDescribedBy: options.zDescription ? `${id}-description` : null,
-        backdropClass: ['cdk-overlay-dark-backdrop', 'bra-dialog-backdrop'],
-        data: options.zData,
-        viewContainerRef: options.zViewContainerRef,
-        // BraDialogRef owns dismissal so the exit animation can play.
-        disableClose: true,
-        closeOnOverlayDetachments: false,
-        container: {
-          type: BraDialogComponent,
-          providers: () => [{provide: BraDialogOptions, useValue: options}],
+    try {
+      this.dialog.open<unknown, U, T>(
+        !content || typeof content === 'string'
+          ? (BraDialogTextComponent as Type<T>)
+          : content,
+        {
+          id,
+          role: options.zVariant === 'alert' ? 'alertdialog' : 'dialog',
+          ariaLabelledBy: options.zTitle ? `${id}-title` : null,
+          ariaDescribedBy: options.zDescription ? `${id}-description` : null,
+          backdropClass: ['cdk-overlay-dark-backdrop', 'bra-dialog-backdrop'],
+          data: options.zData,
+          viewContainerRef: options.zViewContainerRef,
+          // BraDialogRef owns dismissal so the exit animation can play.
+          disableClose: true,
+          closeOnOverlayDetachments: false,
+          container: {
+            type: BraDialogComponent,
+            providers: () => [{provide: BraDialogOptions, useValue: options}],
+          },
+          providers: (cdkRef, _config, outlet) => {
+            const container = outlet as BraDialogComponent;
+            dialogRef = new BraDialogRef<T>(cdkRef, options, container);
+            container.dialogRef = dialogRef;
+            return [
+              {provide: BraDialogRef, useValue: dialogRef},
+              {provide: BraDialogOptions, useValue: options},
+            ];
+          },
+          templateContext: () => ({dialogRef}),
         },
-        providers: (cdkRef, _config, outlet) => {
-          const container = outlet as BraDialogComponent;
-          dialogRef = new BraDialogRef<T>(cdkRef, options, container);
-          container.dialogRef = dialogRef;
-          return [
-            {provide: BraDialogRef, useValue: dialogRef},
-            {provide: BraDialogOptions, useValue: options},
-          ];
-        },
-        templateContext: () => ({dialogRef}),
-      },
-    );
+      );
+    } catch (error) {
+      // CDK shows the container before it builds the content, and leaves it up.
+      (dialogRef as BraDialogRef<T> | undefined)?.close();
+      throw error;
+    }
 
     return dialogRef;
   }

@@ -1,4 +1,5 @@
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {Location} from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -179,6 +180,19 @@ describe('BraDialogService', () => {
 
     await lower?.pressEscape();
     expect(await loader.hasHarness(BraDialogHarness)).toBe(false);
+  });
+
+  it('cancels when the browser Back button closes it', async () => {
+    const {dialogs, loader} = await setup();
+    const location = TestBed.inject(Location);
+    location.go('/next');
+    const onCancel = vi.fn();
+    dialogs.create({zTitle: 'Unsaved changes', zOnCancel: onCancel});
+
+    location.back();
+
+    expect(await loader.hasHarness(BraDialogHarness)).toBe(false);
+    expect(onCancel).toHaveBeenCalledOnce();
   });
 
   it('anchors the sheet to the bottom on phones and lets its body scroll', async () => {
