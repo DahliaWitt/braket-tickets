@@ -48,7 +48,7 @@ import {queryLoadState} from '@/utils/resource';
           @case ('no-community') {
             <div data-testid="community-events-picker" class="py-8">
               <h1
-                class="animate-in fade-in slide-in-from-left-4 mb-2 flex items-center gap-4 font-display text-2xl font-bold tracking-tight text-foreground uppercase duration-500 sm:text-3xl lg:text-4xl"
+                class="mb-2 flex animate-in items-center gap-4 font-display text-2xl font-bold tracking-tight text-foreground uppercase duration-300 fade-in slide-in-from-left-2 sm:text-3xl lg:text-4xl"
               >
                 Events
                 <span class="h-px grow bg-border"></span>
@@ -58,19 +58,15 @@ import {queryLoadState} from '@/utils/resource';
               </p>
 
               @if (publicCommunities().length > 0) {
-                <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                  @for (
-                    community of publicCommunities();
-                    track community._id;
-                    let i = $index
-                  ) {
+                <div
+                  class="grid animate-in gap-6 duration-300 ease-out fade-in slide-in-from-bottom-2 md:grid-cols-2 lg:grid-cols-3"
+                >
+                  @for (community of publicCommunities(); track community._id) {
                     <a
                       data-testid="community-picker-card"
                       [routerLink]="['/events']"
                       [queryParams]="{community: community._id}"
-                      class="group animate-in fade-in slide-in-from-bottom-8 focus-ring block space-y-4 bg-card/40 p-6 transition-colors duration-300 hover:bg-card/70"
-                      [style.animation-delay]="i * 75 + 'ms'"
-                      [style.animation-fill-mode]="'backwards'"
+                      class="group focus-ring block space-y-4 bg-card/40 p-6 transition-colors duration-300 hover:bg-card/70"
                       [attr.aria-label]="'View events for ' + community.name"
                     >
                       <bra-community-avatar
@@ -193,7 +189,7 @@ import {queryLoadState} from '@/utils/resource';
           @case ('empty') {
             <h1
               data-testid="community-events-header"
-              class="animate-in fade-in slide-in-from-left-4 flex items-center gap-4 font-display text-2xl font-bold tracking-tight text-foreground uppercase duration-500 sm:text-3xl lg:text-4xl"
+              class="flex animate-in items-center gap-4 font-display text-2xl font-bold tracking-tight text-foreground uppercase duration-300 fade-in slide-in-from-left-2 sm:text-3xl lg:text-4xl"
               [class.mb-2]="organizerDescription() || organizerCodeOfConduct()"
               [class.mb-6]="
                 !organizerDescription() && !organizerCodeOfConduct()
@@ -213,7 +209,7 @@ import {queryLoadState} from '@/utils/resource';
             @if (organizerDescription()) {
               <p
                 data-testid="community-events-description"
-                class="animate-in fade-in slide-in-from-left-4 max-w-2xl font-sans text-muted-foreground duration-500"
+                class="max-w-2xl animate-in font-sans text-muted-foreground duration-300 fade-in slide-in-from-left-2"
                 [class.mb-3]="organizerCodeOfConduct()"
                 [class.mb-8]="!organizerCodeOfConduct()"
               >
@@ -222,7 +218,7 @@ import {queryLoadState} from '@/utils/resource';
             }
             @if (organizerCodeOfConduct(); as coc) {
               <div
-                class="animate-in fade-in slide-in-from-left-4 mb-8 duration-500"
+                class="mb-8 animate-in duration-300 fade-in slide-in-from-left-2"
                 data-testid="community-coc-link"
               >
                 <bra-code-of-conduct-link [codeOfConduct]="coc" />
@@ -245,7 +241,7 @@ import {queryLoadState} from '@/utils/resource';
           @case ('loaded') {
             <h1
               data-testid="community-events-header"
-              class="animate-in fade-in slide-in-from-left-4 flex items-center gap-4 font-display text-2xl font-bold tracking-tight text-foreground uppercase duration-500 sm:text-3xl lg:text-4xl"
+              class="flex animate-in items-center gap-4 font-display text-2xl font-bold tracking-tight text-foreground uppercase duration-300 fade-in slide-in-from-left-2 sm:text-3xl lg:text-4xl"
               [class.mb-2]="organizerDescription() || organizerCodeOfConduct()"
               [class.mb-6]="
                 !organizerDescription() && !organizerCodeOfConduct()
@@ -265,7 +261,7 @@ import {queryLoadState} from '@/utils/resource';
             @if (organizerDescription()) {
               <p
                 data-testid="community-events-description"
-                class="animate-in fade-in slide-in-from-left-4 max-w-2xl font-sans text-muted-foreground duration-500"
+                class="max-w-2xl animate-in font-sans text-muted-foreground duration-300 fade-in slide-in-from-left-2"
                 [class.mb-3]="organizerCodeOfConduct()"
                 [class.mb-8]="!organizerCodeOfConduct()"
               >
@@ -274,7 +270,7 @@ import {queryLoadState} from '@/utils/resource';
             }
             @if (organizerCodeOfConduct(); as coc) {
               <div
-                class="animate-in fade-in slide-in-from-left-4 mb-8 duration-500"
+                class="mb-8 animate-in duration-300 fade-in slide-in-from-left-2"
                 data-testid="community-coc-link"
               >
                 <bra-code-of-conduct-link [codeOfConduct]="coc" />
@@ -283,16 +279,13 @@ import {queryLoadState} from '@/utils/resource';
 
             <div
               data-testid="community-events-grid"
-              class="grid gap-6 md:grid-cols-2"
+              class="grid animate-in gap-6 duration-300 ease-out fade-in slide-in-from-bottom-2 md:grid-cols-2"
             >
               @for (event of events(); track event._id; let i = $index) {
                 <app-event-card
                   data-testid="community-event-card"
                   [event]="event"
                   [priority]="i < 2"
-                  class="animate-in fade-in slide-in-from-bottom-8"
-                  [style.animation-delay]="i * 75 + 75 + 'ms'"
-                  [style.animation-fill-mode]="'backwards'"
                 />
               }
             </div>

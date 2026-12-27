@@ -12,7 +12,9 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
       <div
         class="flex grow flex-col items-center justify-center px-6 text-center"
       >
-        <div class="fade-in max-w-2xl space-y-8">
+        <div
+          class="max-w-2xl animate-in space-y-8 duration-300 ease-out fade-in slide-in-from-bottom-2"
+        >
           <!-- 404 -->
           <div class="relative">
             <h1
@@ -23,7 +25,7 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
           </div>
 
           <!-- Copy matching brand voice -->
-          <div class="fade-in-delay-1 space-y-4">
+          <div class="space-y-4">
             <p class="font-display text-2xl text-foreground md:text-3xl">
               oopsie woopsie, uwu
             </p>
@@ -39,7 +41,7 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
           </div>
 
           <!-- Go Home Button -->
-          <div class="fade-in-delay-2 pt-8">
+          <div class="pt-8">
             <a
               routerLink="/"
               data-testid="go-home-button"

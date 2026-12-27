@@ -44,6 +44,8 @@ export const appConfig: ApplicationConfig = {
         onSameUrlNavigation: 'reload',
       }),
       withViewTransitions({
+        // The first page plays its own entrance animations instead.
+        skipInitialTransition: true,
         onViewTransitionCreated: ({transition}) => {
           const router = inject(Router);
           const doc = inject(DOCUMENT);

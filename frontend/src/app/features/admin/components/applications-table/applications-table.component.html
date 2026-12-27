@@ -105,12 +105,9 @@
           </tr>
         </thead>
         <tbody class="divide-y divide-border/50">
-          @for (app of filteredApplications(); track app._id; let i = $index) {
+          @for (app of filteredApplications(); track app._id) {
             <tr
-              [class]="
-                'transition-smooth group hover:bg-muted/30 ' +
-                (i % 2 === 0 ? 'fade-in-delay-1' : 'fade-in-delay-2')
-              "
+              class="transition-smooth group hover:bg-muted/30"
               role="row"
               data-testid="application-row"
             >
@@ -284,12 +281,9 @@
 
   <!-- Mobile Card View -->
   <div class="ph-no-capture space-y-3 md:hidden">
-    @for (app of filteredApplications(); track app._id; let i = $index) {
+    @for (app of filteredApplications(); track app._id) {
       <div
-        [class]="
-          'transition-smooth overflow-hidden rounded-lg border border-border bg-card/80 ' +
-          (i % 2 === 0 ? 'fade-in-delay-1' : 'fade-in-delay-2')
-        "
+        class="transition-smooth overflow-hidden rounded-lg border border-border bg-card/80"
         role="article"
         data-testid="application-row"
       >
