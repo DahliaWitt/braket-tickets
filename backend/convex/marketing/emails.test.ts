@@ -1575,7 +1575,7 @@ describe('marketing_emails.token flows', () => {
 // ── globalMarketingOptOut ───────────────────────────────────────────
 
 describe('marketing_emails.globalMarketingOptOut', () => {
-  it('unsubscribeAllForUser sets globalMarketingOptOut: true on user record', async () => {
+  it('unsubscribeAll sets globalMarketingOptOut: true on user record', async () => {
     const t = convexTest();
     const userId = await seedUser(
       t,
@@ -1594,11 +1594,9 @@ describe('marketing_emails.globalMarketingOptOut', () => {
       optedIn: true,
     });
 
-    await t.run(async (ctx) => {
-      await ctx.runMutation(internal.marketing.emails.unsubscribeAllForUser, {
-        userId,
-      });
-    });
+    await t
+      .withIdentity({subject: userId})
+      .mutation(api.marketing.emails.unsubscribeAll, {});
 
     const user = await t.run((ctx) => ctx.db.get('users', userId));
     expect(user?.globalMarketingOptOut).toBe(true);
