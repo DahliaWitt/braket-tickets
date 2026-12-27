@@ -11,6 +11,49 @@ export type OrganizerStripeConnectState = Pick<
   | 'stripePayoutsEnabled'
 >;
 
+export type OrganizerStripeAccountSnapshot = Pick<
+  Doc<'organizers'>,
+  | 'stripeOnboardingStatus'
+  | 'stripeChargesEnabled'
+  | 'stripePayoutsEnabled'
+  | 'stripeCurrentlyDue'
+>;
+
+export interface ProjectedStripeAccountStatus {
+  onboardingStatus: OnboardingStatus;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  currentlyDue: readonly string[];
+}
+
+function stringArraysEqual(
+  a: readonly string[] | undefined,
+  b: readonly string[],
+): boolean {
+  return (
+    a !== undefined &&
+    a.length === b.length &&
+    a.every((value, index) => value === b[index])
+  );
+}
+
+/**
+ * True when a fresh Stripe status projection differs from the cached organizer
+ * fields. Callers use this to skip no-op patches on the checkout hot path and
+ * on duplicate webhooks.
+ */
+export function hasOrganizerStripeAccountStatusChanged(
+  organizer: OrganizerStripeAccountSnapshot,
+  next: ProjectedStripeAccountStatus,
+): boolean {
+  return (
+    organizer.stripeOnboardingStatus !== next.onboardingStatus ||
+    organizer.stripeChargesEnabled !== next.chargesEnabled ||
+    organizer.stripePayoutsEnabled !== next.payoutsEnabled ||
+    !stringArraysEqual(organizer.stripeCurrentlyDue, next.currentlyDue)
+  );
+}
+
 export type OrganizerChargeReadiness =
   | {ok: true}
   | {
