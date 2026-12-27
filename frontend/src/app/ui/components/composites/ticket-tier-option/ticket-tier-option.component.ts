@@ -113,9 +113,10 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
       -->
       <div
         data-slot="tier-option-panel"
+        data-state="open"
         role="group"
         [attr.aria-label]="tier().name + ' tier options'"
-        class="animate-in slide-in-from-top-1 fade-in space-y-3 px-4 pb-4 duration-200 empty:hidden"
+        class="animate-in space-y-3 px-4 pb-4 duration-200 fade-in slide-in-from-top-1 empty:hidden"
       >
         @if (tier().details) {
           <p

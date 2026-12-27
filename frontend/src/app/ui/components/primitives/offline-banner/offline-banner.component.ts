@@ -14,7 +14,7 @@ import {fromEvent, merge, map, EMPTY} from 'rxjs';
   template: `
     @if (isOffline()) {
       <div
-        class="animate-in slide-in-from-top-full fixed top-0 right-0 left-0 z-50 flex items-center justify-center gap-2 bg-destructive px-4 py-2 font-mono text-xs tracking-widest text-destructive-foreground uppercase shadow-lg duration-300"
+        class="fixed top-0 right-0 left-0 z-50 flex animate-in items-center justify-center gap-2 bg-destructive px-4 py-2 font-mono text-xs tracking-widest text-destructive-foreground uppercase shadow-lg duration-300 slide-in-from-top-full"
         role="alert"
       >
         <svg
