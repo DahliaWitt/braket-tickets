@@ -12,14 +12,12 @@ import {
   PLATFORM_ID,
   viewChild,
 } from '@angular/core';
-import {Dialog} from '@angular/cdk/dialog';
 import {DOCUMENT, isPlatformBrowser} from '@angular/common';
-import {toSignal} from '@angular/core/rxjs-interop';
 
 import type {ClassValue} from 'clsx';
 import {NgxSonnerToaster, toast} from 'ngx-sonner';
-import {map, mergeMap, startWith} from 'rxjs';
 
+import {TOP_DIALOG_PANE} from '../dialog/top-dialog-pane';
 import {toastVariants, type BraToastVariants} from './toast.variants';
 
 @Component({
@@ -72,21 +70,7 @@ export class BraToastComponent {
     NgxSonnerToaster,
     ElementRef<HTMLElement>
   >(NgxSonnerToaster, {read: ElementRef});
-  private readonly dialog = inject(Dialog);
-  // A closing dialog stays in `openDialogs` until its exit animation ends.
-  private readonly topDialogPane = toSignal(
-    this.dialog.afterOpened.pipe(
-      mergeMap(({overlayRef}) =>
-        overlayRef.detachments().pipe(startWith(undefined)),
-      ),
-      map(
-        () =>
-          this.dialog.openDialogs.findLast(({overlayRef}) =>
-            overlayRef.hasAttached(),
-          )?.overlayRef.overlayElement,
-      ),
-    ),
-  );
+  private readonly topDialogPane = inject(TOP_DIALOG_PANE);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 

@@ -1,6 +1,8 @@
 import {Dialog, DIALOG_DATA} from '@angular/cdk/dialog';
 import {inject, Injectable, type Type} from '@angular/core';
 
+import {mergeMap, startWith} from 'rxjs';
+
 import {generateId} from '@ui/utils/merge-classes';
 
 import {BraDialogRef} from './dialog-ref';
@@ -9,6 +11,7 @@ import {
   BraDialogOptions,
   BraDialogTextComponent,
 } from './dialog.component';
+import {TOP_DIALOG_PANE} from './top-dialog-pane';
 
 export const BRA_MODAL_DATA = DIALOG_DATA;
 
@@ -17,6 +20,23 @@ export const BRA_MODAL_DATA = DIALOG_DATA;
 })
 export class BraDialogService {
   private readonly dialog = inject(Dialog);
+  private readonly topDialogPane = inject(TOP_DIALOG_PANE);
+
+  constructor() {
+    this.dialog.afterOpened
+      .pipe(
+        mergeMap(({overlayRef}) =>
+          overlayRef.detachments().pipe(startWith(undefined)),
+        ),
+      )
+      .subscribe(() => {
+        // A closing dialog stays in `openDialogs` until its exit animation ends.
+        const top = this.dialog.openDialogs.findLast(({overlayRef}) =>
+          overlayRef.hasAttached(),
+        );
+        this.topDialogPane.set(top?.overlayRef.overlayElement);
+      });
+  }
 
   create<T, U>(options: BraDialogOptions<T, U>): BraDialogRef<T> {
     const id = generateId('dialog');

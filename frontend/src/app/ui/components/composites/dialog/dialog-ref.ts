@@ -1,4 +1,5 @@
 import type {DialogRef} from '@angular/cdk/dialog';
+import {hasModifierKey} from '@angular/cdk/keycodes';
 
 import {AsyncSubject, filter, take} from 'rxjs';
 
@@ -27,18 +28,21 @@ export class BraDialogRef<T = unknown, R = unknown> {
       cdkRef.backdropClick.subscribe(() => this.cancel());
     }
     cdkRef.keydownEvents
-      .pipe(filter((event) => event.key === 'Escape'))
-      .subscribe(() => this.cancel());
+      .pipe(filter((event) => event.key === 'Escape' && !hasModifierKey(event)))
+      .subscribe((event) => {
+        event.preventDefault();
+        this.cancel();
+      });
 
     cdkRef.overlayRef
       .detachments()
       .pipe(take(1))
       .subscribe(() => {
+        void container.whenRemoved().then(() => cdkRef.close(this.result));
         // The Back button removes the overlay without going through `close()`.
         if (!this.closing) options.zOnCancel?.(this.componentInstance as T);
         this.closed.next(this.result);
         this.closed.complete();
-        void container.whenRemoved().then(() => cdkRef.close());
       });
   }
 

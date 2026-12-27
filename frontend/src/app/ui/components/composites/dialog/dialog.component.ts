@@ -29,7 +29,7 @@ export class BraDialogOptions<T, U> {
   zMaskClosable?: boolean;
   zOkDestructive?: boolean;
   zOkText?: string | null;
-  /** Runs on every dismissal except `close()`. Return `false` to stay open. */
+  /** Runs on every dismissal except `close()`. Return `false` to stay open, except on Back. */
   zOnCancel?: OnClickCallback<T>;
   /** Return `false` to stay open. */
   zOnOk?: OnClickCallback<T>;
