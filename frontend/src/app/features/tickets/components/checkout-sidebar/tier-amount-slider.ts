@@ -93,9 +93,8 @@ export function amountToSliderValue(
 ): number {
   const {minCents, maxCents} = slider;
   if (slider.scale === 'linear') {
-    // Always a point on the control's whole-dollar grid inside its bounds:
-    // z-slider draws anything outside them at its default, and snaps an
-    // off-grid value to the next step, which would draw $12.50 at $13.
+    // Always a point on the control's whole-dollar grid inside its bounds,
+    // so the thumb and its announced value match an amount it can pick.
     const {min, max} = getSliderControlBounds(slider);
     if (amountCents <= minCents) return min;
     if (amountCents >= maxCents) return max;
