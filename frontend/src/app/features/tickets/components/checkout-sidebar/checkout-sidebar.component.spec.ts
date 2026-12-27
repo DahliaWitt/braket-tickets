@@ -441,6 +441,18 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.hasApplyForVettingLink()).toBe(true);
     });
 
+    it('names the guest email box and ties its error to it', async () => {
+      fixture.componentRef.setInput('isGuest', true);
+      await fixture.whenStable();
+      expect(await harness.getGuestEmailLabel()).toBe('Your Email');
+
+      await harness.setGuestEmail('not-an-email');
+      await harness.pressEnterInGuestEmail();
+      expect(await harness.getGuestEmailDescription()).toBe(
+        'enter a valid email address',
+      );
+    });
+
     it('preserves the current URL on the guest sign-in CTA', async () => {
       fixture.componentRef.setInput('isGuest', true);
       fixture.componentRef.setInput('purchaseBlockedByVetting', false);
@@ -764,6 +776,21 @@ describe('CheckoutSidebarComponent', () => {
       // Checkbox stays visible above the now-mounted payment element.
       expect(await harness.isTermsCheckboxVisible()).toBe(true);
       expect(await harness.isStripePaymentVisible()).toBe(true);
+    });
+
+    it('names the email the tickets go to before and after the guest gets them', async () => {
+      asGuestWithEmail();
+      fixture.componentRef.setInput('buyerEmail', 'session@example.com');
+      await fixture.whenStable();
+      expect(await harness.getHostText()).toContain(
+        "we'll send your tickets to guest@example.com",
+      );
+
+      fixture.componentRef.setInput('paymentStatus', 'success');
+      await fixture.whenStable();
+      expect(await harness.getHostText()).toContain(
+        'check guest@example.com for your tickets',
+      );
     });
 
     it('keeps the free ticket button disabled until terms are accepted', async () => {

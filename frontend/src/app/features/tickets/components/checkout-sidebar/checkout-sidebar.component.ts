@@ -122,6 +122,7 @@ export class CheckoutSidebarComponent {
   readonly unitAmount = input.required<number>();
   readonly totalAmount = input.required<number>();
   readonly maxTickets = input.required<number>();
+  readonly guestLimitReached = input(false);
   readonly guestQuantityReduced = input(false);
   readonly isAtMaxTickets = input.required<boolean>();
   /** The selected tier when its own limit, not the per-person maximum, caps the quantity. */
@@ -236,7 +237,7 @@ export class CheckoutSidebarComponent {
 
   readonly maxTicketsNotice = computed(() => {
     if (this.guestQuantityReduced()) {
-      return "We couldn't accept that quantity. Review the smaller order and total before continuing.";
+      return 'That quantity exceeds the ticket limit. Review the smaller order and total before continuing.';
     }
     const remaining = this.maxTickets();
     const limitingTier = this.maxTicketsLimitingTier();

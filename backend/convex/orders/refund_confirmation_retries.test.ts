@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
-import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../lib/orders/refund_confirmation';
+import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../lib/orders/validators';
 
 /**
  * Recovery for refund confirmations whose enqueue fails inside the refund

@@ -118,10 +118,7 @@ import {
   audienceScopeValidator,
   marketingEmailStatusValidator,
 } from './lib/validators/marketing';
-import {
-  emailDeliverySourceValidator,
-  legacyEmailDeliveryFlags,
-} from './lib/validators/email_delivery';
+import {emailDeliverySourceValidator} from './lib/validators/email_delivery';
 
 const schemaTables = {
   /**
@@ -537,6 +534,10 @@ const schemaTables = {
   })
     .index('by_status', ['status'])
     .index('by_organizer_status', ['organizerId', 'status'])
+    // Required for userId + _creationTime ordering (e.g. getMyApplication's
+    // `.order('desc').first()`); `by_user_status` sorts by status before
+    // _creationTime. Valid exception per Convex best-practices.mdx#check-for-redundant-indexes.
+    .index('by_user', ['userId'])
     .index('by_user_status', ['userId', 'status'])
     .index('by_user_and_organizer', ['userId', 'organizerId'])
     .index('by_user_and_organizer_and_status', [
@@ -1520,6 +1521,12 @@ const schemaTables = {
     schedulerJobId: v.optional(v.id('_scheduled_functions')),
     recipientCount: v.optional(v.number()), // set at send time only
     sentAt: v.optional(v.number()),
+    // Legacy aggregate columns retained as optional during the widen/migrate
+    // stage. Live opens/clicks write to @convex-dev/sharded-counter;
+    // `migrations:backfillMarketingEmailShardedStats` (in
+    // `runPostDeployMigrations`) reconciles sharded counters from
+    // `marketingEmailDeliveries` and clears these fields so the follow-up PR
+    // can drop them.
     totalOpenCount: v.optional(v.number()),
     uniqueOpenCount: v.optional(v.number()),
     totalClickCount: v.optional(v.number()),
@@ -1605,7 +1612,6 @@ const schemaTables = {
     .index('by_lastFailedAt', ['lastFailedAt']),
 
   emailDeliveries: defineTable({
-    ...legacyEmailDeliveryFlags,
     emailId: v.string(),
     resendId: v.optional(v.string()),
     source: emailDeliverySourceValidator,

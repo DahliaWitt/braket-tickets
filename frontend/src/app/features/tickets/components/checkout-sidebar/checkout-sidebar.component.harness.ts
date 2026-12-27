@@ -411,6 +411,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     await input.blur();
   }
 
+  async pressEnterInGuestEmail(): Promise<void> {
+    const input = await this._guestEmailInput();
+    if (!input) throw new Error('Guest email input not found');
+    await input.sendKeys(TestKey.ENTER);
+  }
+
   async submitGuestEmail(): Promise<void> {
     const button = await this._guestSidebarContinue();
     if (!button) throw new Error('Guest sidebar continue button not found');
@@ -426,6 +432,21 @@ export class CheckoutSidebarHarness extends ComponentHarness {
 
   async isGuestEmailFormVisible(): Promise<boolean> {
     return (await this._guestEmailInput()) !== null;
+  }
+
+  async getGuestEmailLabel(): Promise<string | null> {
+    const label = await this.locatorForOptional(
+      'label[for="guest-sidebar-email"]',
+    )();
+    return label ? (await label.text()).trim() : null;
+  }
+
+  /** Text the email box points a screen reader to, or null. */
+  async getGuestEmailDescription(): Promise<string | null> {
+    const input = await this._guestEmailInput();
+    const id = input ? await input.getAttribute('aria-describedby') : null;
+    const el = id ? await this.locatorForOptional(`#${id}`)() : null;
+    return el ? (await el.text()).trim() : null;
   }
 
   async getCheckoutVettingSignInHref(): Promise<string | null> {

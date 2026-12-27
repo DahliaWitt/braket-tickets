@@ -6,6 +6,7 @@ import {BraCodeOfConductLinkHarness} from '@ui/components/primitives/code-of-con
 export class VettingComponentHarness extends ComponentHarness {
   static hostSelector = 'app-vetting';
 
+  protected getHeading = this.locatorFor('h1');
   protected getReferralInput = this.locatorFor('input[id="referral"]');
   protected getWhyJoinInput = this.locatorFor('textarea[id="whyJoin"]');
   protected getSocialsInput = this.locatorFor('input[id="socials"]');
@@ -16,6 +17,10 @@ export class VettingComponentHarness extends ComponentHarness {
   protected getConductCheckbox = this.locatorFor(
     '[data-testid="conduct-checkbox"]',
   );
+
+  async getHeadingText(): Promise<string> {
+    return (await this.getHeading()).text();
+  }
 
   async getSubmitButton(): Promise<ZardButtonComponentHarness> {
     // Find button by ID attribute on z-button element

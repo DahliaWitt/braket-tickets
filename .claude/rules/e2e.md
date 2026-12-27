@@ -3,7 +3,7 @@ paths:
   - 'frontend/e2e/**'
   - 'frontend/playwright.config.ts'
   - 'frontend/scripts/*.ts'
-  - 'frontend/src/types/braket-runtime.d.ts'
+  - 'frontend/src/environments/environment.model.ts'
   - 'scripts/ci-plan.ts'
   - 'scripts/e2e*.ts'
   - 'scripts/lib/AngularFrontend.ts'
@@ -52,7 +52,7 @@ committed frontend assets. This means:
 
 - `pnpm start` and `pnpm test:e2e:serve` can run simultaneously without URL conflicts
 - Hot-deploying backend changes does not require re-generating checked-in runtime files
-- The runtime contract must stay aligned with `frontend/src/types/braket-runtime.d.ts`
+- Keep the runtime contract aligned with `AppEnvironment` in [`frontend/src/environments/environment.model.ts`](../../frontend/src/environments/environment.model.ts).
 
 ### Detecting Server Readiness
 

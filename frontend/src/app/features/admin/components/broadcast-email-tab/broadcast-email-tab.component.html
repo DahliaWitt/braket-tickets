@@ -105,7 +105,8 @@
           class="font-mono text-xs text-muted-foreground"
           data-testid="broadcast-recipient-count"
         >
-          {{ broadcastRecipientCount() }} recipients ({{
+          {{ broadcastRecipientCount() }}
+          {{ broadcastRecipientCount() === 1 ? 'recipient' : 'recipients' }} ({{
             broadcastAudienceLabel()
           }}).
         </p>

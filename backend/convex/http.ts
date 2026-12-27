@@ -1,6 +1,10 @@
 import {httpRouter} from 'convex/server';
 import {httpAction} from './_generated/server';
-import {authComponent, createAuth} from './lib/better_auth';
+import {
+  authComponent,
+  createAuth,
+  resolveAuthTrustedOrigins,
+} from './lib/better_auth';
 import {resend} from './lib/resend_component';
 import {
   handleGetPublicCommunityBySlug,
@@ -28,8 +32,10 @@ const httpConfig = resolveHttpEnvironmentConfig();
 const marketingTrackingHandlers = createMarketingTrackingHandlers(httpConfig);
 const unsubscribeHandlers = createUnsubscribeHandlers(httpConfig);
 
-// Register Better Auth HTTP routes with CORS enabled for client-side access
-authComponent.registerRoutes(http, createAuth, {
+// Register Better Auth HTTP routes lazily with explicit trustedOrigins so
+// non-auth routes and CORS preflight never eagerly instantiate createAuth({}).
+authComponent.registerRoutesLazy(http, createAuth, {
+  trustedOrigins: () => resolveAuthTrustedOrigins(),
   cors: {
     allowedOrigins: httpConfig.allowedOrigins,
   },

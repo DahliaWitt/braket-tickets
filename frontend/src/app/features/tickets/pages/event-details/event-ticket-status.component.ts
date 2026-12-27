@@ -2,8 +2,9 @@ import {ChangeDetectionStrategy, Component, input, output} from '@angular/core';
 
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import type {TicketSalesStatus} from '@shared/domain/ticket-sales-status';
 
-export type EventTicketSalesStatus = 'active' | 'paused' | 'ended' | null;
+export type EventTicketSalesStatus = TicketSalesStatus | null;
 
 @Component({
   selector: 'app-event-ticket-status',

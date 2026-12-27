@@ -17,13 +17,13 @@ import {toSignal} from '@angular/core/rxjs-interop';
 import {ActivatedRoute, RouterLink} from '@angular/router';
 import {PasswordService} from '@/core/services/password.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
-import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {BraPasswordFieldComponent} from '@ui/components/composites/password-field/password-field.component';
 import {ConfirmationStateComponent} from '@ui/components/composites/confirmation-state/confirmation-state.component';
 import {
   isSignalFormFieldInvalid,
   signalFormFieldHasError,
 } from '@/utils/signal-form';
+import {AuthConfirmShellComponent} from './auth-confirm-shell.component';
 
 type ConfirmState = 'form' | 'loading' | 'success' | 'error';
 const RESET_TOKEN_PATTERN = /^[A-Za-z0-9]{24}$/;
@@ -37,149 +37,141 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
   imports: [
     RouterLink,
     ZardButtonComponent,
-    ZardCardComponent,
+    AuthConfirmShellComponent,
     BraPasswordFieldComponent,
     ConfirmationStateComponent,
   ],
   template: `
-    <div
-      class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
-    >
-      <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border"
-      >
-        <div class="space-y-6 p-6">
-          @switch (state()) {
-            @case ('form') {
-              <div class="space-y-2 text-center">
-                <h2
-                  class="font-display text-xl tracking-wide text-foreground uppercase"
-                >
-                  Reset Your Password
-                </h2>
-                <p class="font-sans text-sm text-muted-foreground">
-                  Enter your new password below.
-                </p>
-              </div>
+    <app-auth-confirm-shell [centered]="false">
+      @switch (state()) {
+        @case ('form') {
+          <div class="space-y-2 text-center">
+            <h2
+              class="font-display text-xl tracking-wide text-foreground uppercase"
+            >
+              Reset Your Password
+            </h2>
+            <p class="font-sans text-sm text-muted-foreground">
+              Enter your new password below.
+            </p>
+          </div>
 
-              <form
-                (submit)="onSubmit(); $event.preventDefault()"
-                class="space-y-4"
+          <form
+            (submit)="onSubmit(); $event.preventDefault()"
+            class="space-y-4"
+          >
+            <bra-password-field
+              inputId="password"
+              label="New Password"
+              [field]="f.password"
+              autocomplete="new-password"
+              variant="reset"
+              [invalid]="isFieldInvalid(f.password)"
+            >
+              @if (hasError(f.password, 'required')) {
+                Password is required
+              } @else if (hasError(f.password, 'minlength')) {
+                Must be at least 8 characters
+              } @else if (hasError(f.password, 'maxLength')) {
+                Must be 72 characters or fewer
+              }
+            </bra-password-field>
+
+            <bra-password-field
+              inputId="passwordConfirm"
+              label="Confirm Password"
+              [field]="f.passwordConfirm"
+              autocomplete="new-password"
+              variant="reset"
+              [invalid]="
+                isFieldInvalid(f.passwordConfirm) ||
+                (passwordsMismatch() && submitted())
+              "
+            >
+              @if (hasError(f.passwordConfirm, 'required')) {
+                Password is required
+              } @else if (passwordsMismatch()) {
+                Passwords do not match
+              }
+            </bra-password-field>
+
+            @if (error()) {
+              <div
+                id="form-error"
+                role="alert"
+                class="border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
               >
-                <bra-password-field
-                  inputId="password"
-                  label="New Password"
-                  [field]="f.password"
-                  autocomplete="new-password"
-                  variant="reset"
-                  [invalid]="isFieldInvalid(f.password)"
-                >
-                  @if (hasError(f.password, 'required')) {
-                    Password is required
-                  } @else if (hasError(f.password, 'minlength')) {
-                    Must be at least 8 characters
-                  } @else if (hasError(f.password, 'maxLength')) {
-                    Must be 72 characters or fewer
-                  }
-                </bra-password-field>
-
-                <bra-password-field
-                  inputId="passwordConfirm"
-                  label="Confirm Password"
-                  [field]="f.passwordConfirm"
-                  autocomplete="new-password"
-                  variant="reset"
-                  [invalid]="
-                    isFieldInvalid(f.passwordConfirm) ||
-                    (passwordsMismatch() && submitted())
-                  "
-                >
-                  @if (hasError(f.passwordConfirm, 'required')) {
-                    Password is required
-                  } @else if (passwordsMismatch()) {
-                    Passwords do not match
-                  }
-                </bra-password-field>
-
-                @if (error()) {
-                  <div
-                    id="form-error"
-                    role="alert"
-                    class="border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
-                  >
-                    ERROR: {{ error() }}
-                  </div>
-                }
-
-                <button
-                  id="submit-button"
-                  z-button
-                  type="submit"
-                  zType="default"
-                  [zLoading]="loading()"
-                  [zDisabled]="loading()"
-                  class="w-full font-display tracking-wider uppercase"
-                >
-                  Reset Password
-                </button>
-              </form>
-            }
-            @case ('loading') {
-              <div class="text-center">
-                <app-confirmation-state
-                  icon="loader-circle"
-                  title="Resetting password..."
-                  variant="loading"
-                  [loading]="true"
-                />
+                ERROR: {{ error() }}
               </div>
             }
-            @case ('success') {
-              <div class="text-center">
-                <app-confirmation-state
-                  iconId="success-icon"
-                  icon="check"
-                  title="password reset"
-                  description="Your password has been reset. You can now log in with your new password."
-                  variant="success"
-                >
-                  <a
-                    id="login-link"
-                    routerLink="/login"
-                    z-button
-                    zType="default"
-                    class="w-full font-display tracking-wider uppercase"
-                  >
-                    Go to Login
-                  </a>
-                </app-confirmation-state>
-              </div>
-            }
-            @case ('error') {
-              <div class="text-center">
-                <app-confirmation-state
-                  iconId="error-icon"
-                  descriptionId="error-message"
-                  icon="x"
-                  title="Reset Failed"
-                  [description]="error() ?? ''"
-                  variant="error"
-                >
-                  <a
-                    routerLink="/login"
-                    z-button
-                    zType="ghost"
-                    class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
-                  >
-                    Back to Login
-                  </a>
-                </app-confirmation-state>
-              </div>
-            }
-          }
-        </div>
-      </z-card>
-    </div>
+
+            <button
+              id="submit-button"
+              z-button
+              type="submit"
+              zType="default"
+              [zLoading]="loading()"
+              [zDisabled]="loading()"
+              class="w-full font-display tracking-wider uppercase"
+            >
+              Reset Password
+            </button>
+          </form>
+        }
+        @case ('loading') {
+          <div class="text-center">
+            <app-confirmation-state
+              icon="loader-circle"
+              title="Resetting password..."
+              variant="loading"
+              [loading]="true"
+            />
+          </div>
+        }
+        @case ('success') {
+          <div class="text-center">
+            <app-confirmation-state
+              iconId="success-icon"
+              icon="check"
+              title="password reset"
+              description="Your password has been reset. You can now log in with your new password."
+              variant="success"
+            >
+              <a
+                id="login-link"
+                routerLink="/login"
+                z-button
+                zType="default"
+                class="w-full font-display tracking-wider uppercase"
+              >
+                Go to Login
+              </a>
+            </app-confirmation-state>
+          </div>
+        }
+        @case ('error') {
+          <div class="text-center">
+            <app-confirmation-state
+              iconId="error-icon"
+              descriptionId="error-message"
+              icon="x"
+              title="Reset Failed"
+              [description]="error() ?? ''"
+              variant="error"
+            >
+              <a
+                routerLink="/login"
+                z-button
+                zType="ghost"
+                class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              >
+                Back to Login
+              </a>
+            </app-confirmation-state>
+          </div>
+        }
+      }
+    </app-auth-confirm-shell>
   `,
 })
 export class ConfirmPasswordResetComponent implements OnInit {

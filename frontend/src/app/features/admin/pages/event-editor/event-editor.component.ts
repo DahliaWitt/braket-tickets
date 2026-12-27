@@ -17,7 +17,6 @@ import {
   viewChild,
   viewChildren,
 } from '@angular/core';
-import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {form, FormField, type MaybeFieldTree} from '@angular/forms/signals';
 import {ConvexError} from 'convex/values';
@@ -762,22 +761,12 @@ export class EventEditorComponent implements HasUnsavedChanges {
   }
 
   /**
-   * Opens a tier picked in the sheet. The row is revealed once the sheet has
-   * gone, since closing it returns focus to "[ see buyer view ]".
+   * Opens a tier picked in the sheet. Closing the sheet returns focus to
+   * "[ see buyer view ]", so the row takes focus after that.
    */
   openTierFromSheet(key: string): void {
-    const sheet = this.buyerSheetRef;
-    this.showTier(key);
     this.closeBuyerSheet();
-    if (!sheet) {
-      afterNextRender(() => this.revealTierRow(key), {
-        injector: this.injector,
-      });
-      return;
-    }
-    sheet.afterClosed$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.revealTierRow(key));
+    this.openTier(key);
   }
 
   /** Asks the browser to confirm a reload or tab close while edits are unsaved. */
@@ -973,6 +962,11 @@ export class EventEditorComponent implements HasUnsavedChanges {
         logger.debug(
           'Upload aborted due to file change or component destruction',
         );
+        if (!this.destroyRef.destroyed) {
+          toast.error(
+            "Poster upload cancelled, so the event was not saved. Save again when you're ready.",
+          );
+        }
         return;
       }
       logger.error('Error saving event', err);

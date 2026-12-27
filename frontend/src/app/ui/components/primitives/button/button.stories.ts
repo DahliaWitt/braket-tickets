@@ -39,11 +39,6 @@ const meta: Meta<ZardButtonComponent> = {
     zLoading: {control: 'boolean'},
     zDisabled: {control: 'boolean'},
     zFull: {control: 'boolean'},
-    zGlow: {
-      control: 'boolean',
-      description:
-        'Applies the glow data attribute used by emphasized button treatments.',
-    },
   },
   render: (args) => ({
     props: args,

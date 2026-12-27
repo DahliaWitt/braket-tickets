@@ -150,7 +150,7 @@ const asUser = t.withIdentity({subject: userId});
 await asUser.mutation(api.events.management.create, {...});
 ```
 
-This means the auth mock must stay aligned with `backend/convex/lib/auth_helpers.ts`. If you change how `getAuthUserId` works in production, update the mock in `vitest.setup.ts` too.
+This means the auth mock must stay aligned with `backend/convex/lib/auth_identity.ts` (and `backend/convex/lib/auth_helpers.ts` for `getAuthUserIdInternal`). If you change how `getAuthUserId` works in production, update the mocks in `vitest.setup.ts` too.
 
 ## Adding a new `api.testing.*` helper
 

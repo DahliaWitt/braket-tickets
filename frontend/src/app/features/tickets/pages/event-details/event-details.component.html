@@ -22,7 +22,7 @@
       @if (hasLoadError()) {
         <!-- Error State -->
         <div
-          class="animate-in fade-in zoom-in mx-auto flex w-full max-w-xl flex-col items-center justify-center py-16 text-center duration-500"
+          class="mx-auto flex w-full max-w-xl animate-in flex-col items-center justify-center py-16 text-center duration-300 zoom-in-95 fade-in"
           data-testid="event-details-error-state"
           role="alert"
           aria-live="assertive"
@@ -67,7 +67,7 @@
         >
           <!-- Poster Skeleton -->
           <div
-            class="aspect-4/5 w-full overflow-hidden rounded-lg border border-border/50 bg-card"
+            class="aspect-4/5 max-h-[300px] w-full overflow-hidden rounded-lg border border-border/50 bg-card md:max-h-none"
           >
             <z-skeleton class="h-full w-full rounded-none" />
           </div>
@@ -192,7 +192,7 @@
               >
                 <span class="flex items-center gap-2">
                   <z-icon zType="calendar" class="text-primary" />
-                  {{ evt.date | eventDate: 'longDate' }},
+                  {{ evt.date | eventDate: 'fullDate' }},
                   {{ evt.date | eventDate: 'shortTime'
                   }}{{ evt.endDate | eventEndTime: evt.date }}
                 </span>
@@ -489,6 +489,7 @@
       [unitAmount]="unitAmount()"
       [totalAmount]="totalAmount()"
       [maxTickets]="maxTickets()"
+      [guestLimitReached]="checkoutStore.guestLimitReached()"
       [guestQuantityReduced]="checkoutStore.guestQuantityReduced()"
       [isAtMaxTickets]="isAtMaxTickets()"
       [maxTicketsLimitingTier]="maxTicketsLimitingTier()"

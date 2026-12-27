@@ -2,15 +2,16 @@ import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {requireUser} from '../../lib/auth_identity';
 import {
-  authz,
-  authzUserId,
   grantCommunityScannerRole,
   isCommunityAdmin,
   isCommunityScanner,
   listCommunityScannerIds,
   revokeCommunityScannerRole,
 } from '../../lib/authz';
-import {requireManageCommunity} from '../../lib/access';
+import {
+  listScannableCommunityIds,
+  requireManageCommunity,
+} from '../../lib/access';
 import {rateLimiter} from '../../lib/rate_limits';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {mapEventsWithPosterUrls} from '../../lib/events/read_models';
@@ -153,29 +154,9 @@ export async function searchScannerGrantCandidates(
   );
 }
 
-async function getScannableCommunityIds(
-  ctx: QueryCtx | MutationCtx,
-  userId: Id<'users'>,
-): Promise<Id<'organizers'>[]> {
-  const roles = await authz.getUserRoles(ctx, authzUserId(userId));
-  const organizerIds = new Set<Id<'organizers'>>();
-
-  for (const role of roles) {
-    if (role.role !== 'community_scanner' && role.role !== 'community_admin') {
-      continue;
-    }
-    if (role.scope?.type !== 'organizer') {
-      continue;
-    }
-    organizerIds.add(role.scope.id as Id<'organizers'>);
-  }
-
-  return [...organizerIds];
-}
-
 export async function hasAnyAssignment(ctx: QueryCtx): Promise<boolean> {
   const {_id: callerId} = await requireUser(ctx);
-  return (await getScannableCommunityIds(ctx, callerId)).length > 0;
+  return (await listScannableCommunityIds(ctx, callerId)).length > 0;
 }
 
 export async function listMyScannerEvents(
@@ -183,7 +164,7 @@ export async function listMyScannerEvents(
 ): Promise<Awaited<ReturnType<typeof mapEventsWithPosterUrls>>> {
   const {_id: callerId} = await requireUser(ctx);
 
-  const organizerIds = await getScannableCommunityIds(ctx, callerId);
+  const organizerIds = await listScannableCommunityIds(ctx, callerId);
   if (organizerIds.length === 0) return [];
 
   const eventArrays = await Promise.all(

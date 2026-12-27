@@ -3,6 +3,7 @@ import {
   Component,
   ChangeDetectionStrategy,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
@@ -37,7 +38,14 @@ import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-a
 import type {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
-import {type HasUnsavedChanges} from '../../guards/unsaved-changes.guard';
+import {
+  confirmDiscardUnsavedChanges,
+  type HasUnsavedChanges,
+} from '../../guards/unsaved-changes.guard';
+import {
+  isCommunityAdminTab,
+  type CommunityAdminTab,
+} from '@/features/admin/admin-route-guards';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
@@ -56,27 +64,9 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
 import {logger} from '@/utils/logger';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
+import {copyWithToast} from '@/utils/clipboard';
 import {ADMIN_DATE} from '@/features/admin/utils/date-formats';
 
-type CommunityAdminTab =
-  | 'magic-links'
-  | 'pending'
-  | 'history'
-  | 'members'
-  | 'events'
-  | 'audit-log'
-  | 'settings'
-  | 'shared-vetting';
-const VALID_TABS = new Set<CommunityAdminTab>([
-  'magic-links',
-  'pending',
-  'history',
-  'members',
-  'events',
-  'audit-log',
-  'settings',
-  'shared-vetting',
-]);
 const COMMUNITY_ADMIN_TABS: DashboardTab[] = [
   {id: 'pending', label: 'Pending Apps', path: '/community-admin/pending'},
   {id: 'history', label: 'App History', path: '/community-admin/history'},
@@ -148,12 +138,17 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   private readonly alertDialog = inject(BraAlertDialogService);
   private readonly browser = inject(BrowserPlatformService);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly settingsComponent = viewChild(
     CommunityAdminSettingsComponent,
   );
   private readonly lastHandledCommunityParam = signal<string | null>(null);
   private readonly activeParamQuerySlug = signal<string | null>(null);
   private readonly resolvedParamId = signal<Id<'organizers'> | null>(null);
+  private readonly resolvedParamSlug = signal<{
+    id: Id<'organizers'>;
+    slug: string;
+  } | null>(null);
 
   /**
    * Resolves `?community=` once: a match clears `activeParamQuerySlug`, which
@@ -171,6 +166,9 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       onSuccess: (community) => {
         if (!community) return;
         this.resolvedParamId.set(community._id);
+        this.resolvedParamSlug.set(
+          community.slug ? {id: community._id, slug: community.slug} : null,
+        );
         this.communityCtx.selectCommunity(community._id);
         this.activeParamQuerySlug.set(null);
       },
@@ -346,12 +344,14 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
         this.lastHandledCommunityParam.set(null);
         this.activeParamQuerySlug.set(null);
         this.resolvedParamId.set(null);
+        this.resolvedParamSlug.set(null);
         return;
       }
       if (untracked(() => this.lastHandledCommunityParam()) === communityParam)
         return;
       this.lastHandledCommunityParam.set(communityParam);
       this.resolvedParamId.set(null);
+      this.resolvedParamSlug.set(null);
 
       if (legacyOrgId && !qp.get('community')) {
         afterNextRender(
@@ -385,11 +385,39 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       ) {
         this.activeParamQuerySlug.set(null);
         this.resolvedParamId.set(activeId);
+        this.resolvedParamSlug.set({id: activeId, slug: activeSlug});
         this.communityCtx.selectCommunity(activeId);
         return;
       }
 
       this.activeParamQuerySlug.set(communityParam);
+    });
+
+    // After a rename, the old slug in ?community= no longer finds the community.
+    let previousDoc: ReturnType<typeof this.communityDoc> = null;
+    effect(() => {
+      const doc = this.communityDoc();
+      const baseline = this.resolvedParamSlug();
+      if (!doc) return;
+      const previousSlug =
+        previousDoc?._id === doc._id ? previousDoc.slug : null;
+      const baselineSlug = baseline?.id === doc._id ? baseline.slug : null;
+      previousDoc = doc;
+      const pinned = untracked(this.pinnedCommunity);
+      if (
+        doc.slug &&
+        pinned &&
+        pinned !== doc.slug &&
+        (pinned === previousSlug || pinned === baselineSlug)
+      ) {
+        void this.router.navigate([], {
+          relativeTo: this.route,
+          queryParams: {community: doc.slug},
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+          scroll: 'manual',
+        });
+      }
     });
 
     // Notify the user when live revocation drops the active community while no
@@ -429,10 +457,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   readonly tab = input<string>();
   readonly activeTab = computed<CommunityAdminTab>(() => {
     const t = this.routeParamMap().get('tab') ?? this.tab();
-    if (t && VALID_TABS.has(t as CommunityAdminTab)) {
-      return t as CommunityAdminTab;
-    }
-    return 'pending';
+    return t && isCommunityAdminTab(t) ? t : 'pending';
   });
 
   protected readonly settingsSuspended = computed(
@@ -493,19 +518,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     _tab: DashboardTab,
   ): Promise<boolean> | boolean => {
     if (!this.isDirty()) return true;
-    return new Promise<boolean>((resolve) => {
-      this.alertDialog.confirm({
-        zTitle: 'Unsaved Changes',
-        zDescription:
-          'You have unsaved changes that will be lost. Are you sure you want to leave?',
-        zOkText: 'Discard Changes',
-        zCancelText: 'Keep Editing',
-        zOkDestructive: true,
-        zMaskClosable: false,
-        zOnOk: () => resolve(true),
-        zOnCancel: () => resolve(false),
-      });
-    });
+    return confirmDiscardUnsavedChanges(this.alertDialog);
   };
 
   protected communityLabel(id: Id<'organizers'>): string {
@@ -562,7 +575,9 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   readonly createFormLabel = signal('');
   readonly createFormMaxRedemptions = signal('');
   readonly createFormExpires = signal('');
-  readonly clipboardStatus = signal<string | null>(null);
+  readonly clipboardStatus = signal<{message: string; copied: boolean} | null>(
+    null,
+  );
   readonly createdLinkTokens = signal<Record<string, string>>({});
 
   openCreateDialog(): void {
@@ -581,14 +596,21 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     });
     this.createDialog.afterClosed$.subscribe(() => {
       this.createDialog = undefined;
-      // The first successful creation replaces the empty-state trigger.
-      const button = this.createLinkButton()?.nativeElement;
-      if (
-        button &&
-        button.ownerDocument.activeElement === button.ownerDocument.body
-      ) {
-        button.focus();
-      }
+      if (this.destroyRef.destroyed) return;
+      // The first successful creation replaces the empty-state trigger, which
+      // drops the focus the dialog just returned to it.
+      afterNextRender(
+        () => {
+          const button = this.createLinkButton()?.nativeElement;
+          if (
+            button &&
+            button.ownerDocument.activeElement === button.ownerDocument.body
+          ) {
+            button.focus();
+          }
+        },
+        {injector: this.injector},
+      );
     });
   }
 
@@ -635,14 +657,11 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
         [result.linkId]: result.token,
       }));
 
-      const copied = await this.copyToClipboard(
+      await this.copyClipboardWithFeedback(
         this.browser.absoluteUrl(`/invite/${result.token}`),
+        `Copied link for ${label ?? 'new link'}`,
+        'Link created, but not copied. Use its copy button before you leave this page.',
       );
-      if (copied) {
-        const copiedMessage = `Copied link for ${label ?? 'new link'}`;
-        this.clipboardStatus.set(copiedMessage);
-        toast.success(copiedMessage);
-      }
     } catch (e) {
       logger.error('Failed to create magic link', e);
       const message = extractErrorMessage(e) || 'Failed to create link';
@@ -712,27 +731,18 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   createdTokenFor(linkId: Id<'magic_links'>): string | null {
     return this.createdLinkTokens()[linkId] ?? null;
   }
-
-  private async copyToClipboard(text: string): Promise<boolean> {
-    try {
-      await this.browser.writeClipboardText(text);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   private async copyClipboardWithFeedback(
     text: string,
     successMessage: string,
     errorMessage: string,
   ): Promise<void> {
-    const copied = await this.copyToClipboard(text);
-    this.clipboardStatus.set(copied ? successMessage : errorMessage);
-    if (copied) {
-      toast.success(successMessage);
-    } else {
-      toast.error(errorMessage);
-    }
+    const copied = await copyWithToast(this.browser, text, {
+      successMessage,
+      errorMessage,
+    });
+    this.clipboardStatus.set({
+      message: copied ? successMessage : errorMessage,
+      copied,
+    });
   }
 }

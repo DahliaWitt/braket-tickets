@@ -13,6 +13,12 @@ import {
 
 export type CheckoutThemeMode = 'light' | 'dark';
 
+/**
+ * Attempts before a parked refund confirmation stops being retried by the
+ * cron. The initial in-transaction enqueue counts as attempt 1.
+ */
+export const REFUND_CONFIRMATION_MAX_ATTEMPTS = 6;
+
 export const checkoutThemeModeValidator = v.union(
   v.literal('light'),
   v.literal('dark'),

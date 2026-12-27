@@ -113,11 +113,11 @@ export class DashboardComponent {
     for (const app of this.myApplications()) {
       if (!app.organizerId) continue; // skip platform-level apps
       if (approvalsByOrg.has(app.organizerId)) continue; // already covered by approval
+      if (seenApplicationOrgIds.has(app.organizerId)) continue; // deduplicate: keep latest per organizer
+      seenApplicationOrgIds.add(app.organizerId);
       if (app.status === 'approved') continue; // covered by getUserApprovals
       if (app.status === 'revoked') continue; // don't show revoked
-      if (seenApplicationOrgIds.has(app.organizerId)) continue; // deduplicate: keep latest per organizer
 
-      seenApplicationOrgIds.add(app.organizerId);
       entries.push({
         organizerId: app.organizerId,
         organizerName: app.organizerName,
@@ -156,6 +156,15 @@ export class DashboardComponent {
     new Map(),
   );
 
+  /** The file each poster loaded, keyed by posterUrl so updates clear stale backdrops. */
+  private readonly posterSources = signal<ReadonlyMap<string, string>>(
+    new Map(),
+  );
+
+  posterBackdropSrc(posterUrl: string): string | undefined {
+    return this.posterSources().get(posterUrl);
+  }
+
   /** Default flyer ratio (4:5) used until the poster image has loaded. */
   private static readonly DEFAULT_POSTER_RATIO = 4 / 5;
 
@@ -176,9 +185,19 @@ export class DashboardComponent {
     );
   }
 
-  onPosterLoad(eventId: string, event: Event): void {
+  onPosterLoad(eventId: string, event: Event, posterUrl?: string | null): void {
     const img = event.target as HTMLImageElement;
     if (!img.naturalWidth || !img.naturalHeight) return;
+    const loadedSrc = img.currentSrc || img.src;
+    if (
+      posterUrl &&
+      loadedSrc &&
+      this.posterSources().get(posterUrl) !== loadedSrc
+    ) {
+      this.posterSources.update((sources) =>
+        new Map(sources).set(posterUrl, loadedSrc),
+      );
+    }
     const ratio = Math.min(
       DashboardComponent.MAX_POSTER_RATIO,
       Math.max(
@@ -238,8 +257,10 @@ export class DashboardComponent {
         return availability?.purchaseAccess.allowed === true;
       })
       .toSorted((a, b) => {
-        const aSource = availabilityMap[a._id]?.purchaseAccess.source;
-        const bSource = availabilityMap[b._id]?.purchaseAccess.source;
+        const aAccess = availabilityMap[a._id]?.purchaseAccess;
+        const bAccess = availabilityMap[b._id]?.purchaseAccess;
+        const aSource = aAccess?.allowed ? aAccess.source : undefined;
+        const bSource = bAccess?.allowed ? bAccess.source : undefined;
         const aApproved = aSource === 'direct' || aSource === 'shared' ? 0 : 1;
         const bApproved = bSource === 'direct' || bSource === 'shared' ? 0 : 1;
         if (aApproved !== bApproved) return aApproved - bApproved;

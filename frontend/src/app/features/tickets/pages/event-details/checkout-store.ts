@@ -20,6 +20,7 @@ import {
   type EventTicketTier,
   type TicketTierId,
 } from '@shared/domain/ticket-tier';
+import {formatUsdCentsFixed} from '@shared/pricing/pricing-summary';
 
 /**
  * Availability from the server. The server already counts the buyer's own
@@ -108,10 +109,6 @@ export interface CheckoutCommitment {
 
 const NO_TIERS: readonly EventTicketTier[] = [];
 
-function formatDollars(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
 const NO_TIER_IDS: ReadonlySet<TicketTierId> = new Set();
 const NO_CREATIONS: ReadonlySet<number> = new Set();
 
@@ -180,6 +177,12 @@ export class CheckoutStore {
   // A rejection rules out the submitted quantity and larger orders in this
   // checkout. It says nothing about how many tickets a smaller order can get.
   private readonly guestRetryLimit = signal<number | null>(null);
+  readonly guestLimitReached = computed(
+    () =>
+      !!this.guestSessionToken() &&
+      !this.commitment() &&
+      this.personalLimitRemaining() === 0,
+  );
   readonly guestQuantityReduced = computed(
     () => this.guestRetryLimit() !== null,
   );
@@ -515,9 +518,9 @@ export class CheckoutStore {
       case 'invalid':
         return 'Invalid amount';
       case 'below_min':
-        return `Minimum amount is ${formatDollars(getTicketTierMinCents(tier.pricing))}`;
+        return `Minimum amount is ${formatUsdCentsFixed(getTicketTierMinCents(tier.pricing))}`;
       case 'above_max':
-        return `Maximum amount is ${formatDollars(getTicketTierMaxCents(tier.pricing))}`;
+        return `Maximum amount is ${formatUsdCentsFixed(getTicketTierMaxCents(tier.pricing))}`;
       case 'mismatch':
         return 'Price has changed, please refresh';
       case null:
@@ -530,9 +533,6 @@ export class CheckoutStore {
       return getTicketTierMaxCents(tier.pricing) > 0
         ? 'Resale tickets need an amount above $0'
         : 'Free tickets are not sold on resale';
-    }
-    if (this.guestRetryLimit() === 0) {
-      return "We can't accept this order. Close checkout to check your email address or contact the organizer.";
     }
     if (!this.isResalePurchase() && this.maxTickets() <= 0) {
       return this.remainingTickets() === 0
@@ -552,7 +552,7 @@ export class CheckoutStore {
    * or more tickets when the per-ticket price allows.
    */
   private minimumChargeError(tier: EventTicketTier): string {
-    const message = `Minimum card payment is ${formatDollars(MIN_STRIPE_CHARGE_CENTS)}`;
+    const message = `Minimum card payment is ${formatUsdCentsFixed(MIN_STRIPE_CHARGE_CENTS)}`;
     const quantity = this.checkoutQuantity();
     if (
       tier.pricing.kind === 'range' &&
@@ -615,23 +615,20 @@ export class CheckoutStore {
       : null;
   });
 
-  /** Most tickets the buyer can get without the tier's limit. */
-  private readonly maxTicketsBeforeTierLimit = computed(() => {
-    const evt = this.event();
-    const sources = this.sources();
-    const remaining = this.remainingTickets();
-    const limit = evt?.maxTicketsPerUser ?? 4;
-    const currentOwned = sources?.userTicketCount() ?? 0;
-    const canBuyMore = Math.min(
-      Math.max(0, limit - currentOwned),
+  private readonly personalLimitRemaining = computed(() => {
+    const limit = this.event()?.maxTicketsPerUser ?? 4;
+    const owned = this.sources()?.userTicketCount() ?? 0;
+    return Math.min(
+      Math.max(0, limit - owned),
       this.guestRetryLimit() ?? limit,
     );
+  });
 
-    if (remaining === null) {
-      return canBuyMore;
-    }
-
-    return Math.min(canBuyMore, remaining);
+  /** Most tickets the buyer can get without the tier's limit. */
+  private readonly maxTicketsBeforeTierLimit = computed(() => {
+    const remaining = this.remainingTickets();
+    const max = this.personalLimitRemaining();
+    return remaining === null ? max : Math.min(max, remaining);
   });
 
   readonly maxTickets = computed(() => {

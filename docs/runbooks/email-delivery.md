@@ -19,52 +19,32 @@ Jump to:
 - [Replies reach the wrong inbox](#replies-reach-the-wrong-inbox)
 - [Restore daily vetting digests](#restore-daily-vetting-digests)
 - [Verify bulk email unsubscribe compliance](#verify-bulk-email-unsubscribe-compliance)
+- [Marketing announcement open and click tracking](#marketing-announcement-open-and-click-tracking)
 - [Resale "ticket sold" email to sellers](#resale-ticket-sold-email-to-sellers)
 - [Verify ticket purchase reminder delivery](#verify-ticket-purchase-reminder-delivery)
 - [Investigate a bounce spike](#investigate-a-bounce-spike)
 
 ## Upgrade email deliveries from v0.1.18
 
-Convex checks existing rows before the post-deploy runner can start. Keep
-`critical`, `manual` and `fallback` optional on `emailDeliveries` through this
-release. New writes omit them, even when an old action calls
-`email/email_delivery:recordDelivery`.
+Upgrade v0.1.18 databases through v0.1.19. For a v0.1.18 backup,
+[restore into a temporary deployment](./convex-backend.md#restore-into-a-temporary-deployment-first)
+running v0.1.19 and run its cleanup after the import.
+Convex checks existing rows before the post-deploy runner starts. The current
+schema rejects `emailDeliveries` rows with `critical`, `manual` or `fallback`,
+even when the value is `false`.
 
-1. Before deploying, confirm a recent backup, the Resend credentials, the verified
-   sender in `EMAIL_FROM` and the platform mailbox in `EMAIL_REPLY_TO`. Production
-   uses Resend without Gmail fallback. Keep the compatible release SHA for rollback.
-2. Deploy the compatible release through the normal workflow. The
-   [production job](../../.github/workflows/deploy.yml) requires a ref on
-   `main`. After the push, both deploy workflows start
-   [`migrations:runPostDeployMigrations`](../../backend/convex/migrations.ts).
-   For a manual production deploy, run `pnpm convex run --prod migrations:runPostDeployMigrations`.
-   The runner skips completed migrations, including the cleanup already run on dev.
-3. Check each deployment separately. On production, run
-   `pnpm convex run --prod --component migrations lib:getStatus --watch`.
-   On dev, check the same component query in the Convex dashboard.
-   Wait for both `migrations:backfillEventCheckedInCount` and
-   `migrations:stripLegacyEmailDeliveryFlags` to show `state: "success"` and
-   `isDone: true`. The runner can return before the second migration finishes.
-4. In the dashboard, filter `emailDeliveries` by Boolean type for each old
-   field separately. Each filter must return zero rows. A value of `false` still
-   counts. Check scheduled functions and logs for `email/resend_actions:send`
-   and `email/smtp:sendPreview`. Confirm all pre-deploy jobs and in-flight
-   sends finished without argument or missing-function errors.
-5. Only after both deployments pass these checks, remove the optional fields,
-   migration and compatibility code in a separate release. Both actions ignore
-   `critical`, and Resend also accepts `requireDelivery`. The old circuit calls
-   return without reading or writing state.
+1. Follow the [v0.1.19 upgrade and recovery steps](https://github.com/DahliaWitt/braket-tickets/blob/v0.1.19/docs/runbooks/email-delivery.md#upgrade-email-deliveries-from-v0118)
+   on each affected deployment. If the runner skips previously completed
+   work after a restore, use the cleanup reset in that guide.
+2. Confirm the cleanup succeeded and all three fields are absent from every
+   delivery. Check scheduled functions and logs for `email/resend_actions:send`
+   and `email/smtp:sendPreview`. Wait for all v0.1.18 jobs to finish and
+   resolve any argument or missing-function errors before upgrading.
+3. Deploy the current release. The [post-deploy runner](../../backend/convex/migrations.ts)
+   still runs the event check-in backfill. It no longer cleans email deliveries.
 
-**If cleanup stalls**, keep the compatible release deployed. Fix the reported
-error and rerun the post-deploy runner. If a completed cleanup missed rows,
-stop the legacy writer first. On production, restart just the cleanup with
-`pnpm convex run --prod migrations:stripLegacyEmailDeliveryFlags '{"reset":true}'`
-and repeat the checks.
-
-**Rollback** must preserve both row shapes. Revert the failing change while
-keeping this compatibility code, or redeploy the compatible SHA after a later
-release. Once any new write or cleanup omits the flags, v0.1.18 rejects those
-rows. A narrowed schema rejects any remaining legacy rows.
+For rollback, v0.1.19 at `64cb47ab522845b06e727b565c6a6ac57225a9b9`
+accepts both delivery formats. v0.1.18 rejects cleaned rows.
 
 ## Restore transactional email delivery
 
@@ -224,6 +204,28 @@ Source of truth:
 - `backend/convex/events/broadcasts.ts`
 - `backend/convex/email/templates.ts`
 - `backend/convex/marketing/emails.ts`
+
+## Marketing announcement open and click tracking
+
+**Behavior:** Open pixels (`/api/marketing/open`) and tracked links (`/api/marketing/click`) call `internal.marketing.emails.recordDeliveryOpen` and `internal.marketing.emails.recordDeliveryClick`. Each tracking mutation patches only that recipient's `marketingEmailDeliveries` row and increments `@convex-dev/sharded-counter` (`components.shardedCounter`, 16 shards per key). It does not read or patch `eventMarketingEmails`, reducing OCC contention when mail clients prefetch pixels concurrently after a campaign send.
+
+Counter keys are namespaced per campaign as:
+
+- `marketing-email:<eventMarketingEmailId>:total-open`
+- `marketing-email:<eventMarketingEmailId>:unique-open`
+- `marketing-email:<eventMarketingEmailId>:total-click`
+- `marketing-email:<eventMarketingEmailId>:unique-click`
+
+**Read contract and migration (widen + migrate stage):** New campaigns no longer write the 4 legacy count fields on `eventMarketingEmails`. `migrations:backfillMarketingEmailShardedStats` (invoked automatically by CI via `migrations:runPostDeployMigrations`, and safe to re-run with `{"reset":true}` for drift repair) reconciles each campaign's `shardedCounter` totals from `marketingEmailDeliveries` and clears the 4 legacy fields in one transaction. While both migrated and unmigrated rows exist, `api.marketing.emails.getAnnouncementStatus` adds `legacyBaseline + shardedDelta` for unmigrated rows with numeric counts and falls back to scanning `marketingEmailDeliveries` (without adding sharded deltas) when any of the 4 fields is `undefined`. Because `runPostDeployMigrations` starts the migration asynchronously, verify `backfillMarketingEmailShardedStats` reports `isDone: true` via `pnpm convex run --component migrations lib:getStatus` on both dev and prod before deploying the follow-up narrowing PR that drops the 4 optional fields from `schema.ts` and reads solely from `shardedCounter`.
+
+Source of truth:
+
+- `backend/convex/convex.config.ts` (`shardedCounter` component registration)
+- `backend/convex/lib/marketing_emails/stats_counter.ts`
+- `backend/convex/lib/marketing_emails/tracking.ts`
+- `backend/convex/lib/marketing_emails/announcements.ts`
+- `backend/convex/marketing/emails.ts`
+- `backend/convex/migrations.ts` (`backfillMarketingEmailShardedStats`)
 
 ## Event broadcast catch-up for late ticket buyers
 
@@ -387,7 +389,7 @@ Source of truth:
 
 ### Invariants
 
-- **Published images are pinned.** `cleanupReplacedUpload` (`backend/convex/lib/upload_validation.ts`) skips any storage id present in `richEmailImages`, so replacing an event poster/community logo that was also emailed never breaks a delivered email. Do not delete blobs referenced by `richEmailImages` manually; their lifecycle belongs to the (planned) email-image GC.
+- **Published images are pinned.** `cleanupReplacedUpload` (`backend/convex/lib/upload_validation.ts`) skips any storage id present in `richEmailImages`, so replacing an event poster/community logo that was also emailed never breaks a delivered email. `_deleteStoredFile` (`backend/convex/storage/files.ts`), which removes new uploads that fail validation, skips them too. Do not delete blobs referenced by `richEmailImages` manually; their lifecycle belongs to the (planned) email-image GC.
 - **Stored `bodyJson` is the sanitized document**, not the raw client string — signed preview URLs and stripped attributes are never persisted.
 - **Size caps:** `bodyJson` ≤ 32KB and rendered HTML ≤ 32KB (`MAX_RICH_EMAIL_BODY_JSON_BYTES` / `MAX_RICH_EMAIL_RENDERED_HTML_BYTES` in `shared/constants.ts`); extracted plain text ≤ 5000 chars. All enforced before the dedup slot burns, so a rejected send can be corrected and retried with the same subject.
 

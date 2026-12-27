@@ -44,11 +44,7 @@ function sanitizeTestAttachments(
 }
 
 export const send = internalAction({
-  args: {
-    ...providerEmailDeliveryArgs,
-    // Older Resend jobs could also carry this ignored flag.
-    requireDelivery: v.optional(v.boolean()),
-  },
+  args: providerEmailDeliveryArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
     const replyTo = resendReplyTo(args.replyTo);

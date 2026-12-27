@@ -2,14 +2,9 @@ import type {Doc, Id} from '../../../_generated/dataModel';
 import type {MutationCtx} from '../../../_generated/server';
 import {requireUser} from '../../../lib/auth_identity';
 import {grantCommunityAdminMembership} from '../../../lib/authz';
-import {canManageCommunity, requireManageCommunity} from '../../../lib/access';
+import {canManageCommunity} from '../../../lib/access';
 import {rateLimiter} from '../../../lib/rate_limits';
-import {findMatchingInQuery} from '../../../lib/query_scan';
 import {insertAdminAuditLog} from '../../../lib/admin_audit_log';
-import {
-  createAndSendAdminInvite,
-  normalizeInviteEmail,
-} from '../../../lib/admin_invites';
 import {ensureApprovedMarketingPreference} from '../../../lib/marketing_emails/preferences';
 import {refreshOrganizerDirectoryForMembershipChange} from '../../../lib/users/organizer_directory';
 import {throwAppError} from '../../../lib/errors';
@@ -38,50 +33,6 @@ async function findAdminInviteByPresentedToken(
     token: undefined,
   });
   return legacy;
-}
-
-export async function inviteToExisting(
-  ctx: MutationCtx,
-  args: {
-    email: string;
-    organizerId: Id<'organizers'>;
-  },
-): Promise<{inviteId: Id<'admin_invites'>; inviteUrl: string}> {
-  const {_id: userId, name: callerName} = await requireUser(ctx);
-
-  // Platform admins pass requireManageCommunity via global-scope fallback.
-  await requireManageCommunity(ctx, userId, args.organizerId);
-
-  await rateLimiter.limit(ctx, 'inviteAdminToExisting', {
-    key: userId,
-    throws: true,
-  });
-
-  const email = normalizeInviteEmail(args.email);
-
-  const existingInvite = await findMatchingInQuery(
-    ctx.db
-      .query('admin_invites')
-      .withIndex('by_email', (q) => q.eq('email', email)),
-    (invite) =>
-      invite.organizerId === args.organizerId && invite.status === 'pending',
-  );
-  if (existingInvite) {
-    throwAppError('CONFLICT', 'A pending invite already exists for this email');
-  }
-
-  const organizer = await ctx.db.get('organizers', args.organizerId);
-  if (!organizer) {
-    throwAppError('NOT_FOUND', 'Community not found');
-  }
-
-  return await createAndSendAdminInvite(ctx, {
-    email,
-    organizerId: args.organizerId,
-    communityName: organizer.name,
-    invitedBy: userId,
-    inviterName: callerName ?? 'Braket Admin',
-  });
 }
 
 export async function redeemInvite(

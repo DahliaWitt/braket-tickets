@@ -53,6 +53,7 @@ Follow these rules so we do not recreate god files:
 - Prefer indexed queries with `withIndex(...)`; avoid `.filter((q) => ...)`
 - Use `v.null()` instead of relying on `undefined`
 - Keep TypeScript strict and never use `any`
+- Never edit `convex/_generated/` by hand. After changing the schema or a function's name, args, or returns, run `pnpm check:convex-generated` and commit the files it rewrites. It exits 1 if they were stale, and passes on a second run. It uses the `stg` Doppler config but does not change the code running there.
 
 ## Traps We Have Hit
 
@@ -77,7 +78,7 @@ The logger sanitizes sensitive keys and common PII patterns in free-form strings
 Tests live in `convex/**/*.test.ts` (edge-runtime environment).
 Use `convexTest()`, `t.run()`, `t.mutation()`, and `t.query()` rather than Playwright.
 Backend logic tests do not belong in `frontend/e2e/`.
-`t.fetch` cannot load `convex/http.ts`, because `convex/testing/vitest.setup.ts` mocks `createAuth` to throw; test HTTP handlers directly with a mocked ActionCtx, as `convex/http/communities.test.ts` does.
+`convex/testing/vitest.setup.ts` mocks `createAuth` to throw, so `t.fetch` works for non-auth routes and `/api/auth/*` CORS preflight (via `registerRoutesLazy`), while `/api/auth/*` GET/POST handler tests need `vi.unmock('../lib/better_auth')` as in `convex/auth/better_auth_router.test.ts`. Handler-level tests with a mocked ActionCtx (as in `convex/http/communities.test.ts`) remain preferred when testing individual handlers in isolation.
 Run targeted backend checks while iterating:
 
 - `pnpm typecheck:convex`

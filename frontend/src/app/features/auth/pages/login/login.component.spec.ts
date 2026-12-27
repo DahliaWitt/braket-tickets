@@ -6,6 +6,7 @@ import {LoginComponent, INVALID_EMAIL_MESSAGE} from './login.component';
 import {LoginComponentHarness} from './login.component.harness';
 import {AuthService, UnverifiedEmailError} from '@/core/services/auth.service';
 import {PasswordService} from '@/core/services/password.service';
+import {authRequestError} from '@/core/utils/auth-error-codes';
 import {
   ActivatedRoute,
   Router,
@@ -180,7 +181,31 @@ describe('LoginComponent', () => {
       await fixture.whenStable();
 
       expect(component.error()).toContain('verification');
-      expect(component.isEmailVerificationError()).toBe(true);
+      expect(await harness.isResendButtonVisible()).toBe(true);
+    });
+
+    it('keeps the resend button when sending the email fails, until the next login', async () => {
+      authServiceMock.loginWithPassword
+        .mockRejectedValueOnce(new UnverifiedEmailError('test@example.com'))
+        .mockRejectedValueOnce(new Error('Invalid email or password'));
+      authServiceMock.requestVerificationEmail.mockRejectedValue(
+        authRequestError({status: 503}, 'Failed to send verification email'),
+      );
+      component.loginModel.update((m) => ({
+        ...m,
+        email: 'test@example.com',
+        password: 'password123',
+      }));
+      await component.onLogin();
+
+      await harness.clickResendVerification();
+      expect(await harness.getAuthErrorText()).toContain('not working');
+      await harness.clickResendVerification();
+      expect(authServiceMock.requestVerificationEmail).toHaveBeenCalledTimes(2);
+      expect(await harness.isResendButtonVisible()).toBe(true);
+
+      await component.onLogin();
+      expect(await harness.isResendButtonVisible()).toBe(false);
     });
 
     it('should store lastAttemptedEmail on login attempt', async () => {

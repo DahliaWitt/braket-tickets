@@ -66,7 +66,7 @@ For a guest incident, inspect these tables:
 
 Keep these verified behaviors in mind:
 
-- root admins, event admins, and scanners for that specific event can check in
+- root admins, community admins, and the community's scanners can check in; scanners only while the event is `published`
 - a `listed` resale listing is auto-cancelled so the seller can check in
 - a `pending` resale listing blocks entry
 - a successful ticket check-in sets the ticket status to `used`
@@ -108,13 +108,13 @@ The current roster and analytics entrypoints are:
 The backend enforces the current roster/export access boundary:
 
 - community scanners (door staff) can access live roster data needed for event operations, including attendee contact information shown by the roster and ticket/guest list views
-- CSV export remains stricter than live roster viewing and is limited to admin/event-manager/root-admin access
+- CSV export remains stricter than live roster viewing and is limited to community admins and root admins
 
 If the roster UI appears to be missing emails for a scanner, treat that as a product regression or stale client assumption rather than expected behavior.
 
 CSV export has stricter access than live roster viewing:
 
-- export requires admin, event-manager, or root-admin access
+- export requires a community admin or root admin
 - door staff are rejected
 - exports are rate-limited to 10 per user per event per hour
 

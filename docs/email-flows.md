@@ -121,6 +121,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 **Content**:
 
 - Event details (title, date, location)
+- Ticket tier, count, and total paid
 - QR code for check-in (inline image via CID)
 - PDF attachment with ticket
 

@@ -44,12 +44,11 @@
         }
       </div>
     } @else {
-      <div class="grid grid-cols-1 gap-8 md:grid-cols-2">
+      <div
+        class="grid animate-in grid-cols-1 gap-8 duration-300 ease-out fade-in slide-in-from-bottom-2 md:grid-cols-2"
+      >
         <!-- Profile Section -->
-        <z-card
-          class="animate-in slide-in-from-bottom-2 border-border bg-card/80 duration-400"
-          [zTitle]="profileTitle"
-        >
+        <z-card class="border-border bg-card/80" [zTitle]="profileTitle">
           <ng-template #profileTitle>
             <span
               class="flex items-center gap-2 font-display text-sm tracking-widest text-foreground uppercase"
@@ -137,10 +136,7 @@
         </z-card>
 
         <!-- Identity / Email Section -->
-        <z-card
-          class="animate-in slide-in-from-bottom-2 border-border bg-card/80 duration-400"
-          [zTitle]="identityTitle"
-        >
+        <z-card class="border-border bg-card/80" [zTitle]="identityTitle">
           <ng-template #identityTitle>
             <span
               class="flex items-center gap-2 font-display text-sm tracking-widest text-foreground uppercase"
@@ -306,10 +302,7 @@
         </z-card>
 
         <!-- Social Accounts -->
-        <z-card
-          class="animate-in slide-in-from-bottom-2 border-border bg-card/80 duration-400"
-          [zTitle]="socialTitle"
-        >
+        <z-card class="border-border bg-card/80" [zTitle]="socialTitle">
           <ng-template #socialTitle>
             <span
               class="flex items-center gap-2 font-display text-sm tracking-widest text-foreground uppercase"
@@ -461,10 +454,7 @@
         </z-card>
 
         <!-- Security / Password Section -->
-        <z-card
-          class="animate-in slide-in-from-bottom-2 border-border bg-card/80 delay-100 duration-400"
-          [zTitle]="credsTitle"
-        >
+        <z-card class="border-border bg-card/80" [zTitle]="credsTitle">
           <ng-template #credsTitle>
             <span
               class="flex items-center gap-2 font-display text-sm tracking-widest text-foreground uppercase"
@@ -680,7 +670,7 @@
 
         <!-- Email Preferences -->
         <z-card
-          class="animate-in slide-in-from-bottom-2 border-border bg-card/80 duration-400 md:col-span-2"
+          class="border-border bg-card/80 md:col-span-2"
           [zTitle]="emailPrefTitle"
           data-testid="email-preferences-card"
           id="email-preferences"

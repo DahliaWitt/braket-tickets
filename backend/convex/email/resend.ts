@@ -1,31 +1,7 @@
 import {vOnEmailEventArgs} from '@convex-dev/resend';
 import {v} from 'convex/values';
-import {
-  internalMutation,
-  internalQuery,
-  type MutationCtx,
-} from '../_generated/server';
+import {internalMutation, type MutationCtx} from '../_generated/server';
 import type {EmailDeliverySource} from '../lib/validators/email_delivery';
-
-// A v0.1.18 action can call these functions across the deploy, even after
-// Resend accepts its message. Retire them once those actions finish.
-export const getCircuitState = internalQuery({
-  args: {},
-  returns: v.object({}),
-  handler: () => ({}),
-});
-
-export const recordResendSuccess = internalMutation({
-  args: {},
-  returns: v.null(),
-  handler: () => null,
-});
-
-export const recordTransientFailure = internalMutation({
-  args: {},
-  returns: v.null(),
-  handler: () => null,
-});
 
 async function recordTerminalProviderFailure(
   ctx: MutationCtx,

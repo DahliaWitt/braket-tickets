@@ -19,7 +19,7 @@ import {
 import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
 
 import {vi} from 'vitest';
-import {type BraAlertDialogOptions} from '@ui/components/composites/alert-dialog/alert-dialog.component';
+import {type BraAlertDialogOptions} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 
 type AdminEventDoc = FunctionReturnType<
   typeof api.events.management.adminList

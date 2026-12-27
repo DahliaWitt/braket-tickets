@@ -16,6 +16,12 @@ export class HeaderHarness extends ComponentHarness {
     return link ? link.text() : null;
   }
 
+  async clickSkipLink(): Promise<void> {
+    const link = await this.getSkipLinkEl();
+    if (!link) throw new Error('Skip link not found');
+    await link.click();
+  }
+
   async getMobileNavTabindex(): Promise<string | null> {
     const nav = await this.getMobileNavEl();
     return nav ? nav.getAttribute('tabindex') : null;

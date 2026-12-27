@@ -380,11 +380,13 @@
 
           @if (clipboardStatus(); as status) {
             <p
-              class="mb-4 font-mono text-xs text-success"
+              class="mb-4 font-mono text-xs"
+              [class.text-success]="status.copied"
+              [class.text-destructive-text]="!status.copied"
               aria-live="polite"
               data-testid="magic-link-copy-status"
             >
-              {{ status }}
+              {{ status.message }}
             </p>
           }
 

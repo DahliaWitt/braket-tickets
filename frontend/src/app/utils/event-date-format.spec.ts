@@ -15,7 +15,7 @@ describe('formatEventDate', () => {
   it('formats event dates in the platform Los Angeles timezone', () => {
     const eventDate = '2026-02-27T07:30:00.000Z';
 
-    expect(formatEventDate(eventDate, 'mediumDate')).toBe('Feb 26, 2026');
+    expect(formatEventDate(eventDate, 'mediumDate')).toBe('Thu, Feb 26, 2026');
     expect(normalizeSpaces(formatEventDate(eventDate, 'shortTime'))).toBe(
       '11:30 PM',
     );
@@ -84,7 +84,7 @@ describe('formatEventEndTimeSuffix', () => {
           '2026-02-27T04:00:00.000Z',
         ),
       ),
-    ).toBe(' – Feb 27, 2026, 9:00 PM');
+    ).toBe(' – Fri, Feb 27, 2026, 9:00 PM');
   });
 
   it('includes the end date for multi-day events', () => {
@@ -96,7 +96,7 @@ describe('formatEventEndTimeSuffix', () => {
           '2026-02-27T06:00:00.000Z',
         ),
       ),
-    ).toBe(' – Feb 28, 2026, 8:00 PM');
+    ).toBe(' – Sat, Feb 28, 2026, 8:00 PM');
   });
 
   it('returns an empty suffix for missing, invalid, or non-positive windows', () => {

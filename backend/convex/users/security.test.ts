@@ -112,6 +112,39 @@ describe('Users Security', () => {
     );
   });
 
+  it("rejects another community's admin from listing members with applications", async () => {
+    const t = convexTest();
+    const memberId = await createUser(t, 'member-list-member@example.com');
+    const ownAdminId = await createUser(t, 'member-list-admin@example.com');
+    const otherAdminId = await createUser(t, 'member-list-other@example.com');
+    const organizerId = await seedOrganizer(t, 'Member List');
+    const otherOrganizerId = await seedOrganizer(t, 'Other Member List');
+    await seedCommunityAdmin(t, ownAdminId, organizerId);
+    await seedCommunityAdmin(t, otherAdminId, otherOrganizerId);
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: memberId,
+      organizerId,
+      status: 'approved',
+      answers: {whyJoin: 'Member list access'},
+    });
+    const memberListArgs = {
+      organizerId,
+      paginationOpts: {numItems: 10, cursor: null},
+    };
+
+    const ownAdmin = t.withIdentity({subject: ownAdminId});
+    const ownAdminRows = await ownAdmin.query(
+      api.users.profile.listWithApplications,
+      memberListArgs,
+    );
+    expect(ownAdminRows.page.map((row) => row.user._id)).toContain(memberId);
+
+    const otherAdmin = t.withIdentity({subject: otherAdminId});
+    await expect(
+      otherAdmin.query(api.users.profile.listWithApplications, memberListArgs),
+    ).rejects.toThrow('Unauthorized');
+  });
+
   it('omits a saved default after community admin access is revoked', async () => {
     const t = convexTest();
     const targetId = await createUser(t, 'revoked-default@example.com');

@@ -474,6 +474,42 @@ describe('files', () => {
         expect(secondResult.error).toMatch(
           /already confirmed for a different user/i,
         );
+
+        // A confirmed file is in use, so a failed check never removes it.
+        for (const caller of [asUser, secondUser]) {
+          const mismatch = await caller.action(
+            api.storage.files.confirmUpload,
+            {storageId, mimeType: 'image/png'},
+          );
+          expect(mismatch.valid).toBe(false);
+          expect(mismatch.error).toMatch(/magic bytes/i);
+
+          const storedFile = await t.run((ctx) =>
+            ctx.db.system.get('_storage', storageId),
+          );
+          expect(storedFile).not.toBeNull();
+        }
+      });
+
+      it('keeps a file published in a sent email when validation fails', async () => {
+        const {t, asUser} = await createAuthenticatedUser();
+
+        const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+        const storageId = await storeTestFile(t, jpegBytes, 'image/jpeg');
+        // No confirmedUploads row: the email record alone must protect the file.
+        await t.run((ctx) => recordPublishedEmailImages(ctx, [storageId]));
+
+        const result = await asUser.action(api.storage.files.confirmUpload, {
+          storageId,
+          mimeType: 'image/png',
+        });
+
+        expect(result.valid).toBe(false);
+        expect(result.error).toMatch(/magic bytes/i);
+        const storedFile = await t.run((ctx) =>
+          ctx.db.system.get('_storage', storageId),
+        );
+        expect(storedFile).not.toBeNull();
       });
 
       it('rejects confirming a legacy upload record without uploader ownership', async () => {

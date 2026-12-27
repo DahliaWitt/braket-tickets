@@ -235,6 +235,8 @@ If many people hit `state_mismatch` at once, check that `/api/auth/sign-in/socia
 
 ## Repair auth sync after sign-in
 
+If password sign-in or email verification succeeds but the page says "Too many attempts", check the next `/api/auth/get-session` response for HTTP 429. A network failure or HTTP 5xx there shows the same service interruption message as a failed password reset or verification email request.
+
 OAuth and email verification wait up to 15 seconds (`AUTH_SETTLE_TIMEOUT_MS`) for Convex to accept the token. Only then does the retry schedule for `syncCurrentUser` start. If confirmation times out, the callback fails without sending the mutation. Missing-user repair also waits for confirmation because `users.profile.current` returns `null` when Convex has no identity.
 
 If sign-in succeeds but `authSyncFailed` becomes true:

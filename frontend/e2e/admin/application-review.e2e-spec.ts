@@ -42,7 +42,7 @@ test.describe('Admin Application Review', () => {
 
     // Seed user and get their ID
     const seedResult = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: testEmail,
         password: testPassword,

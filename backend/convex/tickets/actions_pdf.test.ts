@@ -162,4 +162,58 @@ describe('sendTicketsAction', () => {
       restoreEnv(ENV_KEYS, env);
     }
   });
+
+  it('emails the tier, ticket count, and total paid for the order', async () => {
+    const t = convexTest();
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Buyer',
+      email: 'buyer@example.com',
+    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Tier Org'},
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Two Ticket Night',
+      ticketTiers: [
+        {
+          id: 'tier_early',
+          name: 'Early <Bird>',
+          pricing: {kind: 'fixed', priceCents: 1750},
+        },
+      ],
+      totalTickets: 100,
+      date: '2030-01-01T04:00:00.000Z',
+      status: 'published',
+      visibility: 'public',
+      organizerId,
+    });
+    const orderId = await t.mutation(api.testing.orders.seedPayment, {
+      userId,
+      eventId,
+      amount: 3500,
+      quantity: 2,
+      status: 'completed',
+      tier: 'tier_early',
+      trustSource: 'open_access',
+    });
+    for (let i = 0; i < 2; i++) {
+      await t.mutation(api.testing.tickets.seedTicket, {
+        userId,
+        eventId,
+        orderId,
+        status: 'valid',
+        tier: 'tier_early',
+      });
+    }
+
+    await t.action(internal.tickets.actions.sendTicketsAction, {orderId});
+
+    const [sent] = await t.query(api.testing.email.getSentEmails, {
+      to: 'buyer@example.com',
+    });
+    expect(sent?.html).toContain(
+      '2 × Early &lt;Bird&gt; ticket · $35.00 total',
+    );
+  });
 });

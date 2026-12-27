@@ -17,13 +17,14 @@ import {AdminInvitesService} from '@/features/admin/services/admin-invites.servi
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {logger} from '@/utils/logger';
-import {ConvexError} from 'convex/values';
+import {getConvexErrorData} from '@/core/utils/error-message.utils';
 
 const INVALID_INVITE_MESSAGE =
   'This invitation link is invalid or has expired. Please request a new invite.';
 
 const GENERIC_REDEEM_FAILURE_MESSAGE = 'Failed to accept invitation.';
 
+// Keep these messages in sync with the errors thrown by redeemInvite.
 // LINT.IfChange
 const INVITE_ERROR_MESSAGES_BY_CODE = {
   INVITE_CANCELLED: 'This invitation has been cancelled',
@@ -239,16 +240,14 @@ export class InviteRedeemComponent {
 }
 
 function formatRedeemError(err: unknown): string {
-  const structuredError = getStructuredConvexError(err);
-  if (structuredError?.code === 'INVALID_TOKEN') {
+  const data = getConvexErrorData(err);
+  const code = typeof data?.['code'] === 'string' ? data['code'] : null;
+  if (code === 'INVALID_TOKEN') {
     return INVALID_INVITE_MESSAGE;
   }
 
-  if (structuredError) {
-    return (
-      getKnownInviteErrorMessage(structuredError.code) ??
-      GENERIC_REDEEM_FAILURE_MESSAGE
-    );
+  if (code !== null) {
+    return getKnownInviteErrorMessage(code) ?? GENERIC_REDEEM_FAILURE_MESSAGE;
   }
 
   const message = err instanceof Error ? err.message.trim() : '';
@@ -278,16 +277,4 @@ function getKnownInviteErrorMessage(code: string): string | null {
         code as keyof typeof INVITE_ERROR_MESSAGES_BY_CODE
       ]
     : null;
-}
-
-function getStructuredConvexError(err: unknown): {code: string} | null {
-  if (!(err instanceof ConvexError)) return null;
-
-  const data: unknown = Reflect.get(err, 'data');
-  if (typeof data !== 'object' || data === null) return null;
-
-  const code: unknown = Reflect.get(data, 'code');
-  if (typeof code !== 'string') return null;
-
-  return {code};
 }
