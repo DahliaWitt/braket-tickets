@@ -50,8 +50,9 @@ function formatTimestamp(ms: number): string {
         <div class="space-y-3 border-l border-border/40 pl-4">
           @for (entry of entries(); track entry.ticketId) {
             <div
-              class="animate-in slide-in-from-top-3 flex items-baseline gap-3 duration-200 motion-reduce:animate-none"
+              class="flex animate-in items-baseline gap-3 duration-200 slide-in-from-top-3 motion-reduce:animate-none"
               data-testid="feed-entry"
+              data-state="open"
               [attr.data-ticket-id]="entry.ticketId"
             >
               <!-- Space Mono timestamp in burnt amber (accent token) -->
