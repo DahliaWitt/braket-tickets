@@ -148,11 +148,6 @@ const meta: Meta<BraDatePickerComponent> = {
     },
   },
   argTypes: {
-    zType: {
-      control: 'select',
-      options: ['default', 'outline', 'ghost'],
-      description: 'Button treatment used for the date-picker trigger.',
-    },
     zSize: {
       control: 'select',
       options: ['sm', 'default', 'lg'],
@@ -194,7 +189,6 @@ const meta: Meta<BraDatePickerComponent> = {
     },
   },
   args: {
-    zType: 'outline',
     zSize: 'default',
     label: null,
     placeholder: 'Pick a date',
@@ -215,7 +209,6 @@ const meta: Meta<BraDatePickerComponent> = {
     template: `
       <div class="w-80">
         <bra-date-picker
-          [zType]="zType"
           [zSize]="zSize"
           [label]="label"
           [placeholder]="placeholder"
