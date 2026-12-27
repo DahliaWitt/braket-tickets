@@ -5021,12 +5021,6 @@ export declare const internal: {
         { token: string },
         null
       >;
-      unsubscribeAllForUser: FunctionReference<
-        "mutation",
-        "internal",
-        { adminOrganizerIds?: Array<Id<"organizers">>; userId: Id<"users"> },
-        null
-      >;
       unsubscribeByToken: FunctionReference<
         "mutation",
         "internal",

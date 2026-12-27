@@ -20,6 +20,9 @@ export async function loadAllTicketsByGuestSession(
   db: QueryDb,
   guestSessionId: Id<'guest_sessions'>,
 ): Promise<Array<Doc<'tickets'>>> {
+  // Deliberate full scan: scoped to one ephemeral guest_sessions row (24h
+  // lifetime, per-event ticket cap); account migration must transfer every
+  // ticket owned by the session so none are orphaned.
   return await collectAllQueryUnsafe(
     ticketsByGuestSessionQuery(db, guestSessionId),
   );
@@ -40,6 +43,9 @@ export async function loadAllTicketOrdersByGuestSession(
   db: QueryDb,
   guestSessionId: Id<'guest_sessions'>,
 ): Promise<Array<Doc<'ticket_orders'>>> {
+  // Deliberate full scan: scoped to one ephemeral guest_sessions row; account
+  // migration must transfer every order owned by the session so ownership and
+  // order history stay consistent with migrated tickets.
   return await collectAllQueryUnsafe(
     ticketOrdersByGuestSessionQuery(db, guestSessionId),
   );
@@ -60,6 +66,9 @@ export async function loadAllMagicLinkRedemptionsByGuestSession(
   db: QueryDb,
   guestSessionId: Id<'guest_sessions'>,
 ): Promise<Array<Doc<'magic_link_redemption_log'>>> {
+  // Deliberate full scan: scoped to one ephemeral guest_sessions row (bounded
+  // by the magic links redeemed during that session); callers require the full
+  // redemption set for that session.
   return await collectAllQueryUnsafe(
     magicLinkRedemptionsByGuestSessionQuery(db, guestSessionId),
   );
@@ -78,6 +87,9 @@ export async function loadAllMagicLinkRedemptionsByMagicLink(
   db: QueryDb,
   linkId: Id<'magic_links'>,
 ): Promise<Array<Doc<'magic_link_redemption_log'>>> {
+  // Deliberate full scan: scoped to one magic_links row (bounded by
+  // maxRedemptions and link lifetime); admin stats need the exact redemption
+  // count and latest redeemedAt timestamp across all redemptions of the link.
   return await collectAllQueryUnsafe(
     magicLinkRedemptionsByMagicLinkQuery(db, linkId),
   );
