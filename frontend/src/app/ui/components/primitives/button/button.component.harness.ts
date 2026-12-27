@@ -43,15 +43,10 @@ export class ZardButtonComponentHarness extends ComponentHarness {
   }
 
   async isLoading(): Promise<boolean> {
-    // Check if spinner exists inside host by tag and class
-    const spinnerFn = this.locatorForOptional('z-icon.animate-spin');
-    const spinner = await spinnerFn();
-    // Also check generic z-icon if class check fails, as fallback, but for now stick to class
-    if (spinner) return true;
-
-    // Fallback: check for any z-icon? No, stick to specific.
-    // If it fails, maybe the classes are dynamic?
-    return false;
+    const spinner = await this.locatorForOptional(
+      '[data-slot="button-spinner"]',
+    )();
+    return spinner !== null;
   }
 
   async getAriaBusy(): Promise<string | null> {

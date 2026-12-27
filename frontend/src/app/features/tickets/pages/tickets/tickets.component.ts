@@ -365,6 +365,7 @@ interface TicketResaleInfo {
                       <!-- State E: Pending (buyer mid-checkout) -->
                       @if (resale.status === 'pending') {
                         <div
+                          data-testid="pending-banner"
                           class="mt-4 w-full rounded-lg border border-warning/20 bg-warning/10 p-3"
                         >
                           <div class="flex items-start gap-2">
