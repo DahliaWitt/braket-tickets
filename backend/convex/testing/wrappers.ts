@@ -12,7 +12,6 @@ import {
   ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 
-export {adminAuditLogValidator} from '../lib/admin_audit_log_validators';
 export {guestValidator as guestDocValidator} from '../lib/events/validators';
 
 // Wrappers to use for functions that should only be called from tests.
@@ -86,7 +85,7 @@ export const seedOrderStatusValidator = v.union(
   v.literal('refunded'),
 );
 
-export const seedUserAndGetTokensResultValidator = v.object({
+export const seedUserViaSignUpResultValidator = v.object({
   userId: v.id('users'),
   email: v.string(),
 });

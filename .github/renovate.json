@@ -80,6 +80,13 @@
       "groupName": "production-minor-patch"
     },
     {
+      "description": "Lucide releases redraw existing icons, so hold updates on the Dependency Dashboard and keep them out of the auto-queued production group.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["lucide"],
+      "groupName": "lucide",
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "Catch-all group for development minor/patch npm updates; auto-queued by Mergify via branch name once CI passes.",
       "matchManagers": ["npm"],
       "matchDepTypes": ["devDependencies"],

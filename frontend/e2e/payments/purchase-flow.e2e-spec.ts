@@ -197,7 +197,7 @@ test.describe('Payment Purchase Flow', () => {
 
     const testEmail = `checkout-return-${Date.now()}@example.com`;
     const testPassword = 'Password123!';
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+    await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
       email: testEmail,
       password: testPassword,
       name: `Checkout Return User ${Date.now()}`,
@@ -282,7 +282,7 @@ test.describe('Payment Purchase Flow', () => {
 
     const testEmail = `checkout-back-${Date.now()}@example.com`;
     const testPassword = 'Password123!';
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+    await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
       email: testEmail,
       password: testPassword,
       name: `Checkout Back User ${Date.now()}`,
@@ -363,7 +363,7 @@ test.describe('Payment Purchase Flow', () => {
 
       // 1. Seed User and Event
       const testEmail = `test-user-${Date.now()}@example.com`;
-      await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+      await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
         email: testEmail,
         password: 'Password123!',
         name: `Test Purchase User ${Date.now()}`,

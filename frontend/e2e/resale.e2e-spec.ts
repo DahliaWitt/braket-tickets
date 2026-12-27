@@ -28,7 +28,7 @@ test.describe('Resale: Buyer Purchase Flow', () => {
     // --- Setup: sold-out event with one resale listing ---
     const sellerEmail = `seller-${Date.now()}@test.com`;
     const seller = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: sellerEmail,
         password: 'SellerPass123!',
@@ -79,7 +79,7 @@ test.describe('Resale: Buyer Purchase Flow', () => {
 
     // --- Buyer: seed, vet, and login ---
     const buyerEmail = `buyer-${Date.now()}@test.com`;
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+    await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
       email: buyerEmail,
       password: 'BuyerPass123!',
       name: 'Resale Buyer',
@@ -154,7 +154,7 @@ test.describe('Resale: Buyer Purchase Flow', () => {
     // --- Setup: sold-out event, resale enabled, but no listings ---
     const sellerEmail = `seller-notify-${Date.now()}@test.com`;
     const seller = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: sellerEmail,
         password: 'SellerPass123!',
@@ -192,7 +192,7 @@ test.describe('Resale: Buyer Purchase Flow', () => {
     // --- Buyer navigates to sold-out event ---
     const buyerEmail = `buyer-notify-${Date.now()}@test.com`;
     const buyer = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: buyerEmail,
         password: 'BuyerPass123!',
@@ -255,7 +255,7 @@ test.describe('Resale: Seller Listing Flow', () => {
     // --- Setup: seller with a valid ticket on resale-enabled event ---
     const sellerEmail = `seller-list-${Date.now()}@test.com`;
     const seller = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: sellerEmail,
         password: 'SellerPass123!',
