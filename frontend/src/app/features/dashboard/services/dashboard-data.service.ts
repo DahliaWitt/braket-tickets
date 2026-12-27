@@ -1,31 +1,18 @@
 import {Injectable, inject, computed, linkedSignal} from '@angular/core';
 import {injectQueries, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
-import {type FunctionArgs} from 'convex/server';
-import {type Id} from '@convex/_generated/dataModel';
 import {AuthService} from '@/core/services/auth.service';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
-import {type Community} from '@/core/services/communities.service';
 import {
-  MAX_EVENT_IDS_PER_BATCH,
-  type UpcomingEvent,
-} from '@/core/models/event.types';
+  injectBatchAvailability,
+  type EventAvailability,
+} from '@/core/utils/batch-availability';
+import {type Community} from '@/core/services/communities.service';
+import {type UpcomingEvent} from '@/core/models/event.types';
 import {logger} from '@/utils/logger';
-import {type TicketTierId} from '@shared/domain/ticket-tier';
 
-export interface EventAvailability {
-  isSoldOut: boolean;
-  /** Tiers that reached their own limit, for the price headline. */
-  soldOutTierIds?: readonly TicketTierId[];
-  userTicketCount?: number;
-  ticketSalesStatus?: 'active' | 'paused' | 'ended';
-  purchaseAccess: {
-    allowed: boolean;
-    source?: 'open_access' | 'direct' | 'shared';
-    viaOrganizerId?: string;
-  };
-}
+export type {EventAvailability};
 
 export interface DashboardData {
   applicationStatus: string | null;
@@ -119,46 +106,10 @@ export class DashboardDataService {
     equal: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   });
 
-  /**
-   * Live availability subscriptions, one per chunk of event ids. `now` is
-   * frozen at subscribe time (Date.now() is not a signal), mirroring
-   * event-details' availabilityQuery and tickets.component: the callback
-   * re-runs only when the event id set changes, so there is no minute-timer
-   * resubscribe. Returning `{}` (not skipToken) when there are no events keeps
-   * zero active queries, so isLoading() stays false on the logged-out path.
-   *
-   * It self-clears on logout because `eventIds()` empties, the definitions
-   * collapse to `{}`, and injectQueries drops every key.
-   */
-  private readonly availabilityQueries = injectQueries(
-    () => {
-      const eventIds = this.eventIds();
-      if (eventIds.length === 0) return {};
-      const now = Math.floor(Date.now() / 60000) * 60000;
-      const defs: Record<
-        string,
-        {
-          query: typeof api.events.public.getBatchAvailability;
-          args: FunctionArgs<typeof api.events.public.getBatchAvailability>;
-        }
-      > = {};
-      for (let i = 0; i < eventIds.length; i += MAX_EVENT_IDS_PER_BATCH) {
-        const chunk = eventIds.slice(
-          i,
-          i + MAX_EVENT_IDS_PER_BATCH,
-        ) as Id<'events'>[];
-        defs[`chunk_${i / MAX_EVENT_IDS_PER_BATCH}`] = {
-          query: api.events.public.getBatchAvailability,
-          args: {eventIds: chunk, now},
-        };
-      }
-      return defs;
-    },
-    {
-      onError: (_key, err) =>
-        logger.error('Failed to load event availabilities', err),
-    },
-  );
+  private readonly batchAvailability = injectBatchAvailability(this.eventIds, {
+    onError: (_key, err) =>
+      logger.error('Failed to load event availabilities', err),
+  });
 
   /**
    * Merged availability map across all chunk subscriptions, applying the same
@@ -168,18 +119,14 @@ export class DashboardDataService {
   readonly eventAvailability = computed<Record<string, EventAvailability>>(
     () => {
       const merged: Record<string, EventAvailability> = {};
-      for (const chunk of Object.values(this.availabilityQueries.results())) {
-        if (!chunk) continue;
-        for (const [eventId, availability] of Object.entries(chunk)) {
-          if (!availability) continue;
-          merged[eventId] = {
-            isSoldOut: availability.isSoldOut,
-            soldOutTierIds: availability.soldOutTierIds,
-            userTicketCount: availability.userTicketCount ?? 0,
-            ticketSalesStatus: availability.ticketSalesStatus ?? 'active',
-            purchaseAccess: availability.purchaseAccess,
-          };
-        }
+      for (const [eventId, availability] of Object.entries(
+        this.batchAvailability.availability(),
+      )) {
+        merged[eventId] = {
+          ...availability,
+          userTicketCount: availability.userTicketCount ?? 0,
+          ticketSalesStatus: availability.ticketSalesStatus ?? 'active',
+        };
       }
       return merged;
     },
@@ -200,23 +147,11 @@ export class DashboardDataService {
   >({
     source: () => ({
       user: this.userScope(),
-      settled: !this.isCoreLoading() && !this.isAwaitingAvailability(),
+      settled: !this.isCoreLoading() && !this.batchAvailability.isAwaiting(),
     }),
     computation: ({user, settled}, previous) => ({
       user,
       done: settled || (previous?.value.user === user && previous.value.done),
     }),
-  });
-
-  /** Checks every expected chunk, so one that has not subscribed yet counts. */
-  private readonly isAwaitingAvailability = computed(() => {
-    const results = this.availabilityQueries.results();
-    const statuses = this.availabilityQueries.statuses();
-    const chunkCount = Math.ceil(
-      this.eventIds().length / MAX_EVENT_IDS_PER_BATCH,
-    );
-    return Array.from({length: chunkCount}, (_, i) => `chunk_${i}`).some(
-      (key) => results[key] === undefined && statuses[key] !== 'error',
-    );
   });
 }

@@ -73,6 +73,17 @@ type StripeOnboardingStatus = NonNullable<
   Doc<'organizers'>['stripeOnboardingStatus']
 >;
 
+interface CommunityEditorModel {
+  name: string;
+  slug: string;
+  email: string;
+  contactInfo: string;
+  description: string;
+  isPublicDirectory: boolean;
+  status: CommunityPublicationStatus;
+  vettingQuestions: VettingQuestionFormValue[];
+}
+
 const vettingQuestionSchema = schema<VettingQuestionFormValue>((question) => {
   required(question.type);
 });
@@ -120,16 +131,15 @@ export class AdminCommunityEditorComponent {
 
   private readonly routeCommunityId = computed(() => this.id() ?? null);
 
-  readonly communityModel = signal({
+  readonly communityModel = signal<CommunityEditorModel>({
     name: '',
     slug: '',
     email: '',
     contactInfo: '',
     description: '',
     isPublicDirectory: false,
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- narrows the literal to the enum so the mutable form object stays assignable to the save payload (ng build)
-    status: 'draft' as CommunityPublicationStatus,
-    vettingQuestions: [] as VettingQuestionFormValue[],
+    status: 'draft',
+    vettingQuestions: [],
   });
 
   f = form(this.communityModel, (f) => {

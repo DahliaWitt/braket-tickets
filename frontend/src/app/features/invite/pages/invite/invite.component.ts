@@ -11,9 +11,8 @@ import {toSignal} from '@angular/core/rxjs-interop';
 import {map} from 'rxjs/operators';
 import {AuthService} from '@/core/services/auth.service';
 import {injectMutation, injectQuery, skipToken} from 'convex-angular';
-import {ConvexError} from 'convex/values';
 import {api} from '@convex/_generated/api';
-import {isRecord} from '@shared/type-guards';
+import {getConvexErrorData} from '@/core/utils/error-message.utils';
 import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -238,12 +237,8 @@ export class InviteComponent {
   });
 
   private readonly redemptionLimitReached = computed(() => {
-    const error = this.redeemMutation.error();
-    return (
-      error instanceof ConvexError &&
-      isRecord(error.data) &&
-      error.data['code'] === 'MAGIC_LINK_MAXED'
-    );
+    const data = getConvexErrorData(this.redeemMutation.error());
+    return data?.['code'] === 'MAGIC_LINK_MAXED';
   });
 
   readonly errorMessage = computed(() => {

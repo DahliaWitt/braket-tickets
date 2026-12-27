@@ -487,6 +487,41 @@ export function getOrganizerStatus<T extends string>(
     : 'draft';
 }
 
+export function parseNotificationMode(
+  value: string | string[],
+): 'off' | 'all' | 'digest' | null {
+  return value === 'off' || value === 'all' || value === 'digest'
+    ? value
+    : null;
+}
+
+export function parseDigestHour(value: string | string[]): number | null {
+  if (typeof value !== 'string') return null;
+  const hour = Number(value);
+  return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : null;
+}
+
+export function mapVettingQuestionsToFormValue(
+  questions:
+    | readonly {
+        id: string;
+        question: string;
+        type: string;
+        required: boolean;
+        options?: string[];
+      }[]
+    | undefined,
+): VettingQuestionFormValue[] {
+  return (questions ?? []).map((q) => ({
+    id: q.id,
+    question: q.question,
+    type: q.type,
+    required: q.required,
+    options: q.options ?? [],
+    optionsString: q.options?.join(', ') ?? '',
+  }));
+}
+
 export function buildCommunityProfileFormValue(org: {
   name?: string;
   email?: string;
