@@ -15,9 +15,7 @@ export enum EDarkModes {
   SYSTEM = 'system',
 }
 export type DarkModeOptions =
-  | EDarkModes.LIGHT
-  | EDarkModes.DARK
-  | EDarkModes.SYSTEM;
+  EDarkModes.LIGHT | EDarkModes.DARK | EDarkModes.SYSTEM;
 
 @Injectable({
   providedIn: 'root',
@@ -30,7 +28,7 @@ export class BraDarkMode {
   private static readonly STORAGE_KEY = 'theme';
   private handleThemeChange = (event: MediaQueryListEvent) => {
     this.systemPrefersDarkSignal.set(event.matches);
-    this.updateThemeMode(event.matches);
+    this.updateThemeMode();
   };
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly themeSignal = signal<DarkModeOptions>(EDarkModes.SYSTEM);
@@ -47,8 +45,7 @@ export class BraDarkMode {
       this.darkModeQuery = this.getDarkModeQuery();
       this.systemPrefersDarkSignal.set(this.darkModeQuery?.matches ?? false);
 
-      // Fixed: Ensure we pass whether it's actually dark or not based on stored + system
-      this.updateThemeMode(this.isDarkMode());
+      this.updateThemeMode();
 
       if (storedTheme === EDarkModes.SYSTEM) {
         this.handleSystemChanges(true);
@@ -96,15 +93,12 @@ export class BraDarkMode {
 
     this.browser.setLocalStorageItem(BraDarkMode.STORAGE_KEY, theme);
     this.themeSignal.set(theme);
-    // whenever we apply theme call listener removal
-    this.handleSystemChanges(false);
-
-    this.darkModeQuery ??= this.getDarkModeQuery();
-    this.systemPrefersDarkSignal.set(this.isDarkMode());
-    this.updateThemeMode(this.isDarkMode());
     if (theme === EDarkModes.SYSTEM) {
-      this.handleSystemChanges(true);
+      this.darkModeQuery ??= this.getDarkModeQuery();
+      this.systemPrefersDarkSignal.set(this.darkModeQuery?.matches ?? false);
     }
+    this.handleSystemChanges(theme === EDarkModes.SYSTEM);
+    this.updateThemeMode();
   }
 
   private getStoredTheme(): DarkModeOptions | undefined {
@@ -123,16 +117,10 @@ export class BraDarkMode {
     return undefined;
   }
 
-  private getThemeMode(
-    isDarkMode: boolean,
-  ): EDarkModes.LIGHT | EDarkModes.DARK {
-    return isDarkMode ? EDarkModes.DARK : EDarkModes.LIGHT;
-  }
-
-  private updateThemeMode(isDarkMode: boolean): void {
-    const themeMode = this.getThemeMode(isDarkMode);
+  private updateThemeMode(): void {
+    const themeMode = this.themeMode();
     const html = this.document.documentElement;
-    html.classList.toggle('dark', isDarkMode);
+    html.classList.toggle('dark', themeMode === EDarkModes.DARK);
     html.setAttribute('data-theme', themeMode);
     html.style.colorScheme = themeMode;
   }
@@ -144,25 +132,6 @@ export class BraDarkMode {
     return this.document.defaultView?.matchMedia(
       '(prefers-color-scheme: dark)',
     );
-  }
-
-  private isDarkMode(): boolean {
-    if (!this.isBrowser) {
-      return false;
-    }
-
-    const isSystemDarkMode = this.darkModeQuery?.matches ?? false;
-    const stored = this.getStoredTheme();
-
-    // Explicit overrides
-    if (stored === EDarkModes.DARK) return true;
-    if (stored === EDarkModes.LIGHT) return false;
-
-    if (stored === EDarkModes.SYSTEM || stored === undefined) {
-      return isSystemDarkMode;
-    }
-
-    return false;
   }
 
   private handleSystemChanges(addListener: boolean): void {
