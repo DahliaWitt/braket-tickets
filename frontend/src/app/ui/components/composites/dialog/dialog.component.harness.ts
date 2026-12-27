@@ -1,10 +1,9 @@
-import {ComponentHarness, type TestElement} from '@angular/cdk/testing';
+import {
+  ComponentHarness,
+  type TestElement,
+  TestKey,
+} from '@angular/cdk/testing';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
-
-const FOCUS_TRAP_ANCHOR = '.cdk-focus-trap-anchor';
-const FOCUS_FALLBACK = '[data-testid="z-focus-fallback"]';
-const CANCEL_BUTTON = '[data-testid="z-cancel-button"]';
-const OK_BUTTON = '[data-testid="z-ok-button"]';
 
 export class BraDialogHarness extends ComponentHarness {
   static hostSelector = 'bra-dialog';
@@ -19,10 +18,13 @@ export class BraDialogHarness extends ComponentHarness {
   private readonly closeHeaderButton = this.locatorForOptional(
     '[data-testid="z-close-header-button"]',
   );
-  private readonly focusTrapAnchors = this.locatorForAll(FOCUS_TRAP_ANCHOR);
-  private readonly focusFallback = this.locatorForOptional(FOCUS_FALLBACK);
-  private readonly cancelButton = this.locatorForOptional(CANCEL_BUTTON);
-  private readonly okButton = this.locatorForOptional(OK_BUTTON);
+  private readonly body = this.locatorFor('[data-testid="z-body"]');
+  private readonly cancelButton = this.locatorForOptional(
+    '[data-testid="z-cancel-button"]',
+  );
+  private readonly okButton = this.locatorForOptional(
+    '[data-testid="z-ok-button"]',
+  );
 
   async getRole(): Promise<string | null> {
     return (await this.host()).getAttribute('role');
@@ -62,17 +64,33 @@ export class BraDialogHarness extends ComponentHarness {
 
   /** The body region scrolls while header/footer stay visible. */
   async hasScrollableBody(): Promise<boolean> {
-    const body = await this.focusFallback();
-    const className = (await body?.getAttribute('class')) ?? '';
+    const className = (await (await this.body()).getAttribute('class')) ?? '';
     return className.split(/\s+/).includes('overflow-y-auto');
   }
 
-  async getAriaLabelledBy(): Promise<string | null> {
-    return (await this.host()).getAttribute('aria-labelledby');
+  /** Whether everything behind the dialog is hidden from assistive technology. */
+  async isPageHidden(): Promise<boolean> {
+    const hidden = await this.documentRootLocatorFactory().locatorForOptional(
+      'body > [aria-hidden="true"]',
+    )();
+    return hidden !== null;
   }
 
-  async getAriaDescribedBy(): Promise<string | null> {
-    return (await this.host()).getAttribute('aria-describedby');
+  /** Text of the element that `aria-labelledby` points to. */
+  async getLabelText(): Promise<string | null> {
+    return this.getReferencedText('aria-labelledby');
+  }
+
+  /** Text of the element that `aria-describedby` points to. */
+  async getDescribedByText(): Promise<string | null> {
+    return this.getReferencedText('aria-describedby');
+  }
+
+  private async getReferencedText(attribute: string): Promise<string | null> {
+    const id = await (await this.host()).getAttribute(attribute);
+    if (!id) return null;
+    const element = await this.locatorForOptional(`[id="${id}"]`)();
+    return element ? (await element.text()).trim() : null;
   }
 
   async getTitleText(): Promise<string | null> {
@@ -100,12 +118,6 @@ export class BraDialogHarness extends ComponentHarness {
     return btn ? (await btn.text()).trim() : null;
   }
 
-  async isOkDisabled(): Promise<boolean> {
-    const btn = await this.okButton();
-    if (!btn) return false;
-    return (await btn.getAttribute('disabled')) !== null;
-  }
-
   async hasCloseHeaderButton(): Promise<boolean> {
     return (await this.closeHeaderButton()) !== null;
   }
@@ -118,23 +130,9 @@ export class BraDialogHarness extends ComponentHarness {
     return (await this.okButton()) !== null;
   }
 
-  async hasFocusTrapAnchors(): Promise<boolean> {
-    return (await this.focusTrapAnchors()).length === 2;
-  }
-
-  async isCancelInitialFocus(): Promise<boolean> {
-    const btn = await this.locatorFor(CANCEL_BUTTON)();
-    return (await btn.getAttribute('cdkFocusInitial')) !== null;
-  }
-
-  async isFallbackInitialFocus(): Promise<boolean> {
-    const fallback = await this.locatorFor(FOCUS_FALLBACK)();
-    return (await fallback.getAttribute('cdkFocusInitial')) !== null;
-  }
-
-  async isFallbackFocused(): Promise<boolean> {
-    const fallback = await this.focusFallback();
-    return (await fallback?.isFocused()) ?? false;
+  /** CDK focuses the dialog itself when it holds nothing tabbable. */
+  async isDialogFocused(): Promise<boolean> {
+    return (await this.host()).isFocused();
   }
 
   async isHeaderCloseFocused(): Promise<boolean> {
@@ -152,18 +150,47 @@ export class BraDialogHarness extends ComponentHarness {
     return (await btn?.isFocused()) ?? false;
   }
 
+  /** Stands in for Shift+Tab off the first control. */
   async focusStartTrapAnchor(): Promise<void> {
-    const startAnchor = await this.locatorFor(FOCUS_TRAP_ANCHOR)();
-    await startAnchor.focus();
+    await this.focusTrapAnchor(0);
   }
 
+  /** Stands in for Tab off the last control. */
   async focusEndTrapAnchor(): Promise<void> {
-    const anchors = await this.focusTrapAnchors();
-    const endAnchor = anchors.length >= 2 ? anchors.at(-1) : undefined;
-    if (!endAnchor) {
-      throw new Error('End focus trap anchor is not present in the dialog');
+    await this.focusTrapAnchor(1);
+  }
+
+  /** CDK puts the anchors beside the dialog, so this reads the topmost pair. */
+  private async focusTrapAnchor(index: 0 | 1): Promise<void> {
+    const anchors = await this.documentRootLocatorFactory().locatorForAll(
+      '.cdk-focus-trap-anchor',
+    )();
+    const anchor = anchors.slice(-2)[index];
+    if (!anchor) {
+      throw new Error('Focus trap anchor is not present beside the dialog');
     }
-    await endAnchor.focus();
+    await anchor.focus();
+  }
+
+  async pressEscape(): Promise<void> {
+    await (await this.host()).sendKeys(TestKey.ESCAPE);
+  }
+
+  async clickBackdrop(): Promise<void> {
+    const backdrops = await this.documentRootLocatorFactory().locatorForAll(
+      '.cdk-overlay-backdrop',
+    )();
+    const backdrop = backdrops.at(-1);
+    if (!backdrop) throw new Error('Dialog backdrop is not present');
+    await backdrop.click();
+  }
+
+  /** Clicks a button in the projected content. */
+  async clickButton(text: string): Promise<void> {
+    for (const button of await this.locatorForAll('button')()) {
+      if ((await button.text()).trim() === text) return button.click();
+    }
+    throw new Error(`Button "${text}" is not present in the dialog`);
   }
 
   async clickHeaderClose(): Promise<void> {
