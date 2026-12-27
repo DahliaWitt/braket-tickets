@@ -271,6 +271,10 @@ export default tseslint.config(
       },
     },
     rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@convex-dev/no-filter-in-query': 'error',
+      '@convex-dev/no-top-of-hour-crons': 'error',
+      '@convex-dev/no-schema-import-cycle': 'error',
       '@convex-dev/no-old-registered-function-syntax': 'error',
       '@convex-dev/require-args-validator': 'error',
       '@convex-dev/explicit-table-ids': 'error',
