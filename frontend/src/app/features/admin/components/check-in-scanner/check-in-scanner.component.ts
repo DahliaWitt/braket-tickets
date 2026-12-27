@@ -29,7 +29,8 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
   template: `
     <div
       [class.hidden]="!isExpanded() && !isScanning()"
-      class="animate-in fade-in slide-in-from-top-4 md:slide-in-from-top-0 space-y-4 duration-300 md:animate-none lg:sticky lg:top-24 lg:block"
+      data-state="open"
+      class="animate-in space-y-4 duration-300 fade-in slide-in-from-top-4 md:animate-none lg:sticky lg:top-24 lg:block"
     >
       <z-card
         [zTitle]="'Scanner'"
@@ -201,7 +202,8 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
             <div
               role="alert"
               data-testid="camera-startup-error"
-              class="animate-in shake-1 rounded-lg border border-destructive/20 bg-destructive/5 p-4"
+              data-state="open"
+              class="animate-in rounded-lg border border-destructive/20 bg-destructive/5 p-4 duration-200 fade-in slide-in-from-top-2"
             >
               <div class="flex items-start gap-3">
                 <svg
@@ -243,10 +245,11 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
               <div
                 role="alert"
                 data-testid="scan-result"
+                data-state="open"
                 [class]="
                   lastResult()?.success
-                    ? 'animate-in zoom-in-95 rounded-lg border border-success/30 bg-success/5 p-5 duration-200'
-                    : 'animate-in zoom-in-95 rounded-lg border border-destructive/30 bg-destructive/5 p-5 duration-200'
+                    ? 'animate-in rounded-lg border border-success/30 bg-success/5 p-5 duration-200 zoom-in-95'
+                    : 'animate-in rounded-lg border border-destructive/30 bg-destructive/5 p-5 duration-200 zoom-in-95'
                 "
               >
                 <div class="mb-4 flex items-center justify-between">
