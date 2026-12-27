@@ -5312,7 +5312,6 @@ export declare const internal: {
           processorFeeCents?: number;
           refundedAmountCents: number;
           refundedBy?: Id<"users">;
-          stripeEventId?: string;
           stripeRefundId?: string;
           ticketIdsToRefund?: Array<Id<"tickets">>;
         },
@@ -5575,6 +5574,12 @@ export declare const internal: {
           trustViaOrganizerId?: Id<"organizers">;
           userId?: Id<"users">;
         } | null
+      >;
+      listRecordedRefundIds: FunctionReference<
+        "query",
+        "internal",
+        { orderId: Id<"ticket_orders"> },
+        Array<string>
       >;
       markLateInvalidRefunded: FunctionReference<
         "mutation",
@@ -5907,7 +5912,7 @@ export declare const internal: {
           paymentIntentId: string;
           reason?: string;
           refundApplicationFee?: boolean;
-          ticketId?: Id<"tickets">;
+          ticketIds?: Array<Id<"tickets">>;
         },
         {
           connectedAccountNetCents?: number;

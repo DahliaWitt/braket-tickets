@@ -148,7 +148,7 @@ describe('processStripeRefund', () => {
       expect.objectContaining({
         payment_intent: 'pi_ticket_refund',
         amount: 2500,
-        metadata: {braketTicketId: secondTicketId},
+        metadata: {braketTicketIds: secondTicketId},
       }),
       expect.anything(),
     );

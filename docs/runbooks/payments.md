@@ -270,7 +270,7 @@ A refund made in the Stripe Dashboard or the embedded payments panel reaches the
 - Stripe does not say which ticket a refund is for. The app cancels one valid ticket, oldest first, for each full ticket price that the order's refunded total covers. Checked-in tickets are never cancelled this way.
 - If another ticket on the order was resold with a resale fee, the refunded total stays below the full ticket prices. The app then records the refund but can leave the refunded ticket valid. Check the ticket's status after refunding such an order in Stripe.
 - A smaller refund is recorded, but every ticket stays valid. Later refunds add to it: $10 and then $15 on $25 tickets cancels one ticket.
-- To choose the ticket, refund it in the app. The app saves the ticket id on the Stripe refund as `braketTicketId`, so the webhook prefers that ticket if it arrives first. Editing that metadata in Stripe cannot cancel more tickets than the refunded money covers, or a checked-in one.
+- To choose the ticket, refund it in the app. The app saves the ticket ids on the Stripe refund as `braketTicketIds` (up to 13), so the webhook prefers those tickets if it arrives first. Editing that metadata in Stripe cannot cancel more tickets than the refunded money covers, or a checked-in one.
 - If a refund fails or is canceled in Stripe after the app recorded it, its ticket stays cancelled and its ledger row stays. The app does not handle `refund.failed`.
 - To pick up a refund the app missed, resend its `charge.refunded` event from Stripe. If the event's claim row is already `failed`, the resend is skipped, so follow [Repair Stripe webhook processing](#repair-stripe-webhook-processing) first. Any later `charge.refunded` event on the same charge also records it.
 - Stripe [resends an event](https://docs.stripe.com/webhooks#manual-retries) for 15 days from the Dashboard and 30 days from the CLI. After that, only another refund on the same charge makes the app read the missed one.
@@ -330,10 +330,9 @@ do not go through this handler and send no refund confirmation.
   - Webhooks can arrive in any order, and admin actions snapshot the
     refunded total before refunding. Every refund's money is still
     confirmed once, with its own amount.
-  - Two partial refunds produce two money emails. When the later refund's
-    webhook arrives first, its email also reports every ticket its
-    cumulative total cancels; the earlier refund's email then reports only
-    its money.
+  - Two partial refunds produce two money emails, each with the tickets that
+    refund cancelled. One `charge.refunded` delivery can record several
+    refunds: it goes through the oldest first.
   - Webhook redeliveries, action retries, and an admin refund's own webhook
     echo record no new ledger row, so they send nothing unless they cancel
     tickets. This holds for as long as Stripe redelivers.

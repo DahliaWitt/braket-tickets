@@ -70,7 +70,7 @@ export const processStripeRefund = internalAction({
     idempotencyKey: v.string(),
     connectedAccountId: v.optional(v.string()),
     refundApplicationFee: v.optional(v.boolean()),
-    ticketId: v.optional(v.id('tickets')),
+    ticketIds: v.optional(v.array(v.id('tickets'))),
   },
   returns: v.object({
     success: v.boolean(),

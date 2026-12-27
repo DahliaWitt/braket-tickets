@@ -113,8 +113,8 @@ export async function executeStoredProcessorRefund(
     orderId: Id<'ticket_orders'>;
     amountCents: number;
     reason: string;
-    /** Set when the refund cancels exactly one ticket. */
-    ticketId?: Id<'tickets'>;
+    /** Tickets the refund cancels. */
+    ticketIds?: Id<'tickets'>[];
     loggerScope?: string;
     failureLogLabel?: string;
     failureMessage?: string;
@@ -143,7 +143,7 @@ export async function executeStoredProcessorRefund(
       amountCents: args.amountCents,
       reason: args.reason,
       idempotencyKey: args.stripeIdempotencyKey,
-      ...(args.ticketId ? {ticketId: args.ticketId} : {}),
+      ...(args.ticketIds ? {ticketIds: args.ticketIds} : {}),
       ...(connectInfo.connectedAccountId
         ? {connectedAccountId: connectInfo.connectedAccountId}
         : {}),

@@ -52,6 +52,7 @@ import {
   markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
   applyExternalRefundHandler,
+  listRecordedRefundIdsHandler,
   cancelOpenOrdersForEventHandler,
   getHeldInventoryReconciliationHandler,
 } from './_impl/core_handlers';
@@ -379,13 +380,19 @@ export const recordFinancialEvent = internalMutation({
   handler: recordFinancialEventHandler,
 });
 
+/** Stripe refund ids that already have a ledger row on the order. */
+export const listRecordedRefundIds = internalQuery({
+  args: {orderId: v.id('ticket_orders')},
+  returns: v.array(v.string()),
+  handler: listRecordedRefundIdsHandler,
+});
+
 export const applyExternalRefund = internalMutation({
   args: {
     orderId: v.id('ticket_orders'),
     refundedAmountCents: v.number(),
     stripeRefundId: v.optional(v.string()),
     ledgerRefundAmountCents: v.optional(v.number()),
-    stripeEventId: v.optional(v.string()),
     ticketIdsToRefund: v.optional(v.array(v.id('tickets'))),
     // Stripe metadata, which anyone with access to the refund can edit.
     preferredTicketIds: v.optional(v.array(v.string())),

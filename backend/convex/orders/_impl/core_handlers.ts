@@ -194,7 +194,6 @@ type ApplyExternalRefundArgs = {
   refundedAmountCents: number;
   stripeRefundId?: string;
   ledgerRefundAmountCents?: number;
-  stripeEventId?: string;
   ticketIdsToRefund?: Id<'tickets'>[];
   /** Tickets the refunds were for. Cancelled first, if the money covers them. */
   preferredTicketIds?: string[];
@@ -1291,6 +1290,21 @@ export async function recordFinancialEventHandler(
   return null;
 }
 
+export async function listRecordedRefundIdsHandler(
+  ctx: QueryCtx,
+  args: {orderId: Id<'ticket_orders'>},
+) {
+  const refundIds: string[] = [];
+  for await (const {stripeRefundId} of ctx.db
+    .query('order_financial_events')
+    .withIndex('by_order_and_kind', (q) =>
+      q.eq('orderId', args.orderId).eq('kind', 'payment_refunded'),
+    )) {
+    if (stripeRefundId) refundIds.push(stripeRefundId);
+  }
+  return refundIds;
+}
+
 export async function applyExternalRefundHandler(
   ctx: MutationCtx,
   args: ApplyExternalRefundArgs,
@@ -1322,7 +1336,6 @@ export async function applyExternalRefundHandler(
       stripePaymentIntentId: order.stripePaymentIntentId,
       stripeChargeId: order.stripeChargeId,
       stripeRefundId: args.stripeRefundId,
-      stripeEventId: args.stripeEventId,
       processorFeeCents: args.processorFeeCents,
       platformFeeCents: args.platformFeeCents,
       connectedAccountNetCents: args.connectedAccountNetCents,
