@@ -18,7 +18,7 @@ test.describe('Password Reset Flow', () => {
     const newPassword = 'NewSecurePassword789!';
 
     // 1. Seed user with Better Auth
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+    await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
       email: testEmail,
       name: `Reset User ${Date.now()}`,
       password: 'OldSecurePassword123!',

@@ -376,7 +376,7 @@ export const makeUserVetted = testingMutation({
   },
 });
 
-// Internal helpers for seedUserAndGetTokens to avoid circular reference.
+// Internal helpers for seedUserViaSignUp to avoid circular reference.
 // Exposed as internal* functions so the Node-runtime action can call them
 // via ctx.runQuery / ctx.runMutation.
 export const _getByEmailInternal = internalQuery({

@@ -2580,7 +2580,7 @@ export declare const api: {
         { emails: Array<string>; seedToken: string },
         null
       >;
-      seedUserAndGetTokens: FunctionReference<
+      seedUserViaSignUp: FunctionReference<
         "action",
         "public",
         {
@@ -3555,7 +3555,7 @@ export declare const api: {
       >;
     };
     users_node: {
-      seedUserAndGetTokens: FunctionReference<
+      seedUserViaSignUp: FunctionReference<
         "action",
         "public",
         {

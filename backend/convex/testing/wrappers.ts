@@ -85,7 +85,7 @@ export const seedOrderStatusValidator = v.union(
   v.literal('refunded'),
 );
 
-export const seedUserAndGetTokensResultValidator = v.object({
+export const seedUserViaSignUpResultValidator = v.object({
   userId: v.id('users'),
   email: v.string(),
 });
