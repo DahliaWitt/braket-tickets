@@ -281,19 +281,25 @@ describe('DashboardComponent', () => {
     );
   }
 
+  function makeAvailability(
+    overrides: Partial<EventAvailability> = {},
+  ): EventAvailability {
+    return {
+      isSoldOut: false,
+      soldOutTierIds: [],
+      tierRemaining: {},
+      userTicketCount: 0,
+      ticketSalesStatus: 'active',
+      purchaseAccess: {allowed: true, source: 'direct'},
+      ...overrides,
+    };
+  }
+
   function purchaseAccessFor(
     events: Pick<UpcomingEvent, '_id'>[],
   ): Record<string, EventAvailability> {
     return Object.fromEntries(
-      events.map((event) => [
-        event._id,
-        {
-          isSoldOut: false,
-          userTicketCount: 0,
-          ticketSalesStatus: 'active' as const,
-          purchaseAccess: {allowed: true, source: 'direct' as const},
-        },
-      ]),
+      events.map((event) => [event._id, makeAvailability()]),
     );
   }
 
@@ -668,12 +674,7 @@ describe('DashboardComponent', () => {
         events: [mockEvent],
         applicationStatus: 'approved',
         eventAvailability: {
-          '1': {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
+          '1': makeAvailability(),
         },
       });
       await createComponent();
@@ -687,12 +688,7 @@ describe('DashboardComponent', () => {
         approvals: mockApprovals,
         events: [mockEvent],
         eventAvailability: {
-          '1': {
-            isSoldOut: true,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
+          '1': makeAvailability({isSoldOut: true}),
         },
       });
       await createComponent();
@@ -708,12 +704,9 @@ describe('DashboardComponent', () => {
         myApplications: [],
         events: [mockViewableEvent],
         eventAvailability: {
-          [mockViewableEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
+          [mockViewableEvent._id]: makeAvailability({
             purchaseAccess: {allowed: false},
-          },
+          }),
         },
       });
       await createComponent();
@@ -727,12 +720,9 @@ describe('DashboardComponent', () => {
         myApplications: [],
         events: [mockPublicEvent, mockViewableEvent],
         eventAvailability: {
-          [mockViewableEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
+          [mockViewableEvent._id]: makeAvailability({
             purchaseAccess: {allowed: false},
-          },
+          }),
         },
       });
       await createComponent();
@@ -750,12 +740,9 @@ describe('DashboardComponent', () => {
           {...mockViewableEvent, posterUrl: 'https://example.com/gated.jpg'},
         ],
         eventAvailability: {
-          [mockViewableEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
+          [mockViewableEvent._id]: makeAvailability({
             purchaseAccess: {allowed: false},
-          },
+          }),
         },
       });
       await createComponent();
@@ -792,12 +779,9 @@ describe('DashboardComponent', () => {
         ],
         events: [mockPublicEvent],
         eventAvailability: {
-          [mockPublicEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
+          [mockPublicEvent._id]: makeAvailability({
             purchaseAccess: {allowed: true, source: 'open_access'},
-          },
+          }),
         },
       });
       await createComponent();
@@ -856,18 +840,10 @@ describe('DashboardComponent', () => {
         approvals: mockApprovals,
         events: [openAccessEvent, approvedEvent],
         eventAvailability: {
-          [approvedEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
-          [openAccessEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
+          [approvedEvent._id]: makeAvailability(),
+          [openAccessEvent._id]: makeAvailability({
             purchaseAccess: {allowed: true, source: 'open_access'},
-          },
+          }),
         },
       });
       await createComponent();
@@ -945,12 +921,9 @@ describe('DashboardComponent', () => {
         events: [mockViewableEvent],
         applicationStatus: 'pending',
         eventAvailability: {
-          [mockViewableEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
+          [mockViewableEvent._id]: makeAvailability({
             purchaseAccess: {allowed: false},
-          },
+          }),
         },
       });
       await createComponent();
@@ -1019,12 +992,7 @@ describe('DashboardComponent', () => {
       setup({
         approvals: mockApprovals,
         eventAvailability: {
-          [mockEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'paused',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
+          [mockEvent._id]: makeAvailability({ticketSalesStatus: 'paused'}),
         },
       });
       await createComponent();
@@ -1038,12 +1006,7 @@ describe('DashboardComponent', () => {
       setup({
         approvals: mockApprovals,
         eventAvailability: {
-          [mockEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'ended',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
+          [mockEvent._id]: makeAvailability({ticketSalesStatus: 'ended'}),
         },
       });
       await createComponent();
@@ -1057,12 +1020,7 @@ describe('DashboardComponent', () => {
       setup({
         approvals: mockApprovals,
         eventAvailability: {
-          [mockEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 4,
-            ticketSalesStatus: 'active',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
+          [mockEvent._id]: makeAvailability({userTicketCount: 4}),
         },
       });
       await createComponent();
@@ -1076,12 +1034,9 @@ describe('DashboardComponent', () => {
       setup({
         approvals: [],
         eventAvailability: {
-          [mockEvent._id]: {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
+          [mockEvent._id]: makeAvailability({
             purchaseAccess: {allowed: false},
-          },
+          }),
         },
       });
       await createComponent();

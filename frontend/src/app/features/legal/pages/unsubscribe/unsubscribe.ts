@@ -229,10 +229,10 @@ import {
 export class UnsubscribeComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly preferencesService = inject(UnsubscribePreferencesService);
-  private readonly queryParams = toSignal(this.route.queryParams, {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- types the signal as Params so queryParams()['token'|'error'|'done'] index access typechecks (ng build)
-    initialValue: {} as Params,
-  });
+  private readonly queryParams = toSignal<Params, Params>(
+    this.route.queryParams,
+    {initialValue: {}},
+  );
 
   readonly isDone = computed(() => this.queryParams()['done'] === 'true');
   readonly token = computed(() => {

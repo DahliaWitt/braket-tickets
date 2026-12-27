@@ -1,3 +1,10 @@
+import {formatUsdCentsFixed} from '@shared/pricing/pricing-summary';
+
+const EXPORT_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
 /**
  * Escapes a single cell for CSV output.
  *
@@ -27,18 +34,10 @@ export function escapeCsvValue(value: string): string {
 }
 
 export function formatExportDateTime(timestamp: number): string {
-  return new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(timestamp));
+  return EXPORT_DATE_TIME_FORMATTER.format(new Date(timestamp));
 }
 
-export function formatUsdCents(cents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  }).format(cents / 100);
-}
+export {formatUsdCentsFixed as formatUsdCents};
 
 export function sanitizeFilenamePart(value: string): string {
   return value

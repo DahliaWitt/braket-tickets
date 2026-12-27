@@ -1,39 +1,19 @@
-import {Injectable} from '@angular/core';
+import {Injectable, inject} from '@angular/core';
 import {injectConvex} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
-import {logger} from '@/utils/logger';
 import {type FunctionArgs, type FunctionReturnType} from 'convex/server';
-import {getAcceptedImageFormatsMessage} from '@/features/admin/utils/image-upload-policy';
+import {StorageUploadService} from '@/core/services/storage-upload.service';
 import {isNonRetryableReadError, retryWithDelays} from '@/utils/async-control';
 import {type EditableEvent} from '@/core/models/event.types';
 
 type CreateEventArgs = FunctionArgs<typeof api.events.management.create>;
 type UpdateEventArgs = FunctionArgs<typeof api.events.management.update>;
 type UpdatedEvent = FunctionReturnType<typeof api.events.management.update>;
-/** Backend contract for {@link api.storage.files.confirmUpload}. Never redefine. */
-type ConfirmUploadResult = FunctionReturnType<
-  typeof api.storage.files.confirmUpload
->;
 const EVENT_READ_RETRY_DELAYS_MS = [0, 250, 750, 1500, 3000] as const;
-
-function parseUploadStorageId(responseText: string): string {
-  const parsed: unknown = JSON.parse(responseText);
-  if (typeof parsed !== 'object' || parsed === null) {
-    throw new Error('Upload response must be an object');
-  }
-  const storageId: unknown = Reflect.get(parsed, 'storageId');
-  if (typeof storageId !== 'string' || storageId.length === 0) {
-    throw new Error('Upload response missing storageId');
-  }
-  return storageId;
-}
 
 export type EventAvailability = FunctionReturnType<
   typeof api.events.public.getAvailability
->;
-export type BatchAvailability = FunctionReturnType<
-  typeof api.events.public.getBatchAvailability
 >;
 
 /**
@@ -49,6 +29,7 @@ export type BatchAvailability = FunctionReturnType<
 })
 export class EventsService {
   private convex = injectConvex();
+  private readonly storageUpload = inject(StorageUploadService);
 
   /**
    * Fetches a single event for editing — enforces community admin authorization.
@@ -120,123 +101,6 @@ export class EventsService {
   }
 
   /**
-   * Shared upload core: validateUpload -> generateUploadUrl -> XHR PUT (with
-   * progress) -> confirmUpload. Resolves with the confirmUpload result (valid or
-   * not) plus the parsed storageId so callers can decide how to surface failures.
-   *
-   * Rejects only on transport-level failures (validation-precheck failure,
-   * non-2xx upload, network error, abort, or the confirmUpload action throwing).
-   * A `{valid: false}` confirmation resolves normally — the caller inspects it.
-   *
-   * @param file - The image file to upload
-   * @param onProgress - Optional progress callback (integer percent 0-100)
-   * @param signal - Optional AbortSignal to cancel the upload
-   * @throws Error if the upload fails, is aborted, or confirmUpload throws
-   */
-  private async uploadAndConfirm(
-    file: File,
-    onProgress?: (pct: number) => void,
-    signal?: AbortSignal,
-  ): Promise<{result: ConfirmUploadResult; storageId: Id<'_storage'>}> {
-    const validation = await this.convex.mutation(
-      api.storage.files.validateUpload,
-      {
-        fileName: file.name,
-        mimeType: file.type,
-        fileSize: file.size,
-      },
-    );
-    if (!validation.valid) {
-      throw new Error(
-        validation.error ??
-          `File validation failed. ${getAcceptedImageFormatsMessage()}`,
-      );
-    }
-
-    logger.debug(
-      'Generating upload URL for file:',
-      file.name,
-      file.type,
-      file.size,
-    );
-    const uploadUrl = await this.convex.mutation(
-      api.storage.files['generateUploadUrl'],
-      {},
-    );
-
-    logger.debug('Uploading to:', uploadUrl);
-    const contentType = file.type || 'application/octet-stream';
-
-    return new Promise<{
-      result: ConfirmUploadResult;
-      storageId: Id<'_storage'>;
-    }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', uploadUrl);
-      xhr.setRequestHeader('Content-Type', contentType);
-
-      // Handle abort signal
-      const abortHandler = () => {
-        xhr.abort();
-        reject(new DOMException('The operation was aborted.', 'AbortError'));
-      };
-
-      if (signal) {
-        if (signal.aborted) {
-          reject(new DOMException('The operation was aborted.', 'AbortError'));
-          return;
-        }
-        signal.addEventListener('abort', abortHandler, {once: true});
-      }
-
-      if (onProgress) {
-        xhr.upload.addEventListener('progress', (e) => {
-          if (e.lengthComputable) {
-            onProgress(Math.round((e.loaded / e.total) * 100));
-          }
-        });
-      }
-
-      xhr.addEventListener('load', () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          try {
-            const storageId = parseUploadStorageId(xhr.responseText);
-            logger.debug('Upload successful, storageId:', storageId);
-            const typedStorageId = storageId as Id<'_storage'>;
-            this.convex
-              .action(api.storage.files.confirmUpload, {
-                storageId: typedStorageId,
-                mimeType: contentType,
-              })
-              .then((result) => {
-                resolve({result, storageId: typedStorageId});
-              })
-              .catch((err: unknown) => {
-                reject(
-                  err instanceof Error
-                    ? err
-                    : new Error('File validation failed'),
-                );
-              });
-          } catch {
-            reject(new Error('Failed to parse upload response'));
-          }
-        } else {
-          logger.error('Upload failed:', xhr.status, xhr.statusText);
-          reject(new Error('Failed to upload file'));
-        }
-      });
-
-      xhr.addEventListener('error', () => {
-        logger.error('Upload network error');
-        reject(new Error('Failed to upload file'));
-      });
-
-      xhr.send(file);
-    });
-  }
-
-  /**
    * Uploads a poster image file to Convex storage.
    *
    * @param file - The image file to upload
@@ -250,14 +114,10 @@ export class EventsService {
     onProgress?: (pct: number) => void,
     signal?: AbortSignal,
   ): Promise<Id<'_storage'>> {
-    const {result, storageId} = await this.uploadAndConfirm(
-      file,
+    const {storageId} = await this.storageUpload.uploadValidatedFile(file, {
       onProgress,
       signal,
-    );
-    if (!result.valid) {
-      throw new Error(result.error ?? 'File validation failed');
-    }
+    });
     return storageId;
   }
 
@@ -279,7 +139,10 @@ export class EventsService {
     file: File,
     onProgress: (p: number) => void,
   ): Promise<{storageId: Id<'_storage'>; url: string}> {
-    const {result, storageId} = await this.uploadAndConfirm(file, onProgress);
+    const {result, storageId} = await this.storageUpload.uploadAndConfirm(
+      file,
+      {onProgress},
+    );
     if (!result.valid || !result.url) {
       throw new Error(result.error ?? 'image upload failed');
     }
