@@ -1,4 +1,3 @@
-import type {EventVisibility} from '../domain/event-visibility';
 import {
   areAllTicketTierSalesStopped,
   getTicketTierStartingCents,
@@ -22,7 +21,6 @@ export interface BuyerPricingInput {
    * without a listed ticket. Matched by tier id.
    */
   soldOutTierIds?: ReadonlyArray<TicketTierId>;
-  visibility?: EventVisibility;
   isResale?: boolean;
   quantity?: number;
   canSeePrice?: boolean;
@@ -75,6 +73,11 @@ const USD_CENTS_FORMATTER = new Intl.NumberFormat('en-US', {
   currency: 'USD',
 });
 
+/** Always renders two decimal places (e.g. "$25.00"), unlike {@link formatUsdCents}. */
+export function formatUsdCentsFixed(cents: number): string {
+  return USD_CENTS_FORMATTER.format(cents / 100);
+}
+
 const FREE_PRICE_TEXT = 'Free';
 
 export interface TicketTierPriceColumn {
@@ -98,7 +101,7 @@ export function getTicketTierPriceColumn(
       text:
         pricing.priceCents === 0
           ? FREE_PRICE_TEXT
-          : USD_CENTS_FORMATTER.format(pricing.priceCents / 100),
+          : formatUsdCentsFixed(pricing.priceCents),
       label: null,
     };
   }
@@ -106,7 +109,7 @@ export function getTicketTierPriceColumn(
     return pricing.minCents === 0
       ? {text: FREE_PRICE_TEXT, label: 'or more'}
       : {
-          text: USD_CENTS_FORMATTER.format(pricing.minCents / 100),
+          text: formatUsdCentsFixed(pricing.minCents),
           label: 'min',
         };
   }

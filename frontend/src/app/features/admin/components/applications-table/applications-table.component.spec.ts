@@ -27,8 +27,6 @@ describe('AdminApplicationsTableComponent', () => {
   let harness: AdminApplicationsTableHarness;
 
   interface ApplicationsServiceMock {
-    mapApplications: ReturnType<typeof vi.fn>;
-    mapHistoryApplications: ReturnType<typeof vi.fn>;
     approve: ReturnType<typeof vi.fn>;
     reject: ReturnType<typeof vi.fn>;
     reinstate: ReturnType<typeof vi.fn>;
@@ -71,6 +69,7 @@ describe('AdminApplicationsTableComponent', () => {
         name: 'User1',
         email: 'u1@test.com',
       } as Application['user'],
+      processor: null,
       organizer: {
         _id: organizerId,
         name: 'Community 1',
@@ -94,16 +93,8 @@ describe('AdminApplicationsTableComponent', () => {
 
   beforeEach(async () => {
     appsServiceMock = {
-      mapApplications: vi.fn().mockImplementation((docs: unknown) => {
-        return Array.isArray(docs) ? (docs as Application[]) : [];
-      }),
-      mapHistoryApplications: vi.fn().mockImplementation((docs: unknown) => {
-        return Array.isArray(docs)
-          ? (docs as Application[]).filter((app) => app.status !== 'pending')
-          : [];
-      }),
-      approve: vi.fn().mockResolvedValue({}),
-      reject: vi.fn().mockResolvedValue({}),
+      approve: vi.fn().mockResolvedValue(undefined),
+      reject: vi.fn().mockResolvedValue(undefined),
       reinstate: vi.fn().mockResolvedValue(null),
     };
 
@@ -189,11 +180,7 @@ describe('AdminApplicationsTableComponent', () => {
     await fixture.whenStable();
 
     expect(braDialogMock.create).toHaveBeenCalled();
-    expect(appsServiceMock.approve).toHaveBeenCalledWith(
-      appId,
-      userId,
-      adminId,
-    );
+    expect(appsServiceMock.approve).toHaveBeenCalledWith(appId);
   });
 
   it('guards against double-firing approve while the mutation is in flight', async () => {
@@ -224,11 +211,7 @@ describe('AdminApplicationsTableComponent', () => {
     await fixture.whenStable();
 
     expect(braDialogMock.create).toHaveBeenCalled();
-    expect(appsServiceMock.reject).toHaveBeenCalledWith(
-      appId,
-      adminId,
-      undefined,
-    );
+    expect(appsServiceMock.reject).toHaveBeenCalledWith(appId, undefined);
   });
 
   it('should pass reason to reject when reason dialog returns a value', async () => {
@@ -250,7 +233,6 @@ describe('AdminApplicationsTableComponent', () => {
 
     expect(appsServiceMock.reject).toHaveBeenCalledWith(
       appId,
-      adminId,
       'Suspicious profile',
     );
   });
@@ -309,6 +291,8 @@ describe('AdminApplicationsTableComponent', () => {
       userId,
       status: 'revoked',
       answers: {source: 'admin_grant'},
+      user: null,
+      processor: null,
       organizer: null,
     };
 
@@ -384,6 +368,7 @@ describe('AdminApplicationsTableComponent', () => {
           name: 'Alice Smith',
           email: 'alice@example.com',
         } as Application['user'],
+        processor: null,
         organizer: null,
       },
       {
@@ -397,6 +382,7 @@ describe('AdminApplicationsTableComponent', () => {
           name: 'Bob Jones',
           email: 'bob@test.org',
         } as Application['user'],
+        processor: null,
         organizer: null,
       },
       {
@@ -410,6 +396,7 @@ describe('AdminApplicationsTableComponent', () => {
           name: 'Charlie Brown',
           email: 'charlie@example.com',
         } as Application['user'],
+        processor: null,
         organizer: null,
       },
     ];
@@ -470,6 +457,7 @@ describe('AdminApplicationsTableComponent', () => {
         name: 'RevokedUser',
         email: 'revoked@test.com',
       } as Application['user'],
+      processor: null,
       organizer: null,
     };
 
@@ -484,6 +472,7 @@ describe('AdminApplicationsTableComponent', () => {
         name: 'ApprovedUser',
         email: 'approved@test.com',
       } as Application['user'],
+      processor: null,
       organizer: null,
     };
 

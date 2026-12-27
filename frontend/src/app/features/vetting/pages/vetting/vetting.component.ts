@@ -24,6 +24,7 @@ import {
   type MaybeFieldTree,
 } from '@angular/forms/signals';
 import {AuthService} from '@/core/services/auth.service';
+import {type MyApplication} from '@/features/vetting/models/application.model';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {
   CommunitiesService,
@@ -40,10 +41,12 @@ import {api} from '@convex/_generated/api';
 import {skipToken} from 'convex-angular';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
-import {ConvexError} from 'convex/values';
+import {MAX_ANSWER_STRING_LENGTH} from '@shared/constants';
 import {logger} from '@/utils/logger';
-import {extractErrorMessage} from '@/core/utils/error-message.utils';
-import {isRecord} from '@shared/type-guards';
+import {
+  extractErrorMessage,
+  getConvexErrorData,
+} from '@/core/utils/error-message.utils';
 import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
 import {safeResourceValue} from '@/utils/resource';
 import {readInputChecked} from '@ui/utils/dom-event';
@@ -137,9 +140,9 @@ function hasRestorableVettingDraft(
  * nothing to do with the applicant's answers.
  */
 function readRejectedFieldName(err: unknown): string | null {
-  if (!(err instanceof ConvexError) || !isRecord(err.data)) return null;
-  if (err.data['code'] !== 'INVALID_INPUT') return null;
-  const fieldName: unknown = err.data['fieldName'];
+  const data = getConvexErrorData(err);
+  if (!data || data['code'] !== 'INVALID_INPUT') return null;
+  const fieldName: unknown = data['fieldName'];
   return typeof fieldName === 'string' ? fieldName : null;
 }
 
@@ -152,9 +155,6 @@ function deriveCommunityStatus(community: {
     ? 'published'
     : 'draft';
 }
-
-/** Maximum character length for a single application answer — must match backend MAX_ANSWER_STRING_LENGTH */
-const MAX_ANSWER_STRING_LENGTH = 10000;
 
 @Component({
   selector: 'app-vetting',
@@ -212,8 +212,8 @@ export class VettingComponent {
   );
 
   /** The user's existing application, exposed for template access */
-  readonly existingApplication = computed(() =>
-    this.appsService.mapToApp(this.existingApplicationQuery.data() ?? null),
+  readonly existingApplication = computed<MyApplication | null>(
+    () => this.existingApplicationQuery.data() ?? null,
   );
 
   /**
@@ -836,8 +836,19 @@ export class VettingComponent {
 
           // Brief delay to let user see success state before navigation
           // This ensures users on slow devices/connections see confirmation
-          await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (this.destroyRef.destroyed) return;
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(() => {
+              unregisterDestroy();
+              resolve();
+            }, 1500);
+            const unregisterDestroy = this.destroyRef.onDestroy(() => {
+              clearTimeout(timer);
+              resolve();
+            });
+          });
 
+          if (this.destroyRef.destroyed) return;
           await this.router.navigate(['/']);
         } catch (err: unknown) {
           logger.error('Operation failed', err);

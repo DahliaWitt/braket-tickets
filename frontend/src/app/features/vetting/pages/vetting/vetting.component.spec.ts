@@ -16,7 +16,6 @@ import {
   createMockConvexClient,
   type MockConvexClient,
 } from '@/testing/mock-types';
-import {type Application} from '@/features/vetting/models/application.model';
 
 // Real ConvexReactClient never invokes the data callback synchronously from
 // inside `onUpdate` — the first emission always arrives on a later microtask
@@ -145,15 +144,7 @@ describe('VettingComponent', () => {
     };
 
     appsServiceMock = {
-      create: vi.fn().mockResolvedValue({id: 'app-123'}),
-      // The component maps the raw subscription document via mapToApp; mirror
-      // the real service's identity-preserving validation so status/denyReason
-      // flow through to the derived signals.
-      mapToApp: vi.fn((doc: unknown): Application | null =>
-        doc && typeof doc === 'object' && '_id' in doc
-          ? (doc as Application)
-          : null,
-      ),
+      create: vi.fn().mockResolvedValue('app-123'),
     };
 
     mockConvexClient = createMockConvexClient();

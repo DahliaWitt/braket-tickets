@@ -8,7 +8,6 @@ import {
   ChangeDetectionStrategy,
 } from '@angular/core';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {AuthService} from '@/core/services/auth.service';
 import {injectQuery} from 'convex-angular';
 import {type Application} from '@/features/vetting/models/application.model';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -57,7 +56,6 @@ const STATUS_BADGE_VARIANTS: Record<string, StatusBadgeVariant> = {
 })
 export class AdminApplicationsTableComponent {
   private appsService = inject(ApplicationsService);
-  private auth = inject(AuthService);
   private dialog = inject(BraDialogService);
 
   // Inputs
@@ -84,8 +82,10 @@ export class AdminApplicationsTableComponent {
     const docs = this.applicationsQuery.data();
     if (!docs) return [];
     return this.tableType() === 'pending'
-      ? this.appsService.mapApplications(docs)
-      : this.appsService.mapHistoryApplications(docs);
+      ? docs
+      : docs
+          .filter((app) => app.status !== 'pending')
+          .toSorted((a, b) => b._creationTime - a._creationTime);
   });
 
   readonly searchQuery = signal('');
@@ -281,15 +281,10 @@ export class AdminApplicationsTableComponent {
     if (this.isRowPending(app)) return;
     this.setRowPending(app, status);
     try {
-      const processorId = this.auth.currentUser()?._id;
-      if (!processorId) throw new Error('No admin user found');
-
-      const userId = app.userId;
-
       if (status === 'approved') {
-        await this.appsService.approve(app._id, userId, processorId);
+        await this.appsService.approve(app._id);
       } else {
-        await this.appsService.reject(app._id, processorId, denyReason);
+        await this.appsService.reject(app._id, denyReason);
       }
 
       toast.success(`application ${status}`);

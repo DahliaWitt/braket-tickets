@@ -25,6 +25,7 @@ import {
   type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
 import {estimateOrganizerTakeCents} from '@shared/pricing/fees';
+import {formatUsdCentsFixed} from '@shared/pricing/pricing-summary';
 
 /**
  * Pure form-model helpers for the event editor: the string-based form shape,
@@ -685,14 +686,9 @@ export function resolveTicketTierDrafts(
   return error ? {valid: false, error, errors} : {valid: true, tiers};
 }
 
-const USD_WITH_CENTS = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-});
-
 /** "$25.00", or "free" for zero, so $0 reads the same in every price. */
 function formatTierAmount(cents: number): string {
-  return cents === 0 ? 'free' : USD_WITH_CENTS.format(cents / 100);
+  return cents === 0 ? 'free' : formatUsdCentsFixed(cents);
 }
 
 export type TicketTierDraftPricingSummary =
@@ -755,7 +751,7 @@ export function describeTicketTierDraftTake(
   if ('message' in pricing) return null;
   if (pricing.kind === 'fixed' && pricing.priceCents === 0) return null;
   const take = (cents: number) =>
-    USD_WITH_CENTS.format(estimateOrganizerTakeCents(cents, organizer) / 100);
+    formatUsdCentsFixed(estimateOrganizerTakeCents(cents, organizer));
   if (pricing.kind === 'fixed') return take(pricing.priceCents);
   return pricing.maxCents === undefined
     ? `${take(pricing.minCents)} or more`
