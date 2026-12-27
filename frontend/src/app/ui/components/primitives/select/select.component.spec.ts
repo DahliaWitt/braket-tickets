@@ -73,7 +73,10 @@ describe('ZardSelectComponent with Signal Forms', () => {
     await select.selectOption('Regular');
     expect(await select.getTriggerAttribute('aria-invalid')).toBeNull();
 
+    await select.open();
     host.locked.set(true);
     expect(await select.isDisabled()).toBe(true);
+    await select.selectOption('Community');
+    expect(host.model().tier).toBe('regular');
   });
 });

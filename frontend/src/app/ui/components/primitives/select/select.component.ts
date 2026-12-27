@@ -76,7 +76,8 @@ export interface ZardSelectOption {
     <!--
       The popup wraps the overlay, not the other way round, so the overlay
       measures a rendered list when it picks a side. Focus stays on the button,
-      so a press inside the list must not move it.
+      so a press inside the list must not move it. The height cap leaves room
+      above or below the button on short screens.
     -->
     <ng-template ngComboboxPopup [combobox]="combobox">
       <ng-template
@@ -95,12 +96,13 @@ export interface ZardSelectOption {
           [tabindex]="-1"
           focusMode="activedescendant"
           selectionMode="explicit"
+          [disabled]="disabled()"
           [value]="selection()"
           (valueChange)="select($event)"
           (mousedown)="$event.preventDefault()"
           [activeDescendant]="listbox.activeDescendant()"
           data-state="open"
-          class="max-h-96 w-max min-w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-hidden duration-150"
+          class="max-h-[min(24rem,calc(50dvh-1.75rem))] w-max min-w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-hidden duration-150"
           animate.enter="animate-in fade-in-0 zoom-in-95"
           animate.leave="animate-out fade-out-0 zoom-out-95"
         >
