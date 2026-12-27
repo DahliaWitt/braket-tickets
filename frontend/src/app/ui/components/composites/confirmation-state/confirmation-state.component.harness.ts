@@ -3,7 +3,9 @@ import {ComponentHarness} from '@angular/cdk/testing';
 export class ConfirmationStateHarness extends ComponentHarness {
   static hostSelector = 'app-confirmation-state';
 
-  private readonly iconCircle = this.locatorFor('.rounded-full');
+  private readonly iconCircle = this.locatorFor(
+    '[data-testid="confirmation-icon-circle"]',
+  );
   private readonly busyRegion = this.locatorForOptional('[aria-busy="true"]');
   private readonly icon = this.locatorForOptional(
     '[data-testid="confirmation-icon"]',

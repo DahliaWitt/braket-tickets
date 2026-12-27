@@ -29,7 +29,11 @@ type ConfirmationVariant = keyof typeof VARIANT_STYLES;
   imports: [ZardIconComponent],
   template: `
     <div class="space-y-4" [attr.aria-busy]="loading() ? 'true' : null">
-      <div [attr.id]="iconId() || null" [class]="iconContainerClass()">
+      <div
+        data-testid="confirmation-icon-circle"
+        [attr.id]="iconId() || null"
+        [class]="iconContainerClass()"
+      >
         @if (loading()) {
           <z-icon
             data-testid="confirmation-spinner"
