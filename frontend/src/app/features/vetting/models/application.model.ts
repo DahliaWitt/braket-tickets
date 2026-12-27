@@ -1,9 +1,14 @@
-import { type Doc } from '@convex/_generated/dataModel';
+import {type FunctionReturnType} from 'convex/server';
+import {type api} from '@convex/_generated/api';
 
-// Application type based on Convex document
-export type Application = Doc<'applications'> & {
-  // Enriched fields populated by list queries
-  user?: Doc<'users'>;
-  processor?: Doc<'users'>;
-  organizer?: Doc<'organizers'> | null;
-};
+/** Enriched application row returned by `api.communities.applications.list`. */
+export type Application = FunctionReturnType<
+  typeof api.communities.applications.list
+>[number];
+
+/** Caller's own application document returned by `getMyApplicationForOrganizer`. */
+export type MyApplication = NonNullable<
+  FunctionReturnType<
+    typeof api.communities.applications.getMyApplicationForOrganizer
+  >
+>;

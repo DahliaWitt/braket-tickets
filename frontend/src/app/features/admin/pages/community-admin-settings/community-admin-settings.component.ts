@@ -60,6 +60,7 @@ import {
   notBlank,
 } from '@/utils/signal-form';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
+import {StorageUploadService} from '@/core/services/storage-upload.service';
 import {
   addVettingQuestion,
   buildCommunityProfileFormValue,
@@ -69,12 +70,15 @@ import {
   getMatchedOrganizer,
   isOrganizerQueryLoading,
   isProfileDirty,
+  mapVettingQuestionsToFormValue,
   moveVettingQuestion,
   publicationStatusOptions,
   normalizeVettingQuestionsForSave,
   onVettingQuestionFieldChange,
   onVettingQuestionRequiredChange,
   onVettingQuestionTypeChange,
+  parseDigestHour,
+  parseNotificationMode,
   removeVettingQuestion,
   ScannerSearchState,
   type VettingQuestionFormValue,
@@ -129,6 +133,7 @@ export class CommunityAdminSettingsComponent {
   protected readonly MAX_COMMUNITY_DESCRIPTION_LENGTH = 2000;
 
   private convex = injectConvex();
+  private readonly storageUpload = inject(StorageUploadService);
   private readonly saveVettingMutation = injectMutation(
     api.communities.profile.update,
   );
@@ -374,20 +379,17 @@ export class CommunityAdminSettingsComponent {
   protected readonly notifDigestHour = signal<number>(9);
   protected readonly notifSaving = this.saveNotificationPrefMutation.isLoading;
 
-  protected readonly digestHourOptions = computed(() => {
-    return buildDigestHourOptions();
-  });
+  protected readonly digestHourOptions = computed(buildDigestHourOptions);
 
   // Stripe Connect state (per selected community)
   readonly stripeConnectedAccountId = signal<string | null>(null);
   readonly stripeOnboardingStatus = signal<StripeOnboardingStatus | null>(null);
   readonly stripeChargesEnabled = signal<boolean | null>(null);
   readonly stripePayoutsEnabled = signal<boolean | null>(null);
-  readonly stripeStatus = signal<{
-    chargesEnabled: boolean;
-    payoutsEnabled: boolean;
-    userRequirementsClear: boolean;
-  } | null>(null);
+  readonly stripeStatus = signal<Pick<
+    FunctionReturnType<typeof api.stripe.actions.checkAccountStatus>,
+    'chargesEnabled' | 'payoutsEnabled' | 'userRequirementsClear'
+  > | null>(null);
   readonly organizerPaymentReady = computed(
     () => this.organizer()?.organizerPaymentReady ?? false,
   );
@@ -457,22 +459,7 @@ export class CommunityAdminSettingsComponent {
       if (this.initializedCommunityId === org._id) return;
       this.initializedCommunityId = org._id;
       this.vettingModel.set(
-        (org.vettingQuestions ?? []).map(
-          (q: {
-            id: string;
-            question: string;
-            type: string;
-            required: boolean;
-            options?: string[];
-          }) => ({
-            id: q.id,
-            question: q.question,
-            type: q.type,
-            required: q.required,
-            options: q.options ?? [],
-            optionsString: q.options?.join(', ') ?? '',
-          }),
-        ),
+        mapVettingQuestionsToFormValue(org.vettingQuestions),
       );
     });
 
@@ -600,6 +587,7 @@ export class CommunityAdminSettingsComponent {
     try {
       await saveCommunityProfile(
         this.convex,
+        this.storageUpload,
         communityId,
         submittedProfile,
         this.logoFile(),
@@ -857,11 +845,13 @@ export class CommunityAdminSettingsComponent {
   }
 
   protected onNotifModeChange(value: string | string[]): void {
-    this.notifMode.set(value as 'off' | 'all' | 'digest');
+    const mode = parseNotificationMode(value);
+    if (mode !== null) this.notifMode.set(mode);
   }
 
   protected onDigestHourChange(value: string | string[]): void {
-    this.notifDigestHour.set(+(value as string));
+    const hour = parseDigestHour(value);
+    if (hour !== null) this.notifDigestHour.set(hour);
   }
 
   async saveNotificationPreference(): Promise<void> {

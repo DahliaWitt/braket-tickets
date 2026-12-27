@@ -29,7 +29,6 @@ describe('ApplicationsService', () => {
     it('should call review mutation with denyReason when provided', async () => {
       await service.reject(
         'app1' as Id<'applications'>,
-        'processor1' as Id<'users'>,
         'Missing required details',
       );
 

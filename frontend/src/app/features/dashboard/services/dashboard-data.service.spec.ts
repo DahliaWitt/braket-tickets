@@ -20,7 +20,7 @@ import {
 } from '@/testing/mock-types';
 import {type UserModel} from '@/testing/user-model';
 import {type UpcomingEvent} from '@/core/models/event.types';
-import {type Application} from '@/features/vetting/models/application.model';
+import {type MyApplication} from '@/features/vetting/models/application.model';
 import {type Id} from '@convex/_generated/dataModel';
 
 // The Convex `api` proxy returns a fresh reference object on every property
@@ -110,7 +110,7 @@ describe('DashboardDataService', () => {
     },
   ];
 
-  const mockApplication: Application = {
+  const mockApplication: MyApplication = {
     _id: 'app-1' as Id<'applications'>,
     _creationTime: Date.now(),
     userId: 'user-1' as Id<'users'>,
@@ -121,12 +121,16 @@ describe('DashboardDataService', () => {
   const mockBatchAvailability: Record<string, EventAvailability | null> = {
     'event-1': {
       isSoldOut: false,
+      soldOutTierIds: [],
+      tierRemaining: {},
       userTicketCount: 2,
       ticketSalesStatus: 'active',
       purchaseAccess: {allowed: true, source: 'direct'},
     },
     'event-2': {
       isSoldOut: true,
+      soldOutTierIds: [],
+      tierRemaining: {},
       userTicketCount: 0,
       ticketSalesStatus: 'ended',
       purchaseAccess: {allowed: false},
@@ -335,8 +339,10 @@ describe('DashboardDataService', () => {
         'event-1': {
           'event-1': {
             isSoldOut: false,
+            soldOutTierIds: [],
+            tierRemaining: {},
             userTicketCount: undefined,
-            ticketSalesStatus: undefined,
+            ticketSalesStatus: undefined as unknown as 'active',
             purchaseAccess: {allowed: true, source: 'direct'},
           },
         },
@@ -357,6 +363,8 @@ describe('DashboardDataService', () => {
           'event-1': {
             isSoldOut: false,
             soldOutTierIds: ['early'],
+            tierRemaining: {},
+            ticketSalesStatus: 'active',
             purchaseAccess: {allowed: true, source: 'direct'},
           },
         },
@@ -433,6 +441,8 @@ describe('DashboardDataService', () => {
         'event-1,event-2': {
           'event-1': {
             isSoldOut: false,
+            soldOutTierIds: [],
+            tierRemaining: {},
             userTicketCount: 1,
             ticketSalesStatus: 'active',
             purchaseAccess: {allowed: true, source: 'direct'},

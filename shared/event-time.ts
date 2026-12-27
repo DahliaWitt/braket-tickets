@@ -276,6 +276,33 @@ export function eventEndInstantMs(
   return eventStartInstantMs(startsAtUtc, options);
 }
 
+function resolveEventLocalUtcIso(
+  desiredUtc: number,
+  options?: EventTimeOptions,
+): string | null {
+  let candidateUtc = desiredUtc;
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const renderedParts = utcToEventLocalParts(new Date(candidateUtc), options);
+    if (!renderedParts) break;
+
+    const renderedUtc = Date.UTC(
+      Number(renderedParts.year),
+      Number(renderedParts.month) - 1,
+      Number(renderedParts.day),
+      Number(renderedParts.hour),
+      Number(renderedParts.minute),
+      Number(renderedParts.second),
+      0,
+    );
+    const diff = desiredUtc - renderedUtc;
+    if (diff === 0) return new Date(candidateUtc).toISOString();
+    candidateUtc += diff;
+  }
+
+  return null;
+}
+
 export function startOfDateKeyInEventTimeZone(
   dateKey: string,
   options?: EventTimeOptions,
@@ -297,25 +324,8 @@ export function startOfDateKeyInEventTimeZone(
     0,
     0,
   );
-  let candidateUtc = desiredUtc;
-
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const renderedParts = utcToEventLocalParts(new Date(candidateUtc), options);
-    if (!renderedParts) break;
-
-    const renderedUtc = Date.UTC(
-      Number(renderedParts.year),
-      Number(renderedParts.month) - 1,
-      Number(renderedParts.day),
-      Number(renderedParts.hour),
-      Number(renderedParts.minute),
-      Number(renderedParts.second),
-      0,
-    );
-    const diff = desiredUtc - renderedUtc;
-    if (diff === 0) return new Date(candidateUtc).toISOString();
-    candidateUtc += diff;
-  }
+  const resolved = resolveEventLocalUtcIso(desiredUtc, options);
+  if (resolved !== null) return resolved;
 
   throw new Error(
     `Could not resolve start of day for "${dateKey}" in ${timeZone}.`,
@@ -402,26 +412,9 @@ export function eventLocalDateTimeToUtc(
     0,
     0,
   );
-  let candidateUtc = desiredUtc;
   const timeZone = resolveTimeZone(options);
-
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const parts = utcToEventLocalParts(new Date(candidateUtc), options);
-    if (!parts) break;
-
-    const renderedUtc = Date.UTC(
-      Number(parts.year),
-      Number(parts.month) - 1,
-      Number(parts.day),
-      Number(parts.hour),
-      Number(parts.minute),
-      Number(parts.second),
-      0,
-    );
-    const diff = desiredUtc - renderedUtc;
-    if (diff === 0) return new Date(candidateUtc).toISOString();
-    candidateUtc += diff;
-  }
+  const resolved = resolveEventLocalUtcIso(desiredUtc, options);
+  if (resolved !== null) return resolved;
 
   throw new Error(
     `Could not resolve event time in ${timeZone}: ${dateKey} ${time}`,

@@ -20,6 +20,7 @@ import {
   type EventTicketTier,
   type TicketTierId,
 } from '@shared/domain/ticket-tier';
+import {formatUsdCentsFixed} from '@shared/pricing/pricing-summary';
 
 /**
  * Availability from the server. The server already counts the buyer's own
@@ -107,10 +108,6 @@ export interface CheckoutCommitment {
 }
 
 const NO_TIERS: readonly EventTicketTier[] = [];
-
-function formatDollars(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
 
 const NO_TIER_IDS: ReadonlySet<TicketTierId> = new Set();
 const NO_CREATIONS: ReadonlySet<number> = new Set();
@@ -521,9 +518,9 @@ export class CheckoutStore {
       case 'invalid':
         return 'Invalid amount';
       case 'below_min':
-        return `Minimum amount is ${formatDollars(getTicketTierMinCents(tier.pricing))}`;
+        return `Minimum amount is ${formatUsdCentsFixed(getTicketTierMinCents(tier.pricing))}`;
       case 'above_max':
-        return `Maximum amount is ${formatDollars(getTicketTierMaxCents(tier.pricing))}`;
+        return `Maximum amount is ${formatUsdCentsFixed(getTicketTierMaxCents(tier.pricing))}`;
       case 'mismatch':
         return 'Price has changed, please refresh';
       case null:
@@ -555,7 +552,7 @@ export class CheckoutStore {
    * or more tickets when the per-ticket price allows.
    */
   private minimumChargeError(tier: EventTicketTier): string {
-    const message = `Minimum card payment is ${formatDollars(MIN_STRIPE_CHARGE_CENTS)}`;
+    const message = `Minimum card payment is ${formatUsdCentsFixed(MIN_STRIPE_CHARGE_CENTS)}`;
     const quantity = this.checkoutQuantity();
     if (
       tier.pricing.kind === 'range' &&
