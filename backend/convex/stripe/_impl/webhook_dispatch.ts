@@ -678,20 +678,18 @@ async function handleChargeRefunded(
     return [{refund, balanceTransaction}];
   });
 
-  // Count tickets from Stripe's live refunds, not from the ledger, which keeps
-  // the row of a refund that failed or was canceled later. Refunds that are not
-  // ready stay out of the total, or their money cancels a ticket too early.
-  const refundedAmountCents = readyRefunds.reduce(
-    (total, {refund}) => total + refund.amount,
-    0,
-  );
   const preferredTicketIds = readyRefunds.flatMap(
     ({refund}) => refund.metadata?.[REFUND_TICKET_METADATA_KEY] ?? [],
   );
 
   // Record every refund on the charge. The ledger keeps one row per refund id,
-  // so known refunds add nothing.
-  for (const {refund, balanceTransaction} of readyRefunds) {
+  // so known refunds add nothing. Tickets are counted from these live refunds,
+  // because the ledger also keeps refunds that failed or were canceled later.
+  // Stripe lists the newest first. Going oldest first with a running total
+  // credits each refund, and its email, with its own tickets.
+  let refundedAmountCents = 0;
+  for (const {refund, balanceTransaction} of readyRefunds.reverse()) {
+    refundedAmountCents += refund.amount;
     const {processorFeeCents, platformFeeCents, connectedAccountNetCents} =
       extractBalanceTransactionLedgerFields(balanceTransaction);
     // No `stripeEventId`: the ledger keeps one refund row per event id, which
