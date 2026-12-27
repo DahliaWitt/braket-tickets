@@ -5,11 +5,7 @@ import {insertAdminAuditLog} from '../lib/admin_audit_log';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
 import {adminInviteStatusValidator} from '../lib/validators/admin_invites';
 import {adminNotificationPreferenceModeValidator} from '../lib/validators/admin_notification_preferences';
-import {
-  adminAuditLogValidator,
-  testingMutation,
-  testingQuery,
-} from './wrappers';
+import {testingMutation} from './wrappers';
 
 interface InsertSeedAuditLogArgs {
   adminId: Id<'users'>;
@@ -112,45 +108,6 @@ export async function upsertSeedAdminNotificationPreference(
   });
   /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 }
-
-/**
- * Gets the latest audit log entry.
- * PROTECTED: Only callable when IS_TEST env var is set.
- */
-export const getLatestAuditLog = testingQuery({
-  args: {
-    adminId: v.optional(v.id('users')),
-    eventId: v.optional(v.id('events')),
-    action: v.optional(v.string()),
-  },
-  returns: v.union(adminAuditLogValidator, v.null()),
-  handler: async ({db}, args) => {
-    let logs: Doc<'adminAuditLogs'>[] = [];
-
-    if (args.eventId) {
-      logs = await db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', args.eventId))
-        .order('desc')
-        .take(10);
-    } else if (args.adminId) {
-      logs = await db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', args.adminId!))
-        .order('desc')
-        .take(10);
-    } else {
-      // Fallback to latest global
-      const log = await db.query('adminAuditLogs').order('desc').first();
-      if (log) logs.push(log);
-    }
-
-    if (args.action) {
-      return logs.find((l) => l.action.includes(args.action!)) ?? null;
-    }
-    return logs[0] ?? null;
-  },
-});
 
 /**
  * Seeds an admin invite directly into the database, bypassing RLS.

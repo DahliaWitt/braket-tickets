@@ -1,9 +1,8 @@
 /**
  * E2E Test Authentication Helpers for Better Auth
  *
- * These utilities replace the old seedUserAndGetTokens functions,
- * providing authentication via Better Auth's HTTP API instead of
- * deprecated Convex auth actions.
+ * These utilities provide authentication via Better Auth's HTTP API
+ * instead of deprecated Convex auth actions.
  */
 
 import {Page, expect} from '@playwright/test';

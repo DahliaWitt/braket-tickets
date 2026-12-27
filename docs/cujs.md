@@ -421,7 +421,7 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Code anchors**
 
 - Route: [tickets.component.ts](frontend/src/app/features/tickets/pages/tickets/tickets.component.ts)
-- Backend: [tickets/public.ts](backend/convex/tickets/public.ts) (`getMyTickets`, `get`), [tickets/actions.ts](backend/convex/tickets/actions.ts) (`generateTicketPdf`, `getMyTicketPdf`)
+- Backend: [tickets/public.ts](backend/convex/tickets/public.ts) (`getMyTickets`), [tickets/actions.ts](backend/convex/tickets/actions.ts) (`generateTicketPdf`, `getMyTicketPdf`)
 
 ### 3.6 Subscribe to resale availability for a sold-out event
 

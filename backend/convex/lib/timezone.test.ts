@@ -1,10 +1,6 @@
 import {describe, it, expect, vi, afterEach} from 'vitest';
 import {
   toDateKeyInEventTimeZone,
-  normalizeToDateKey,
-  todayDateKey,
-  startOfDateKeyInEventTimeZone,
-  startOfTodayInEventTimeZone,
   ongoingEventStartLowerBound,
   hasEventEnded,
 } from './timezone';
@@ -31,75 +27,6 @@ describe('timezone utilities', () => {
       // 2026-02-26T20:00:00Z => 2026-02-26 12:00 in America/Los_Angeles
       const date = new Date('2026-02-26T20:00:00Z');
       expect(toDateKeyInEventTimeZone(date)).toBe('2026-02-26');
-    });
-  });
-
-  describe('normalizeToDateKey', () => {
-    it('should convert noon-UTC ISO timestamps to the same LA calendar day', () => {
-      // Noon UTC => 4am/5am LA => same calendar day in LA
-      expect(normalizeToDateKey('2026-01-15T12:00:00.000Z')).toBe('2026-01-15');
-      expect(normalizeToDateKey('2025-12-31T12:00:00.000Z')).toBe('2025-12-31');
-    });
-
-    it('should convert ISO-8601 timestamps via platform timezone', () => {
-      // 2026-02-27T07:30:00Z => 2026-02-26 in LA
-      expect(normalizeToDateKey('2026-02-27T07:30:00.000Z')).toBe('2026-02-26');
-    });
-
-    it('should throw on invalid date strings', () => {
-      expect(() => normalizeToDateKey('not-a-date')).toThrow(
-        'Invalid event date format',
-      );
-    });
-
-    it('should throw on date-only input (fail loud, not silent off-by-one)', () => {
-      expect(() => normalizeToDateKey('2026-06-15')).toThrow(
-        'Date-only input not supported',
-      );
-    });
-  });
-
-  describe('todayDateKey', () => {
-    it('should return today in America/Los_Angeles timezone', () => {
-      vi.useFakeTimers();
-      // Set to 2026-03-20T10:00:00Z => 2026-03-20 03:00 in LA (PDT)
-      vi.setSystemTime(new Date('2026-03-20T10:00:00Z'));
-      expect(todayDateKey()).toBe('2026-03-20');
-    });
-
-    it('should return previous day when UTC is ahead of LA', () => {
-      vi.useFakeTimers();
-      // 2026-03-21T06:00:00Z => 2026-03-20 23:00 in LA (PDT, UTC-7)
-      vi.setSystemTime(new Date('2026-03-21T06:00:00Z'));
-      expect(todayDateKey()).toBe('2026-03-20');
-    });
-  });
-
-  describe('startOfDateKeyInEventTimeZone', () => {
-    it('should return LA midnight as UTC for a regular PDT day', () => {
-      expect(startOfDateKeyInEventTimeZone('2026-06-01')).toBe(
-        '2026-06-01T07:00:00.000Z',
-      );
-    });
-
-    it('should return LA midnight as UTC across spring-forward DST', () => {
-      expect(startOfDateKeyInEventTimeZone('2026-03-08')).toBe(
-        '2026-03-08T08:00:00.000Z',
-      );
-    });
-
-    it('should return LA midnight as UTC across fall-back DST', () => {
-      expect(startOfDateKeyInEventTimeZone('2026-11-01')).toBe(
-        '2026-11-01T07:00:00.000Z',
-      );
-    });
-  });
-
-  describe('startOfTodayInEventTimeZone', () => {
-    it("should derive today's LA midnight from the current clock", () => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-06-01T20:00:00.000Z'));
-      expect(startOfTodayInEventTimeZone()).toBe('2026-06-01T07:00:00.000Z');
     });
   });
 

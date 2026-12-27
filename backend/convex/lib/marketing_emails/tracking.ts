@@ -288,6 +288,10 @@ export async function summarizeMarketingDeliveryStats(
   db: DeliveryReader,
   eventMarketingEmailId: Id<'eventMarketingEmails'>,
 ): Promise<MarketingDeliveryStats> {
+  // Deliberate full scan: fallback aggregation for legacy announcement rows
+  // created before denormalized stats counters existed on eventMarketingEmails;
+  // scoped to one send (bounded by MAX_MARKETING_AUDIENCE_USERS) and must read
+  // every delivery row for exact open/click totals.
   const deliveries = await collectAllQueryUnsafe(
     db
       .query('marketingEmailDeliveries')

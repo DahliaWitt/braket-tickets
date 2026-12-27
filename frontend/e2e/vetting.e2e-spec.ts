@@ -75,7 +75,7 @@ test.describe('Vetting Application Flow', () => {
     const testEmail = `vetting-flow-${Date.now()}@example.com`;
     const testPassword = 'VettingTestPassword123!';
 
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+    await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
       email: testEmail,
       password: testPassword,
       name: 'Vetting Flow Test User',
