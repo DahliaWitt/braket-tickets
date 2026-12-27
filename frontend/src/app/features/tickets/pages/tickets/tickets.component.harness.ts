@@ -135,13 +135,6 @@ class TicketCardHarness extends ComponentHarness {
     return banner !== null;
   }
 
-  async hasPendingBanner(): Promise<boolean> {
-    const banner = await this.locatorForOptional(
-      '[data-testid="pending-banner"]',
-    )();
-    return banner !== null;
-  }
-
   async getEventTitle(): Promise<string | null> {
     const el = await this.locatorForOptional(
       '[data-testid="ticket-event-title"]',
