@@ -4,6 +4,13 @@ import {
   PLATFORM_FEE_PERCENT,
 } from '@shared/pricing/fees';
 
+/**
+ * Stripe refund metadata key for the ticket a single-ticket refund cancels.
+ * Stripe can deliver `charge.refunded` before the app records its own refund,
+ * and the webhook must then cancel that same ticket.
+ */
+export const REFUND_TICKET_METADATA_KEY = 'braketTicketId';
+
 export function getProcessorFeeCents(args: {
   amount: number;
   storedProcessorFeeCents?: number;

@@ -8,6 +8,7 @@ import {logger} from '../../lib/logger';
 import {mapStripeDisputeStatus, summarizeStripeError} from '../../lib/stripe';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {throwAppError} from '../../lib/errors';
+import {REFUND_TICKET_METADATA_KEY} from '../../lib/payments/refunds';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. See node_modules/@convex-dev/eslint-plugin no-import-use-node.js (checks target, not importer).
 import {
   extractOrderIdFromCheckoutSession,
@@ -273,7 +274,8 @@ async function handleAccountUpdated(
 // Ledger writes include `stripeEventId` so `appendFinancialEvent` (see
 // `lib/orders/financial_events.ts`) can dedup even if a future code path
 // somehow calls the settlement mutation twice for the same event. That's
-// the defense-in-depth layer behind the claim row.
+// the defense-in-depth layer behind the claim row. `charge.refunded` relies on
+// the Stripe refund id instead, because one event can record several refunds.
 // ---------------------------------------------------------------------------
 
 async function handleCheckoutSessionCompleted(
@@ -642,66 +644,83 @@ async function handleChargeRefunded(
     return {nonActionable: 'order_not_found'};
   }
 
-  // `charge.amount_refunded` is the cumulative refunded total used to bring
-  // ticket/order state up to date. The ledger row must use the individual
-  // refund object's amount because Stripe webhook delivery is not an ordering
-  // guarantee: a later partial refund can arrive before an earlier one.
-  const refundedAmountCents = charge.amount_refunded ?? charge.amount;
-  const latestRefund = charge.refunds?.data[0];
-  if (!latestRefund) {
+  // The event only says that the charge has a new refund, not which one.
+  // Payloads dropped `charge.refunds` in API version 2022-11-15, so read the
+  // refunds from the API.
+  const refunds = await stripe.refunds.list(
+    {
+      charge: charge.id,
+      limit: 100,
+      expand: ['data.balance_transaction'],
+    },
+    connectedAccountId ? {stripeAccount: connectedAccountId} : undefined,
+  );
+  if (refunds.data.length === 0) {
     logger.warn('stripe', 'charge.refunded missing refund object', {
       chargeId: charge.id,
     });
     throw new Error('Charge refund event is missing refund details');
   }
-  const ledgerFields = await retrieveRefundLedgerFields(
-    stripe,
-    latestRefund.id,
-    connectedAccountId,
-  );
 
-  await ctx.runMutation(internal.orders.core.applyExternalRefund, {
-    orderId: order._id,
-    refundedAmountCents,
-    stripeRefundId: latestRefund.id,
-    ledgerRefundAmountCents: latestRefund.amount,
-    stripeEventId: event.id,
-    ...ledgerFields,
+  // Record every refund on the charge. The ledger keeps one row per refund id,
+  // so known refunds add nothing.
+  const liveRefunds = refunds.data.filter(
+    (refund) => refund.status !== 'failed' && refund.status !== 'canceled',
+  );
+  const readyRefunds = liveRefunds.flatMap((refund) => {
+    const balanceTransaction = resolveExpandedBalanceTransaction(
+      refund.balance_transaction,
+    );
+    if (!balanceTransaction) {
+      logger.warn('stripe', 'refund missing balance_transaction', {
+        stripeRefundId: refund.id,
+      });
+      return [];
+    }
+    return [
+      {
+        ...extractBalanceTransactionLedgerFields(balanceTransaction),
+        id: refund.id,
+        amountCents: refund.amount,
+        ticketId: refund.metadata?.[REFUND_TICKET_METADATA_KEY] as
+          Id<'tickets'> | undefined,
+      },
+    ];
   });
-  return {orderId: order._id};
-}
 
-async function retrieveRefundLedgerFields(
-  stripe: Stripe,
-  stripeRefundId: string,
-  connectedAccountId?: string,
-): Promise<{
-  processorFeeCents: number;
-  platformFeeCents: number;
-  connectedAccountNetCents: number;
-}> {
-  const refund = await stripe.refunds.retrieve(
-    stripeRefundId,
-    {expand: ['balance_transaction']},
-    connectedAccountId ? {stripeAccount: connectedAccountId} : undefined,
+  // Total only the refunds recorded here. `charge.amount_refunded` can be older
+  // or newer than this list, and money without its refund cancels a wrong
+  // ticket.
+  const refundedAmountCents = readyRefunds.reduce(
+    (total, refund) => total + refund.amountCents,
+    0,
   );
-  const balanceTransaction = resolveExpandedBalanceTransaction(
-    refund.balance_transaction,
-  );
-  if (!balanceTransaction) {
-    logger.warn('stripe', 'refund missing balance_transaction', {
-      stripeRefundId,
+
+  // Refunds that name their ticket go first. The others cancel any valid
+  // tickets up to the total, so they must see the named tickets as cancelled.
+  for (const refund of [
+    ...readyRefunds.filter(({ticketId}) => ticketId),
+    ...readyRefunds.filter(({ticketId}) => !ticketId),
+  ]) {
+    // No `stripeEventId`: the ledger keeps one refund row per event id, which
+    // would drop the second refund recorded from this event.
+    await ctx.runMutation(internal.orders.core.applyExternalRefund, {
+      orderId: order._id,
+      refundedAmountCents,
+      ...(refund.ticketId ? {ticketIdsToRefund: [refund.ticketId]} : {}),
+      stripeRefundId: refund.id,
+      ledgerRefundAmountCents: refund.amountCents,
+      processorFeeCents: refund.processorFeeCents,
+      platformFeeCents: refund.platformFeeCents,
+      connectedAccountNetCents: refund.connectedAccountNetCents,
     });
-    throw new Error('Refund balance transaction is not available yet');
   }
 
-  const ledgerFields =
-    extractBalanceTransactionLedgerFields(balanceTransaction);
-  return {
-    processorFeeCents: ledgerFields.processorFeeCents,
-    platformFeeCents: ledgerFields.platformFeeCents,
-    connectedAccountNetCents: ledgerFields.connectedAccountNetCents,
-  };
+  // Ask for a retry only after recording the refunds that are ready.
+  if (readyRefunds.length < liveRefunds.length) {
+    throw new Error('Refund balance transaction is not available yet');
+  }
+  return {orderId: order._id};
 }
 
 async function handleChargeDisputeUpdated(

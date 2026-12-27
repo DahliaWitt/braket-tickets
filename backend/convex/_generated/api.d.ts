@@ -5906,6 +5906,7 @@ export declare const internal: {
           paymentIntentId: string;
           reason?: string;
           refundApplicationFee?: boolean;
+          ticketId?: Id<"tickets">;
         },
         {
           connectedAccountNetCents?: number;

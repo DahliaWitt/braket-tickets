@@ -205,7 +205,7 @@ Every Stripe delivery claims a row in `stripe_webhook_events` before any side ef
 - `status = completed`: handler finished successfully. All future redeliveries short-circuit.
 - `status = failed`: either a terminal failure finalized the row, or the reaper promoted a stale pending row after the 96h poison-pill window (`REAPER_FAILURE_TIMEOUT_MS`). Failed rows are preserved for operator inspection, never auto-retried.
 
-Defense-in-depth: `order_financial_events` also dedups on `(orderId, kind, stripeEventId)` via `by_order_and_kind_and_stripeEventId`, so even a hypothetical claim-layer escape cannot double-book a ledger entry.
+Defense-in-depth: `order_financial_events` also dedups on `(orderId, kind, stripeEventId)` via `by_order_and_kind_and_stripeEventId`, so even a hypothetical claim-layer escape cannot double-book a ledger entry. Refund rows from `charge.refunded` dedup on the Stripe refund id instead, because one delivery can record several refunds.
 
 The reaper runs every 30 minutes (`reap stale Stripe webhook claims` cron → `stripe/webhooks.reapStaleStripeWebhookClaims` → `stripe/_impl/webhook_claims.reapStaleWebhookClaims`) and promotes at most 100 stale pending rows per run (`REAPER_BATCH_SIZE`).
 
@@ -262,6 +262,16 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 - Retry or issue the refund in Stripe Dashboard if Stripe-side processing failed
 - Then ensure the corresponding financial event is recorded so the order history is complete
 - If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
+
+### Refunds issued in Stripe
+
+A refund made in the Stripe Dashboard or the embedded payments panel reaches the app through `charge.refunded`. The event does not list the refunds, so `handleChargeRefunded` in [webhook_dispatch.ts](../../backend/convex/stripe/_impl/webhook_dispatch.ts) reads them from Stripe and records each one that has not failed or been canceled.
+
+- Stripe does not say which ticket a refund is for. The app cancels one valid ticket, oldest first, for each full ticket price that the order's refunded total covers. Checked-in tickets are never cancelled this way.
+- If another ticket on the order was resold with a resale fee, the refunded total stays below the full ticket prices. The app then records the refund but can leave the refunded ticket valid. Check the ticket's status after refunding such an order in Stripe.
+- A smaller refund is recorded, but every ticket stays valid. Later refunds add to it: $10 and then $15 on $25 tickets cancels one ticket.
+- To choose the ticket, refund it in the app. The app saves the ticket id on the Stripe refund as `braketTicketId`, so the webhook cancels the same ticket even if it arrives first. Do not edit that metadata in Stripe.
+- To pick up a refund the app missed, resend its `charge.refunded` event from Stripe. If the event's claim row is already `failed`, the resend is skipped, so follow [Repair Stripe webhook processing](#repair-stripe-webhook-processing) first. Any later `charge.refunded` event on the same charge also records it.
 
 ### Recover a failed resale seller payout
 
