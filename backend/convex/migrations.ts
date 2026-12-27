@@ -4,6 +4,8 @@ import type {DataModel} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
 import {normalizeEmailOrNull} from './lib/validation';
 import {getEventCheckInCount} from './lib/events/check_in_counter';
+import {reconcileShardedMarketingEmailStats} from './lib/marketing_emails/stats_counter';
+import {summarizeMarketingDeliveryStats} from './lib/marketing_emails/tracking';
 import {resolveEventTicketTiers} from './lib/events/ticket_tiers';
 import {validateTicketTiers} from '@shared/domain/ticket-tier';
 import {calculateTicketTierCounts} from './lib/orders/inventory_reconciliation';
@@ -266,12 +268,45 @@ export const backfillEventCheckedInCount = migrations.define({
 });
 
 /**
+ * Backfills `@convex-dev/sharded-counter` from `marketingEmailDeliveries` and
+ * clears the legacy count columns on `eventMarketingEmails` so a follow-up
+ * narrowing deploy can drop those fields and read solely from sharded counters.
+ * One campaign per transaction; idempotent and safe to re-run with
+ * `{reset: true}` as a drift repair task.
+ */
+export const backfillMarketingEmailShardedStats = migrations.define({
+  table: 'eventMarketingEmails',
+  batchSize: 1,
+  migrateOne: async (ctx, email) => {
+    const exactStats = await summarizeMarketingDeliveryStats(ctx.db, email._id);
+    await reconcileShardedMarketingEmailStats(ctx, email._id, exactStats);
+
+    if (
+      email.totalOpenCount === undefined &&
+      email.uniqueOpenCount === undefined &&
+      email.totalClickCount === undefined &&
+      email.uniqueClickCount === undefined
+    ) {
+      return {};
+    }
+
+    return {
+      totalOpenCount: undefined,
+      uniqueOpenCount: undefined,
+      totalClickCount: undefined,
+      uniqueClickCount: undefined,
+    };
+  },
+});
+
+/**
  * Safe, idempotent migrations run automatically after `pnpm convex deploy`
  * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
  * tracks completion per migration, so subsequent deploys skip finished entries.
  */
 export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillEventCheckedInCount,
+  internal.migrations.backfillMarketingEmailShardedStats,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */
