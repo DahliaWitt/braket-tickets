@@ -96,7 +96,7 @@ async function setupTierTest(
         ];
 
   const user = await convexHelper.action(
-    api.testing.users_node.seedUserAndGetTokens,
+    api.testing.users_node.seedUserViaSignUp,
     {
       email: testEmail,
       password: 'Password123!',

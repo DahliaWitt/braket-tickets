@@ -1,9 +1,14 @@
-import { test, expect, uniqueName, createEnvironment } from '../helpers/test-setup';
-import { signInUser } from '../test-utils/auth-helpers';
-import { api } from '@convex/_generated/api';
-import type { Id } from '@convex/_generated/dataModel';
-import { CommunityAdminSettingsHarness } from '../../src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.harness';
-import { StripeConnectEmbedComponentHarness } from '../../src/app/features/admin/components/stripe-connect/stripe-connect-embed.component.harness';
+import {
+  test,
+  expect,
+  uniqueName,
+  createEnvironment,
+} from '../helpers/test-setup';
+import {signInUser} from '../test-utils/auth-helpers';
+import {api} from '@convex/_generated/api';
+import type {Id} from '@convex/_generated/dataModel';
+import {CommunityAdminSettingsHarness} from '../../src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.harness';
+import {StripeConnectEmbedComponentHarness} from '../../src/app/features/admin/components/stripe-connect/stripe-connect-embed.component.harness';
 
 /**
  * E2E coverage for the embedded Stripe Connect onboarding surface.
@@ -35,7 +40,7 @@ async function seedCommunityAdminContext(
     name: string;
     stripeConnectedAccountId?: string;
   },
-): Promise<{ email: string; password: string; orgId: Id<'organizers'> }> {
+): Promise<{email: string; password: string; orgId: Id<'organizers'>}> {
   const adminUser = await convexHelper.query(api.testing.users.getByEmail, {
     email: 'global-admin@example.com',
   });
@@ -44,28 +49,34 @@ async function seedCommunityAdminContext(
   }
   const grantedBy = adminUser._id as Id<'users'>;
 
-  const orgId = (await convexHelper.mutation(api.testing.communities.seedOrganizer, {
-    name: orgArgs.name,
-    ...(orgArgs.stripeConnectedAccountId
-      ? { stripeConnectedAccountId: orgArgs.stripeConnectedAccountId }
-      : {}),
-  })) as Id<'organizers'>;
+  const orgId = (await convexHelper.mutation(
+    api.testing.communities.seedOrganizer,
+    {
+      name: orgArgs.name,
+      ...(orgArgs.stripeConnectedAccountId
+        ? {stripeConnectedAccountId: orgArgs.stripeConnectedAccountId}
+        : {}),
+    },
+  )) as Id<'organizers'>;
 
   const nonce = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
   const email = `stripe-ca-${nonce}@example.test`;
   const password = 'StripeAdmin123!';
-  const tokens = await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-    email,
-    password,
-    name: uniqueName('Stripe CA'),
-  });
+  const seededUser = await convexHelper.action(
+    api.testing.users_node.seedUserViaSignUp,
+    {
+      email,
+      password,
+      name: uniqueName('Stripe CA'),
+    },
+  );
   await convexHelper.mutation(api.testing.communities.seedCommunityAdmin, {
-    userId: tokens.userId as Id<'users'>,
+    userId: seededUser.userId as Id<'users'>,
     organizerId: orgId,
     grantedBy,
   });
 
-  return { email, password, orgId };
+  return {email, password, orgId};
 }
 
 test.describe('Stripe Connect Onboarding (embedded)', () => {
@@ -75,18 +86,20 @@ test.describe('Stripe Connect Onboarding (embedded)', () => {
     page,
     convexHelper,
   }) => {
-    const { email, password } = await seedCommunityAdminContext(convexHelper, {
+    const {email, password} = await seedCommunityAdminContext(convexHelper, {
       name: uniqueName('Unconnected Org'),
     });
 
     await signInUser(page, email, password);
     await page.goto('/community-admin/settings');
-    await expect(page.locator('header')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('header')).toBeVisible({timeout: 10000});
     await expect(page.getByTestId('stripe-connect-section')).toBeVisible({
       timeout: 20000,
     });
 
-    const settings = await createEnvironment(page).getHarness(CommunityAdminSettingsHarness);
+    const settings = await createEnvironment(page).getHarness(
+      CommunityAdminSettingsHarness,
+    );
 
     // Pre-state: no connected account, no embed yet.
     expect(await settings.isStripeConnected()).toBe(false);
@@ -99,17 +112,17 @@ test.describe('Stripe Connect Onboarding (embedded)', () => {
     // in the fully-onboarded state and the embedded surface switches
     // to the management cluster (onboarding-complete branch).
     await expect
-      .poll(() => settings.hasStripeConnectEmbed(), { timeout: 20000 })
+      .poll(() => settings.hasStripeConnectEmbed(), {timeout: 20000})
       .toBe(true);
     await expect
-      .poll(() => settings.isStripeConnected(), { timeout: 15000 })
+      .poll(() => settings.isStripeConnected(), {timeout: 15000})
       .toBe(true);
     expect(await settings.getStripeError()).toBeNull();
 
     const embed = await createEnvironment(page).getHarness(
       StripeConnectEmbedComponentHarness,
     );
-    await expect.poll(() => embed.isHostVisible(), { timeout: 15000 }).toBe(true);
+    await expect.poll(() => embed.isHostVisible(), {timeout: 15000}).toBe(true);
     expect(await embed.getErrorText()).toBeNull();
     expect(await embed.hasAccountManagement()).toBe(true);
     expect(await embed.hasPayments()).toBe(true);

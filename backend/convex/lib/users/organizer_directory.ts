@@ -11,7 +11,6 @@ import {
   paginateTrustingOrganizerIds,
 } from '../../lib/authz';
 import {batchGetUsers} from '../../lib/batch_utils';
-import {collectAllQueryUnsafe} from '../../lib/query_scan';
 import {assertTrustLinkLimit} from '../../lib/trust_links';
 import {stream} from 'convex-helpers/server/stream';
 import schema from '../../schema';
@@ -62,6 +61,7 @@ type DirectoryApplicationSnapshot = {
 
 const ORGANIZER_DIRECTORY_REBUILD_BATCH_SIZE = 50;
 const TRUSTING_ORGANIZER_PROPAGATION_BATCH_SIZE = 50;
+const MAX_USER_MAGIC_LINK_REDEMPTIONS_SCAN = 200;
 
 async function getTrustedViaOrganizerName(
   ctx: DirectoryCtx,
@@ -80,18 +80,13 @@ async function getTrustedViaOrganizerName(
     )
   ).filter((organizer): organizer is Doc<'organizers'> => organizer !== null);
 
-  for (const trustedOrganizer of trustedOrganizers) {
-    const isTrustedMember = await isCommunityMember(
-      ctx,
-      userId,
-      trustedOrganizer._id,
-    );
-    if (isTrustedMember) {
-      return trustedOrganizer.name;
-    }
-  }
-
-  return undefined;
+  const membershipFlags = await Promise.all(
+    trustedOrganizers.map((trustedOrganizer) =>
+      isCommunityMember(ctx, userId, trustedOrganizer._id),
+    ),
+  );
+  const matchedIndex = membershipFlags.findIndex(Boolean);
+  return matchedIndex >= 0 ? trustedOrganizers[matchedIndex]?.name : undefined;
 }
 
 async function hasOrganizerMagicLinkRedemption(
@@ -99,15 +94,20 @@ async function hasOrganizerMagicLinkRedemption(
   organizerId: Id<'organizers'>,
   userId: Id<'users'>,
 ): Promise<boolean> {
-  const redemptions = await collectAllQueryUnsafe(
-    ctx.db
-      .query('magic_link_redemption_log')
-      .withIndex('by_user', (query) => query.eq('userId', userId)),
-  );
+  const redemptions = await ctx.db
+    .query('magic_link_redemption_log')
+    .withIndex('by_user', (query) => query.eq('userId', userId))
+    .order('desc')
+    .take(MAX_USER_MAGIC_LINK_REDEMPTIONS_SCAN);
+  if (redemptions.length === 0) {
+    return false;
+  }
+
+  const uniqueLinkIds = [
+    ...new Set(redemptions.map((redemption) => redemption.magicLinkId)),
+  ];
   const links = await Promise.all(
-    redemptions.map((redemption) =>
-      ctx.db.get('magic_links', redemption.magicLinkId),
-    ),
+    uniqueLinkIds.map((magicLinkId) => ctx.db.get('magic_links', magicLinkId)),
   );
   return links.some((link) => link?.organizerId === organizerId);
 }
