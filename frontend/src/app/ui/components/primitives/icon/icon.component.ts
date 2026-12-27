@@ -112,9 +112,10 @@ function renderIconMarkup(
     .join('');
 }
 
-function serializeAttributes(attrs: Record<string, string>): string {
+function serializeAttributes(attrs: LucideIconData[number][1]): string {
   return Object.entries(attrs)
-    .map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`)
+    .filter(([, value]) => value !== undefined)
+    .map(([name, value]) => ` ${name}="${escapeAttribute(String(value))}"`)
     .join('');
 }
 

@@ -68,7 +68,7 @@ describe('ZardIconComponent', () => {
 
   it('has an arrow-down that mirrors arrow-up, for paired up/down controls', () => {
     const paths = (icon: LucideIconData): string[] =>
-      icon.map(([, attrs]) => attrs['d']).sort();
+      icon.map(([, attrs]) => String(attrs['d'])).sort();
     expect(paths(ZARD_ICONS['arrow-down'])).toEqual([
       'M12 5v14',
       'm19 12-7 7-7-7',
