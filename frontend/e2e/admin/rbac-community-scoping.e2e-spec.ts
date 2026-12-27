@@ -38,8 +38,8 @@ async function seedCommunityAdminUser(
 ) {
   const email = `ca-${opts.suffix}@example.com`;
   const password = 'CommunityAdmin123!';
-  const tokens = await convexHelper.action(
-    api.testing.users_node.seedUserAndGetTokens,
+  const seededUser = await convexHelper.action(
+    api.testing.users_node.seedUserViaSignUp,
     {
       email,
       password,
@@ -47,11 +47,11 @@ async function seedCommunityAdminUser(
     },
   );
   await convexHelper.mutation(api.testing.communities.seedCommunityAdmin, {
-    userId: tokens.userId as Id<'users'>,
+    userId: seededUser.userId as Id<'users'>,
     organizerId: opts.orgId,
     grantedBy: opts.grantedBy,
   });
-  return {email, password, userId: tokens.userId as Id<'users'>};
+  return {email, password, userId: seededUser.userId as Id<'users'>};
 }
 
 /** Seed two communities, each with a uniquely-named event. */
@@ -112,7 +112,7 @@ async function getRootAdminId(
 }
 
 test.describe('RBAC Community Admin Scoping', () => {
-  test.slow(); // seedUserAndGetTokens hits Better Auth HTTP endpoints
+  test.slow(); // seedUserViaSignUp hits Better Auth HTTP endpoints
 
   test.describe('Event Visibility', () => {
     test('community admin with two communities can switch between them', async ({
@@ -127,8 +127,8 @@ test.describe('RBAC Community Admin Scoping', () => {
       // Seed user as admin of BOTH communities
       const email = `ca-multi-${suffix}@example.com`;
       const password = 'MultiAdmin123!';
-      const tokens = await convexHelper.action(
-        api.testing.users_node.seedUserAndGetTokens,
+      const seededUser = await convexHelper.action(
+        api.testing.users_node.seedUserViaSignUp,
         {
           email,
           password,
@@ -136,12 +136,12 @@ test.describe('RBAC Community Admin Scoping', () => {
         },
       );
       await convexHelper.mutation(api.testing.communities.seedCommunityAdmin, {
-        userId: tokens.userId as Id<'users'>,
+        userId: seededUser.userId as Id<'users'>,
         organizerId: orgA,
         grantedBy: adminId,
       });
       await convexHelper.mutation(api.testing.communities.seedCommunityAdmin, {
-        userId: tokens.userId as Id<'users'>,
+        userId: seededUser.userId as Id<'users'>,
         organizerId: orgB,
         grantedBy: adminId,
       });

@@ -15,7 +15,7 @@ test.describe('Email Delivery & Content Verification', () => {
     const newEmail = `new-${Date.now()}@example.com`;
 
     const seededUser = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: testEmail,
         password: testPassword,

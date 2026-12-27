@@ -4,16 +4,16 @@ import {getAuthUserId, requireUser} from '../../lib/auth_identity';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {
   addTrustLink,
-  authz,
-  authzUserId,
   countOrganizerMembers,
   listDirectTrustedOrganizers,
   listDirectTrustingOrganizers,
-  listOneHopTrustingAccessOrganizers,
   removeTrustLink,
 } from '../../lib/authz';
-import {requireManageCommunity} from '../../lib/access';
-import {resolvePurchaseAccessForUser} from '../../lib/access/purchase';
+import {
+  listUserApprovedOrganizers,
+  requireManageCommunity,
+  resolvePurchaseAccessForUser,
+} from '../../lib/access';
 import {throwAppError} from '../../lib/errors';
 import {batchGetStorageUrls} from '../../lib/storage_urls';
 import {assertTrustLinkLimit} from '../../lib/trust_links';
@@ -246,90 +246,31 @@ export async function getUserApprovalsHandler(ctx: QueryCtx) {
     return [];
   }
 
-  const userRoles = await authz.getUserRoles(ctx, authzUserId(userId));
-  const directOrganizerIds = [
-    ...new Set(
-      userRoles
-        .filter(
-          (role) => role.role === 'member' && role.scope?.type === 'organizer',
-        )
-        .map((role) => role.scope!.id as Id<'organizers'>),
-    ),
-  ];
-  if (directOrganizerIds.length === 0) {
+  const approvals = await listUserApprovedOrganizers(ctx, userId);
+  if (approvals.length === 0) {
     return [];
-  }
-
-  const directOrganizers = await Promise.all(
-    directOrganizerIds.map((organizerId) =>
-      ctx.db.get('organizers', organizerId),
-    ),
-  );
-
-  const approvals: Array<{
-    organizerId: Id<'organizers'>;
-    organizerName: string;
-    logoStorageId?: string;
-    source: 'direct' | 'shared';
-    viaOrganizerId?: Id<'organizers'>;
-    viaOrganizerName?: string;
-  }> = [];
-  const seenOrganizerIds = new Set<Id<'organizers'>>();
-
-  for (let index = 0; index < directOrganizerIds.length; index += 1) {
-    const organizer = directOrganizers[index];
-    if (!organizer) {
-      continue;
-    }
-
-    const organizerId = directOrganizerIds[index];
-    approvals.push({
-      organizerId,
-      organizerName: organizer.name,
-      logoStorageId: organizer.logoStorageId ?? undefined,
-      source: 'direct',
-    });
-    seenOrganizerIds.add(organizerId);
-  }
-
-  for (let index = 0; index < directOrganizerIds.length; index += 1) {
-    const viaOrganizer = directOrganizers[index];
-    if (!viaOrganizer) {
-      continue;
-    }
-
-    const trustingOrganizers = await listOneHopTrustingAccessOrganizers(
-      ctx,
-      viaOrganizer._id,
-    );
-
-    for (const organizer of trustingOrganizers) {
-      const organizerId = organizer._id;
-      if (seenOrganizerIds.has(organizerId)) {
-        continue;
-      }
-
-      approvals.push({
-        organizerId,
-        organizerName: organizer.name,
-        logoStorageId: organizer.logoStorageId ?? undefined,
-        source: 'shared',
-        viaOrganizerId: viaOrganizer._id,
-        viaOrganizerName: viaOrganizer.name,
-      });
-      seenOrganizerIds.add(organizerId);
-    }
   }
 
   const logoUrlMap = await batchGetStorageUrls(
     ctx,
-    approvals.map((a) => a.logoStorageId),
+    approvals.map((approval) => approval.organizer.logoStorageId ?? undefined),
   );
 
-  return approvals.map(({logoStorageId, ...approval}) => ({
-    ...approval,
-    organizerLogoUrl: logoStorageId
-      ? (logoUrlMap.get(logoStorageId) ?? undefined)
-      : undefined,
-  }));
+  return approvals.map((approval) => {
+    const logoStorageId = approval.organizer.logoStorageId ?? undefined;
+    return {
+      organizerId: approval.organizer._id,
+      organizerName: approval.organizer.name,
+      organizerLogoUrl: logoStorageId
+        ? (logoUrlMap.get(logoStorageId) ?? undefined)
+        : undefined,
+      source: approval.source,
+      ...(approval.source === 'shared'
+        ? {
+            viaOrganizerId: approval.viaOrganizer._id,
+            viaOrganizerName: approval.viaOrganizer.name,
+          }
+        : {}),
+    };
+  });
 }

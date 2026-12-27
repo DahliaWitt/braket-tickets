@@ -2219,14 +2219,28 @@ describe('CommunityAdminComponent', () => {
 });
 
 describe('CommunityAdminComponent Convex auth gate (real CommunityContextService)', () => {
-  async function setupAuthGate(tab = 'pending') {
+  async function setupAuthGate(
+    tab = 'pending',
+    opts?: {
+      initialCommunity?: string;
+      initialLookup?: {_id: Id<'organizers'>; slug?: string} | null;
+      deferPublicDoc?: boolean;
+    },
+  ) {
     let communityId = FAKE_ORG_ID;
     let adminUserId = 'admin-1';
     let failAccess = false;
     let hasAccess = true;
     let heldContext: (() => void)[] | null = null;
-    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
-    const getAdminBySlugOrId = vi.fn().mockResolvedValue(null);
+    let emitCommunity: (data: unknown) => void = () => void 0;
+    const queryParamMap$ = new BehaviorSubject(
+      convertToParamMap(
+        opts?.initialCommunity ? {community: opts.initialCommunity} : {},
+      ),
+    );
+    const getAdminBySlugOrId = vi
+      .fn()
+      .mockResolvedValue(opts?.initialLookup ?? null);
     const sessionUserId = signal<string | null>('user-1');
     const authFailed = signal(false);
     const retryConvexAuth = vi.fn(() => authFailed.set(false));
@@ -2295,9 +2309,16 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
             return track('profile.getAdmin');
           }
           if (functionReferenceMatches(query, api.communities.public.get)) {
-            emitAsync(() =>
-              onData({_id: communityId, name: 'Test Community', slug: 'test'}),
-            );
+            emitCommunity = onData;
+            if (!opts?.deferPublicDoc) {
+              emitAsync(() =>
+                onData({
+                  _id: communityId,
+                  name: 'Test Community',
+                  slug: 'test',
+                }),
+              );
+            }
             return track('public.get');
           }
           emitAsync(() => onData([]));
@@ -2397,6 +2418,8 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
       setCommunity: (id: Id<'organizers'>) => {
         communityId = id;
       },
+      rename: (slug: string) =>
+        emitCommunity({_id: communityId, name: 'Test Community', slug}),
     };
   }
 
@@ -2467,6 +2490,77 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     expect(await fresh.isLogoVisible()).toBe(true);
     expect(await fresh.getVettingQuestionCount()).toBe(0);
     expect(fixture.componentInstance.isDirty()).toBe(false);
+  });
+
+  it('keeps a draft through a reconnection after the community slug changes', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      settings,
+      rename,
+    } = await setupAuthGate('settings');
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockImplementation(
+      (_commands, extras) => {
+        pin(String(extras?.queryParams?.['community']));
+        return Promise.resolve(true);
+      },
+    );
+    pin('test');
+    await fixture.whenStable();
+    getAdminBySlugOrId.mockImplementation((slug: string) =>
+      Promise.resolve(slug === 'new-name' ? {_id: FAKE_ORG_ID} : null),
+    );
+    rename('new-name');
+    await fixture.whenStable();
+    await (await settings()).setProfileName('Private draft');
+
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+
+    expect(await (await settings()).getProfileName()).toBe('Private draft');
+  });
+
+  it('rewrites the pinned slug when the first public doc already has the new slug', async () => {
+    const {fixture, rename} = await setupAuthGate('settings', {
+      initialCommunity: 'test',
+      initialLookup: {_id: FAKE_ORG_ID, slug: 'test'},
+      deferPublicDoc: true,
+    });
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+
+    rename('new-name');
+    await fixture.whenStable();
+
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: {community: 'new-name'},
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      }),
+    );
+  });
+
+  it('keeps an ID community param when the first public doc has a new slug', async () => {
+    const {fixture, rename} = await setupAuthGate('settings', {
+      initialCommunity: FAKE_ORG_ID,
+      initialLookup: {_id: FAKE_ORG_ID, slug: 'test'},
+      deferPublicDoc: true,
+    });
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+
+    rename('new-name');
+    await fixture.whenStable();
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('resolves only the latest pinned slug after auth returns', async () => {
