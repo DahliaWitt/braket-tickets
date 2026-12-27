@@ -7,7 +7,7 @@ import type {ActionCtx} from '../_generated/server';
 import {adapterUpdateOne} from '../lib/better_auth_adapter';
 import {logger} from '../lib/logger';
 import {resolveSiteUrl} from '../lib/site_url';
-import {seedUserAndGetTokensResultValidator, testingAction} from './wrappers';
+import {seedUserViaSignUpResultValidator, testingAction} from './wrappers';
 import {
   findBetterAuthUserByEmailWithRetry,
   getBetterAuthRecordId,
@@ -89,7 +89,7 @@ async function signUpBetterAuthUserWithRetry({
 
     logger.warn(
       'testing_functions',
-      '[seedUserAndGetTokens] Sign-up failed; retrying',
+      '[seedUserViaSignUp] Sign-up failed; retrying',
       {
         email,
         status: result.status,
@@ -105,28 +105,23 @@ async function signUpBetterAuthUserWithRetry({
   return lastResult;
 }
 
-export const seedUserAndGetTokensArgsValidator = {
+export const seedUserViaSignUpArgsValidator = {
   email: v.string(),
   password: v.string(),
   name: v.string(),
   verifyBetterAuth: v.optional(v.boolean()),
 };
 
-interface SeedUserAndGetTokensArgs {
+interface SeedUserViaSignUpArgs {
   email: string;
   password: string;
   name: string;
   verifyBetterAuth?: boolean;
 }
 
-export async function seedUserAndGetTokensImpl(
+export async function seedUserViaSignUpImpl(
   ctx: ActionCtx,
-  {
-    email,
-    password,
-    name: displayName,
-    verifyBetterAuth,
-  }: SeedUserAndGetTokensArgs,
+  {email, password, name: displayName, verifyBetterAuth}: SeedUserViaSignUpArgs,
 ): Promise<{userId: Id<'users'>; email: string}> {
   // Get the Convex site URL for Better Auth HTTP endpoints (port 3211)
   const convexSiteUrl =
@@ -166,7 +161,7 @@ export async function seedUserAndGetTokensImpl(
   }
 
   if (!signUpResult.ok) {
-    logger.warn('testing_functions', '[seedUserAndGetTokens] Sign-up failed', {
+    logger.warn('testing_functions', '[seedUserViaSignUp] Sign-up failed', {
       email,
       status: signUpResult.status,
       responseBody: signUpResult.responseBody,
@@ -274,8 +269,8 @@ export async function seedUserAndGetTokensImpl(
  *
  * PROTECTED: Only callable when IS_TEST env var is set.
  */
-export const seedUserAndGetTokens = testingAction({
-  args: seedUserAndGetTokensArgsValidator,
-  returns: seedUserAndGetTokensResultValidator,
-  handler: seedUserAndGetTokensImpl,
+export const seedUserViaSignUp = testingAction({
+  args: seedUserViaSignUpArgsValidator,
+  returns: seedUserViaSignUpResultValidator,
+  handler: seedUserViaSignUpImpl,
 });
