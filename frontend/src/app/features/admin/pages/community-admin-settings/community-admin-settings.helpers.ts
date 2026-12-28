@@ -236,12 +236,27 @@ export function shouldShowScannerSearchEmptyState(args: {
   trimmedTerm: string;
   resultsAreCurrent: boolean;
   resultCount: number;
+  searchCapped?: boolean;
 }): boolean {
   return (
     shouldShowScannerSearchPanel(args.trimmedTerm) &&
     !isScannerSearchEmailLike(args.trimmedTerm) &&
     args.resultsAreCurrent &&
-    args.resultCount === 0
+    args.resultCount === 0 &&
+    !args.searchCapped
+  );
+}
+
+/** Whether to warn that the member search was cut short before checking everyone. */
+export function shouldShowScannerSearchCapped(args: {
+  trimmedTerm: string;
+  resultsAreCurrent: boolean;
+  searchCapped: boolean;
+}): boolean {
+  return (
+    shouldShowScannerSearchPanel(args.trimmedTerm) &&
+    args.resultsAreCurrent &&
+    args.searchCapped
   );
 }
 
@@ -337,6 +352,7 @@ export class ScannerSearchState<TCandidate, TUserId> {
       debouncedTerm: WritableSignal<string>;
       debounce: DebounceTimer;
       results: Signal<TCandidate[]>;
+      searchCapped: Signal<boolean>;
       /**
        * True only when `results` correspond to the currently-visible term AND
        * the currently-selected organizer. `injectQuery` retains the previous
@@ -388,6 +404,14 @@ export class ScannerSearchState<TCandidate, TUserId> {
       trimmedTerm: this.trimmedSearch(),
       resultsAreCurrent: this.deps.resultsAreCurrent(),
       resultCount: this.deps.results().length,
+      searchCapped: this.deps.searchCapped(),
+    }),
+  );
+  readonly showSearchCapped = computed(() =>
+    shouldShowScannerSearchCapped({
+      trimmedTerm: this.trimmedSearch(),
+      resultsAreCurrent: this.deps.resultsAreCurrent(),
+      searchCapped: this.deps.searchCapped(),
     }),
   );
   readonly activeDescendant = computed<string | null>(() => {

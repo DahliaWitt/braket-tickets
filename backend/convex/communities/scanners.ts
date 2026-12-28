@@ -1,7 +1,10 @@
 import {v} from 'convex/values';
 import {mutation, query} from '../_generated/server';
 import {eventWithPosterUrlValidator} from '../lib/events/validators';
-import {communityUserRowValidator} from '../lib/users/validators';
+import {
+  communityUserRowValidator,
+  communityUserSearchResultValidator,
+} from '../lib/users/validators';
 import {
   grantCommunityScanner,
   hasAnyAssignment as hasAnyScannerAssignment,
@@ -31,7 +34,7 @@ export const listByCommunity = query({
 
 export const searchGrantCandidates = query({
   args: {organizerId: v.id('organizers'), searchTerm: v.string()},
-  returns: v.array(communityUserRowValidator),
+  returns: communityUserSearchResultValidator,
   handler: async (ctx, args) => searchScannerGrantCandidates(ctx, args),
 });
 
