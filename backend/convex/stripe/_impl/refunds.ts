@@ -22,7 +22,6 @@ import {
   resolveExpandedBalanceTransaction,
 } from './settlement';
 
-type RefundSyncCtx = Pick<ActionCtx, 'runMutation'>;
 type RefundedOrder = Pick<
   Doc<'ticket_orders'>,
   '_id' | 'connectedAccountId'
@@ -52,6 +51,7 @@ function snapshotStatus(
 
 function toSnapshot(refund: Stripe.Refund): StripeRefundSnapshot {
   const taken = resolveExpandedBalanceTransaction(refund.balance_transaction);
+  const fees = taken ? extractBalanceTransactionLedgerFields(taken) : null;
   const returned = resolveExpandedBalanceTransaction(
     refund.failure_balance_transaction,
   );
@@ -66,15 +66,11 @@ function toSnapshot(refund: Stripe.Refund): StripeRefundSnapshot {
     metadataTicketIds: ticketIds ? ticketIds.split(',') : [],
     ...(requestId ? {requestId} : {}),
     ...(status === 'failed' && failureReason ? {failureReason} : {}),
-    ...(taken ? pickLedgerFields(taken) : {}),
+    processorFeeCents: fees?.processorFeeCents,
+    platformFeeCents: fees?.platformFeeCents,
+    connectedAccountNetCents: fees?.connectedAccountNetCents,
     ...(returned ? {returnedNetCents: returned.net} : {}),
   };
-}
-
-function pickLedgerFields(balanceTransaction: Stripe.BalanceTransaction) {
-  const {processorFeeCents, platformFeeCents, connectedAccountNetCents} =
-    extractBalanceTransactionLedgerFields(balanceTransaction);
-  return {processorFeeCents, platformFeeCents, connectedAccountNetCents};
 }
 
 /**
@@ -82,7 +78,7 @@ function pickLedgerFields(balanceTransaction: Stripe.BalanceTransaction) {
  * whether one is still missing the fee details Stripe adds a moment later.
  */
 export async function syncOrderRefundsFromStripe(
-  ctx: RefundSyncCtx,
+  ctx: Pick<ActionCtx, 'runMutation'>,
   stripe: Stripe,
   order: RefundedOrder,
 ): Promise<{isMissingBalance: boolean}> {

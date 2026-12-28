@@ -2,6 +2,7 @@ import {Migrations} from '@convex-dev/migrations';
 import {components, internal} from './_generated/api';
 import type {DataModel} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
+import {stripePool} from './lib/resilience';
 import {normalizeEmailOrNull} from './lib/validation';
 import {getEventCheckInCount} from './lib/events/check_in_counter';
 import {countOrganizerMembersExactFromAuthz} from './lib/authz';
@@ -357,6 +358,22 @@ export const clearOrganizerUserDirectoryMembershipPropagations =
   });
 
 /**
+ * Moves every connected organizer to daily payouts by Stripe. Remove with the
+ * old payout code.
+ */
+export const startDailyPayouts = migrations.define({
+  table: 'organizers',
+  migrateOne: async (ctx, organizer) => {
+    if (!organizer.stripeConnectedAccountId) return;
+    await stripePool.enqueueAction(
+      ctx,
+      internal.stripe.actions.startDailyPayouts,
+      {organizerId: organizer._id},
+    );
+  },
+});
+
+/**
  * Safe, idempotent migrations run automatically after `pnpm convex deploy`
  * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
  * tracks completion per migration, so subsequent deploys skip finished entries.
@@ -369,6 +386,7 @@ export const runPostDeployMigrations = migrations.runner([
   internal.migrations.clearOrganizerUserDirectory,
   internal.migrations.clearOrganizerUserDirectoryRebuilds,
   internal.migrations.clearOrganizerUserDirectoryMembershipPropagations,
+  internal.migrations.startDailyPayouts,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */

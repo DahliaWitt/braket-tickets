@@ -3,8 +3,7 @@ import {convexTest} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
-import {appendFinancialEvent} from '../lib/orders/financial_events';
-import {insertSeedCapturedOrder, insertSeedOrderRow} from '../testing/orders';
+import {insertSeedCapturedOrder} from '../testing/orders';
 import {insertSeedPayoutBatch} from '../testing/stripe';
 
 /**
@@ -539,116 +538,6 @@ describe('processScheduledPayouts — Connect account branch', () => {
         .collect(),
     );
     expect(batches).toHaveLength(0);
-  });
-
-  it('holds payouts while a refund on the account is unpaid, then pays what is left', async () => {
-    const connectedAccountId = 'acct_unpaid_refund';
-    const t = convexTest();
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Unpaid Refund Org',
-        slug: 'unpaid-refund-org',
-        stripeConnectedAccountId: connectedAccountId,
-        stripeOnboardingStatus: 'complete',
-        stripeChargesEnabled: true,
-        stripePayoutsEnabled: true,
-        status: 'published',
-      },
-    );
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Unpaid Refund Event',
-      price: 2500,
-      totalTickets: 100,
-      date: '2020-01-01T00:00:00.000Z',
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Admin',
-      email: 'admin@example.com',
-      isRootAdmin: true,
-    });
-    // Two $25 sales with 2400¢ net each. The second one is refunded.
-    const refundedOrderId = await t.run(async (ctx) => {
-      await seedCapturedLedgerRow(ctx, eventId, connectedAccountId);
-      const orderId = await insertSeedOrderRow(ctx, {
-        eventId,
-        userId: adminId,
-        amountCents: 2500,
-        state: 'completed',
-        connectedAccountId,
-        stripePaymentIntentId: 'pi_unpaid_refund',
-      });
-      await appendFinancialEvent(ctx.db, {
-        orderId,
-        eventId,
-        kind: 'payment_captured',
-        amountCents: 2500,
-        connectedAccountId,
-        connectedAccountNetCents: 2400,
-      });
-      return orderId;
-    });
-    await t.mutation(api.testing.tickets.seedTicket, {
-      userId: adminId,
-      eventId,
-      orderId: refundedOrderId,
-      status: 'valid',
-      tier: 'regular',
-    });
-    /** Runs the payout job with the ledger and the Stripe balance agreeing. */
-    const runPayouts = async (balanceCents: number) => {
-      balanceRetrieveMock.mockResolvedValue({
-        available: [{amount: balanceCents, currency: 'usd'}],
-        pending: [],
-      });
-      await t.action(internal.stripe.actions.processScheduledPayouts, {});
-    };
-
-    const {requestId} = await t.mutation(
-      internal.orders.refund_requests.openAdminRefund,
-      {orderId: refundedOrderId, scope: {kind: 'all'}, requestedBy: adminId},
-    );
-    await runPayouts(4800);
-    expect(payoutsCreateMock).not.toHaveBeenCalled();
-
-    const refund = {
-      stripeRefundId: 're_unpaid',
-      amountCents: 2500,
-      requestId: requestId!,
-      metadataTicketIds: [],
-    };
-    for (const status of ['pending', 'failed'] as const) {
-      await t.mutation(internal.orders.refund_requests.syncStripeRefunds, {
-        orderId: refundedOrderId,
-        refunds: [{...refund, status}],
-      });
-      await runPayouts(4800);
-      expect(payoutsCreateMock).not.toHaveBeenCalled();
-    }
-
-    // A dashboard refund of the same amount makes the failed one good.
-    await t.mutation(internal.orders.refund_requests.syncStripeRefunds, {
-      orderId: refundedOrderId,
-      refunds: [
-        {...refund, status: 'failed'},
-        {
-          stripeRefundId: 're_paid',
-          status: 'succeeded',
-          amountCents: 2500,
-          metadataTicketIds: [],
-          connectedAccountNetCents: -2400,
-        },
-      ],
-    });
-    await runPayouts(2400);
-    expect(payoutsCreateMock).toHaveBeenCalledTimes(1);
-    expect(payoutsCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({amount: 2400}),
-      expect.objectContaining({stripeAccount: connectedAccountId}),
-    );
   });
 
   it('pays out a drafted event with captured revenue', async () => {

@@ -40,22 +40,11 @@ crons.interval(
   {},
 );
 
-/**
- * Process Scheduled Stripe Payouts
- *
- * Runs daily to pay out event revenue to organizers via Stripe Connect.
- * Queries events that use Stripe, have passed their event date, and
- * have not yet been paid out. For each eligible event, schedules a
- * payout action that transfers available balance to the organizer's
- * connected bank account.
- *
- * @see convex/stripe/actions.ts - processScheduledPayouts for implementation
- * @see convex/stripe/connect.ts - payout eligibility helpers
- */
+/** Lets Stripe pay out the $200 it holds once resale is over. */
 crons.interval(
-  'process scheduled Stripe payouts',
-  {hours: 24},
-  internal.stripe.actions.processScheduledPayouts,
+  'release resale minimums',
+  {hours: 1},
+  internal.stripe.payouts.releaseResaleMinimums,
   {},
 );
 

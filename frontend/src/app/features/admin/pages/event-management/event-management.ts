@@ -7,11 +7,8 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
-import {DatePipe} from '@angular/common';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
-import {PAYOUT_DELAY_DAYS} from '@shared/constants';
-import {eventEndInstantMs} from '@shared/event-time';
 import {
   AdminEventsService,
   type ResaleSettingsUpdate,
@@ -51,58 +48,6 @@ const EVENT_MANAGEMENT_TABS = [
   'email',
 ] as const;
 
-export type PayoutStatusResult =
-  | {state: 'pre-event'}
-  | {state: 'pending'; payoutDate: Date}
-  | {state: 'processing'}
-  | {state: 'paid'; date: Date}
-  | {state: 'error'};
-
-/**
- * Pure function that computes the payout status for an event.
- * Extracted for testability — the component's `payoutStatus` computed signal calls this.
- *
- * Returns `null` when the event is cancelled (no payout applies). Returns
- * `{state: 'error'}` when the event's date/endDate cannot be parsed, so
- * corrupt payout data surfaces to the admin instead of silently reading as
- * "nothing to pay out."
- */
-export function computePayoutStatus(
-  event: {
-    status?: string;
-    paidOutAt?: number;
-    date: string;
-    endDate?: string;
-  },
-  now = new Date(),
-): PayoutStatusResult | null {
-  if (event.status === 'cancelled') return null;
-
-  if (event.paidOutAt) {
-    return {state: 'paid', date: new Date(event.paidOutAt)};
-  }
-
-  // The payout window opens PAYOUT_DELAY_DAYS after the event is OVER — its
-  // endDate when set — matching the backend eligibility, so a running
-  // multi-day event still reads as pre-payout.
-  const eventEndMs = eventEndInstantMs(event.date, event.endDate);
-  if (eventEndMs === null) return {state: 'error'};
-  const eventEnd = new Date(eventEndMs);
-
-  if (now < eventEnd) {
-    return {state: 'pre-event'};
-  }
-
-  const payoutDate = new Date(
-    eventEnd.getTime() + PAYOUT_DELAY_DAYS * 86400000,
-  );
-  if (now < payoutDate) {
-    return {state: 'pending', payoutDate};
-  }
-
-  return {state: 'processing'};
-}
-
 @Component({
   selector: 'app-event-management',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -125,7 +70,7 @@ export function computePayoutStatus(
     EventManagementGuestsTabComponent,
     EventManagementResaleTabComponent,
   ],
-  providers: [DatePipe, EventManagementDataService],
+  providers: [EventManagementDataService],
   templateUrl: './event-management.html',
   styleUrl: './event-management.css',
 })
@@ -134,7 +79,6 @@ export class EventManagement {
   private settlementExportService = inject(SettlementExportService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
-  private datePipe = inject(DatePipe);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
   });
@@ -355,26 +299,9 @@ export class EventManagement {
     () => this.management.summary()?.event?.resaleFeePct ?? null,
   );
 
-  readonly payoutStatus = computed(() => {
-    const event = this.management.summary()?.event;
-    if (!event) return null;
-    return computePayoutStatus(event);
-  });
-
-  readonly payoutStatusDescription = computed(() => {
-    const status = this.payoutStatus();
-    if (!status) return '';
-    switch (status.state) {
-      case 'pre-event':
-        return 'Revenue will be paid out 3 days after your event ends.';
-      case 'pending':
-        return `Funds are in the 3-day settlement period. Payout scheduled for ${this.datePipe.transform(status.payoutDate, 'mediumDate')}.`;
-      case 'processing':
-        return 'Your payout is being processed and should arrive in 1-2 business days.';
-      case 'paid':
-        return `Revenue was paid out on ${this.datePipe.transform(status.date, 'mediumDate')}.`;
-      case 'error':
-        return 'This event has an unreadable date, so its payout status cannot be determined. Contact support to repair the event before payout.';
-    }
-  });
+  readonly payoutPolicy = computed(() =>
+    this.resaleEnabled()
+      ? 'Stripe pays out your balance every business day. $200 stays in your account for resale refunds until your last resale event ends.'
+      : 'Stripe pays out your balance every business day.',
+  );
 }

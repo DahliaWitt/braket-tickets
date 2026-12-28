@@ -19,7 +19,7 @@ vi.mock('../../lib/stripe_node', () => ({
  * Pure-function coverage for the V2 account state projector.
  *
  * The live Stripe SDK integration (`createV2ConnectedAccount`,
- * `ensureManualPayoutSettings`, `checkConnectedAccountStatus`,
+ * `checkConnectedAccountStatus`,
  * `offboardConnectedAccount`) is exercised by the mocked-Stripe
  * `stripe_connect_actions.test.ts` integration suite in Task 11.
  */
@@ -124,16 +124,6 @@ describe('mapV2AccountStatus', () => {
     expect(status.chargesEnabled).toBe(true);
     expect(status.payoutsEnabled).toBe(false);
     expect(status.currentlyDue).toStrictEqual(['tos.acceptance']);
-  });
-
-  it('reports payout_settings_pending when payout schedule is not manual', () => {
-    const status = mapV2AccountStatus(
-      buildAccount({cardPaymentsStatus: 'active'}),
-      buildBalanceSettings({payoutScheduleInterval: 'daily'}),
-    );
-    expect(status.onboardingStatus).toBe('payout_settings_pending');
-    expect(status.chargesEnabled).toBe(true);
-    expect(status.payoutsEnabled).toBe(true);
   });
 
   it('reports in_progress when card_payments is pending or restricted', () => {

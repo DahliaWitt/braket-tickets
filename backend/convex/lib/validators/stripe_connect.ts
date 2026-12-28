@@ -46,9 +46,8 @@ const _payoutStateMatchesType: AssertEqual<
  *   - `not_started` — Promoter has not begun onboarding. No account exists.
  *   - `in_progress` — Embedded Account Onboarding session active; Stripe is
  *     still collecting KYC, bank details, etc.
- *   - `payout_settings_pending` — V2 account exists but manual payout schedule
- *     has not been verified via Balance Settings yet. Promoter cannot sell.
- *   - `complete` — Manual payout schedule is verified and there are no open
+ *   - `payout_settings_pending` — No longer set. Stays until old rows are gone.
+ *   - `complete` — Card payments are active and there are no open
  *     V2 requirements entries. Charge / payout capability state is cached
  *     separately on the organizer (`stripeChargesEnabled`, `stripePayoutsEnabled`).
  *   - `restricted` — Stripe added new KYC requirements after the initial

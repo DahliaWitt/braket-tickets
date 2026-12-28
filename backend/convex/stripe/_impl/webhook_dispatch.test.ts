@@ -1159,18 +1159,26 @@ describe('dispatchStripeEvent — payout routing', () => {
     expect(finalizeCalls[0]).toMatchObject({outcome: 'completed'});
   });
 
-  it('omits webhook context fields that the payout object lacks', async () => {
+  it("leaves Stripe's own payouts out of the per-event ledger", async () => {
     const {ctx, runMutation} = makeClaimingCtx();
 
-    await dispatchStripeEvent(
-      ctx,
-      payoutEvent('evt_payout_paid_bare', 'payout.paid', {id: 'po_paid_2'}),
-      NOOP_STRIPE,
-      undefined,
-    );
+    for (const type of ['payout.paid', 'payout.failed'] as const) {
+      await dispatchStripeEvent(
+        ctx,
+        payoutEvent(`evt_${type}`, type, {
+          id: 'po_stripe',
+          amount: 2_400,
+          currency: 'usd',
+          automatic: true,
+          metadata: {},
+        }),
+        NOOP_STRIPE,
+        'acct_x',
+      );
+    }
 
-    const confirmCalls = mutationCalls(runMutation, isConfirmPayout);
-    expect(confirmCalls).toStrictEqual([{stripePayoutId: 'po_paid_2'}]);
+    expect(mutationCalls(runMutation, isConfirmPayout)).toEqual([]);
+    expect(mutationCalls(runMutation, isFailPayout)).toEqual([]);
   });
 
   it('routes payout.failed to failPayout with failure message', async () => {
@@ -1182,6 +1190,7 @@ describe('dispatchStripeEvent — payout routing', () => {
         id: 'po_fail_1',
         failure_message: 'insufficient_funds',
         failure_code: null,
+        metadata: {braketBatchId: 'batch_meta_1'},
       }),
       NOOP_STRIPE,
       'acct_x',
@@ -1192,6 +1201,7 @@ describe('dispatchStripeEvent — payout routing', () => {
       {
         stripePayoutId: 'po_fail_1',
         failureReason: 'insufficient_funds',
+        metadataBatchId: 'batch_meta_1',
         connectedAccountId: 'acct_x',
       },
     ]);

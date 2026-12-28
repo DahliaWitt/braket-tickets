@@ -593,6 +593,7 @@ export declare const api: {
           stripeChargesEnabled?: boolean;
           stripeConnectedAccountId?: string;
           stripeCurrentlyDue?: Array<string>;
+          stripeHoldsResaleMinimum?: boolean;
           stripeOnboardingStatus?:
             | "not_started"
             | "in_progress"
@@ -633,6 +634,7 @@ export declare const api: {
           stripeChargesEnabled?: boolean;
           stripeConnectedAccountId?: string;
           stripeCurrentlyDue?: Array<string>;
+          stripeHoldsResaleMinimum?: boolean;
           stripeOnboardingStatus?:
             | "not_started"
             | "in_progress"
@@ -4169,6 +4171,7 @@ export declare const internal: {
           stripeChargesEnabled?: boolean;
           stripeConnectedAccountId?: string;
           stripeCurrentlyDue?: Array<string>;
+          stripeHoldsResaleMinimum?: boolean;
           stripeOnboardingStatus?:
             | "not_started"
             | "in_progress"
@@ -5446,6 +5449,20 @@ export declare const internal: {
       },
       any
     >;
+    startDailyPayouts: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
   };
   monitoring: {
     ops_health: {
@@ -6133,6 +6150,18 @@ export declare const internal: {
         { stripeConnectedAccountId: string },
         null
       >;
+      releaseResaleMinimum: FunctionReference<
+        "action",
+        "internal",
+        { organizerId: Id<"organizers"> },
+        null
+      >;
+      startDailyPayouts: FunctionReference<
+        "action",
+        "internal",
+        { organizerId: Id<"organizers"> },
+        null
+      >;
       startTicketOrderCheckoutSession: FunctionReference<
         "action",
         "internal",
@@ -6272,6 +6301,7 @@ export declare const internal: {
           stripeChargesEnabled?: boolean;
           stripeConnectedAccountId?: string;
           stripeCurrentlyDue?: Array<string>;
+          stripeHoldsResaleMinimum?: boolean;
           stripeOnboardingStatus?:
             | "not_started"
             | "in_progress"
@@ -6309,7 +6339,6 @@ export declare const internal: {
             eventId: Id<"events">;
             kind: string;
           }>;
-          hasOpenRefunds: boolean;
           inflightSubmittedCents: number;
           organizerId: Id<"organizers"> | null;
         }
@@ -6373,12 +6402,6 @@ export declare const internal: {
         { batchId: Id<"payout_batches">; stripePayoutId: string },
         null
       >;
-      markPayoutSettingsVerified: FunctionReference<
-        "mutation",
-        "internal",
-        { organizerId: Id<"organizers">; stripeConnectedAccountId: string },
-        null
-      >;
       storeConnectedAccountId: FunctionReference<
         "mutation",
         "internal",
@@ -6409,6 +6432,26 @@ export declare const internal: {
           payoutsEnabled: boolean;
           stripeConnectedAccountId: string;
         },
+        null
+      >;
+    };
+    payouts: {
+      hasUpcomingResale: FunctionReference<
+        "query",
+        "internal",
+        { organizerId: Id<"organizers"> },
+        boolean
+      >;
+      recordResaleMinimum: FunctionReference<
+        "mutation",
+        "internal",
+        { holdsMinimum: boolean; organizerId: Id<"organizers"> },
+        null
+      >;
+      releaseResaleMinimums: FunctionReference<
+        "mutation",
+        "internal",
+        {},
         null
       >;
     };

@@ -89,22 +89,6 @@ export function sumOpenRefundCents(
     .reduce((sum, request) => sum + request.amountCents, 0);
 }
 
-export async function hasOpenRefundsOnAccount(
-  db: ReadDb,
-  connectedAccountId: string,
-): Promise<boolean> {
-  for (const status of OPEN_REFUND_REQUEST_STATUSES) {
-    const open = await db
-      .query('refund_requests')
-      .withIndex('by_connectedAccountId_and_status', (q) =>
-        q.eq('connectedAccountId', connectedAccountId).eq('status', status),
-      )
-      .first();
-    if (open) return true;
-  }
-  return false;
-}
-
 /**
  * Records a refund Braket owes. Call it in the mutation that creates the debt,
  * after checking that no open request already covers it. The refund comes from

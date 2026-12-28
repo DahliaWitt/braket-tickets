@@ -48,7 +48,6 @@ import {
   createAccountSession as createAccountSessionSdk,
   createV2AccountOnboardingLink,
   createV2ConnectedAccount,
-  ensureManualPayoutSettings,
   ensurePaymentMethodDomain,
   checkConnectedAccountStatus,
 } from './accounts';
@@ -64,6 +63,7 @@ import {
   computeLedgerTrustGate,
 } from './payouts';
 import {PENDING_BATCH_RECOVERY_AGE_MS} from './connect';
+import {holdResaleMinimum} from './payout_settings';
 import {
   isChargeBalanceTransactionUnavailableError,
   recordPaymentCaptured,
@@ -581,6 +581,7 @@ export async function startTicketOrderCheckoutSessionImpl(
           'Order was opened under a different Stripe account. Please restart checkout.',
         );
       }
+      if (event.resaleEnabled) await holdResaleMinimum(ctx, organizer);
     }
   }
   // Freeze Stripe request parameters transactionally before creating the
@@ -1050,13 +1051,9 @@ export async function createConnectedAccountImpl(
       await ctx.runMutation(internal.stripe.connect.storeConnectedAccountId, {
         organizerId: args.organizerId,
         stripeConnectedAccountId: connectedAccountId,
-        onboardingStatus: 'payout_settings_pending',
+        onboardingStatus: 'in_progress',
       });
     }
-    await ctx.runMutation(internal.stripe.connect.markPayoutSettingsVerified, {
-      organizerId: args.organizerId,
-      stripeConnectedAccountId: connectedAccountId,
-    });
     return {
       stripeConnectedAccountId: connectedAccountId,
       alreadyExists: !!existing,
@@ -1094,33 +1091,9 @@ export async function createConnectedAccountImpl(
     await ctx.runMutation(internal.stripe.connect.storeConnectedAccountId, {
       organizerId: args.organizerId,
       stripeConnectedAccountId: connectedAccountId,
-      onboardingStatus: 'payout_settings_pending',
+      onboardingStatus: 'in_progress',
     });
   }
-
-  const {payoutScheduleVerified} = await withRetry(
-    () => ensureManualPayoutSettings(connectedAccountId),
-    {
-      onRetry: (attempt, error) => {
-        logger.warn(
-          'stripe',
-          `Manual payout settings retry ${attempt}`,
-          summarizeStripeError(error),
-        );
-      },
-    },
-  );
-  if (!payoutScheduleVerified) {
-    throwAppError(
-      'STRIPE_PAYOUT_SETTINGS_NOT_VERIFIED',
-      'Stripe account was created, but manual payout schedule was not verified.',
-    );
-  }
-
-  await ctx.runMutation(internal.stripe.connect.markPayoutSettingsVerified, {
-    organizerId: args.organizerId,
-    stripeConnectedAccountId: connectedAccountId,
-  });
 
   // Register the platform domain on the connected account so Apple Pay and
   // Google Pay appear in Embedded Checkout for direct-charge sessions.
@@ -1609,13 +1582,6 @@ async function processAccountPayout(
     },
   );
   if (!bundle.organizerId || bundle.events.length === 0) {
-    return;
-  }
-  // Money leaving now could be the money a buyer or seller is still owed.
-  if (bundle.hasOpenRefunds) {
-    logger.warn('stripe', 'Payout held until open refunds are paid', {
-      connectedAccountId: args.connectedAccountId,
-    });
     return;
   }
 

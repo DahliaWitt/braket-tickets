@@ -64,7 +64,7 @@ It needs `STRIPE_SECRET_KEY` (an `sk_test_` key) and `STRIPE_SANDBOX_CONNECTED_A
 
 - Platform and direct-charge tests repeat the same creation request, check the session ID and expire the session. The direct-charge test also checks retrieval on the wrong account.
 
-- Stripe accepts the manual payout schedule that `ensureManualPayoutSettings` sets on every new connected account.
+- Stripe accepts daily payouts and the $200 minimum in one call, and clears the minimum again.
 - `checkConnectedAccountStatus` reads the fully onboarded account as `complete`, with charges and payouts enabled. A failure here means the Stripe V2 account response changed, for example after a `stripe` SDK upgrade changed the default API version, or the shared account lost its onboarding.
 
 V2 event signature verification and the organizer sync are tested offline in `backend/convex/stripe/v2_event_notifications.test.ts`.

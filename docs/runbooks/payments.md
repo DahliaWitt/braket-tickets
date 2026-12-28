@@ -255,7 +255,7 @@ Every refund Braket owes is a row in `refund_requests`, written before Stripe is
 | `failed`    | Stripe will not pay it. **The money is still owed**                                           | Nothing. An operator has to act                                                 |
 | `closed`    | Nothing is owed on this row: another refund replaced it, or Stripe refused an admin's request | Nothing                                                                         |
 
-While a buyer refund is `queued`, `pending` or `failed`, its tickets can't be checked in, listed for resale or refunded again. Scheduled payouts for that connected account also wait.
+While a buyer refund is `queued`, `pending` or `failed`, its tickets can't be checked in, listed for resale or refunded again.
 
 The alert fires for any `failed` row, a `queued` row older than an hour and a `pending` row older than three days.
 

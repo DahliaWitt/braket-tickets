@@ -5,7 +5,6 @@ import {PAYOUT_BATCH_SIZE} from '../../lib/constants';
 import {
   getAppErrorMessage,
   throwAppError,
-  throwInvalidState,
   throwNotFound,
 } from '../../lib/errors';
 import {guardEmailDedup} from '../../lib/email_dedup';
@@ -13,7 +12,6 @@ import {formatEmailUsdCents} from '../../lib/email/format_usd';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {payoutSentTemplate} from '../../email/templates';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
-import {hasOpenRefundsOnAccount} from '../../lib/payments/refund_requests';
 import {isOrganizerPayoutReady} from '../../lib/stripe_connect_state';
 import {computeEventSettlements} from './payouts';
 import {eventEndInstantMs} from '@shared/event-time';
@@ -169,25 +167,6 @@ export async function storeConnectedAccountIdImpl(
   return null;
 }
 
-export async function markPayoutSettingsVerifiedImpl(
-  ctx: WriteCtx,
-  args: {organizerId: Id<'organizers'>; stripeConnectedAccountId: string},
-): Promise<null> {
-  const organizer = await ctx.db.get('organizers', args.organizerId);
-  if (!organizer) {
-    throwNotFound('Organizer');
-  }
-  if (organizer.stripeConnectedAccountId !== args.stripeConnectedAccountId) {
-    throwInvalidState(
-      'Connected account mismatch — refusing to mark payout settings verified',
-    );
-  }
-  await ctx.db.patch('organizers', args.organizerId, {
-    stripeOnboardingStatus: 'in_progress',
-  });
-  return null;
-}
-
 export async function updateOrganizerFromStripeAccountImpl(
   ctx: WriteCtx,
   args: {
@@ -239,7 +218,6 @@ export async function getSettlementDataForAccountImpl(
       financialEvents: [],
       confirmedAllocations: [],
       inflightSubmittedCents: 0,
-      hasOpenRefunds: false,
     };
   }
 
@@ -368,10 +346,6 @@ export async function getSettlementDataForAccountImpl(
       amountCents: a.amountCents,
     })),
     inflightSubmittedCents,
-    hasOpenRefunds: await hasOpenRefundsOnAccount(
-      ctx.db,
-      args.stripeConnectedAccountId,
-    ),
   };
 }
 

@@ -18,6 +18,7 @@ type CommunityViewerDoc = Omit<
   | 'stripeChargesEnabled'
   | 'stripePayoutsEnabled'
   | 'stripeCurrentlyDue'
+  | 'stripeHoldsResaleMinimum'
 >;
 type CommunityViewerWithLogoUrl = CommunityViewerDoc & {
   logoUrl?: string;
@@ -45,6 +46,7 @@ function toCommunityViewerWithLogoUrl(
     stripeChargesEnabled: _stripeChargesEnabled,
     stripePayoutsEnabled: _stripePayoutsEnabled,
     stripeCurrentlyDue: _stripeCurrentlyDue,
+    stripeHoldsResaleMinimum: _stripeHoldsResaleMinimum,
     ...viewerCommunity
   } = community;
 

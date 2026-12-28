@@ -18,7 +18,6 @@ import {
   listPlatformOrganizerEligibleEventIdsImpl,
   markEventPaidOutImpl,
   markPayoutBatchSubmittedImpl,
-  markPayoutSettingsVerifiedImpl,
   storeConnectedAccountIdImpl,
   updateOrganizerFromStripeAccountImpl,
 } from './_impl/connect';
@@ -40,17 +39,6 @@ export const storeConnectedAccountId = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     return await storeConnectedAccountIdImpl(ctx, args);
-  },
-});
-
-export const markPayoutSettingsVerified = internalMutation({
-  args: {
-    organizerId: v.id('organizers'),
-    stripeConnectedAccountId: v.string(),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    return await markPayoutSettingsVerifiedImpl(ctx, args);
   },
 });
 
@@ -97,7 +85,6 @@ export const getSettlementDataForAccount = internalQuery({
       }),
     ),
     inflightSubmittedCents: v.number(),
-    hasOpenRefunds: v.boolean(),
   }),
   handler: async (ctx, args) => {
     return await getSettlementDataForAccountImpl(ctx, args);

@@ -868,30 +868,27 @@ Event cancellation is not part of the current canonical release coverage. The ba
 
 - Backend: [payments/refunds.ts](backend/convex/payments/refunds.ts) (`refund`, `forceRefundAll`, `refundTicket`)
 
-### 6.10 Receive scheduled payouts
+### 6.10 Receive payouts
 
 **Who**: connected organizers (one per community, except the platform organizer).
-**Criticality**: revenue. This is the moment money actually leaves the platform and lands in the organizer's bank account.
-**Entry points**: scheduled cron, Stripe webhook on payout events.
-**Successful outcome**: the organizer receives a payout for each eligible event. They get an email when the payout is sent.
+**Criticality**: revenue. This is the moment money lands in the organizer's bank account.
+**Entry points**: none. Stripe does it.
+**Successful outcome**: the organizer's available Stripe balance reaches their bank every business day.
 
 **Path**
 
-1. A daily cron runs `processScheduledPayouts`. It identifies events that have ended and have not yet been paid out.
-2. For each eligible event, a payout intent is created and submitted to Stripe.
-3. Stripe processes the transfer. Webhooks confirm or fail.
-4. On success, the event is marked paid out and an email is sent to the organizer.
+1. Stripe pays out the available balance.
+2. While the organizer has a resale event coming up, Stripe holds back $200 for resale refunds.
+3. The $200 is released after their last resale event ends, and goes out with the next payout.
 
 **Failure modes**
 
-- Stripe Connect onboarding enforces manual payout schedule before marking an account verified (`ensureManualPayoutSettings` in [stripe/\_impl/actions.ts](backend/convex/stripe/_impl/actions.ts)). If verification failed, onboarding throws `STRIPE_PAYOUT_SETTINGS_NOT_VERIFIED` and the account isn't usable for selling. Drift after verification (e.g. manual changes in the Stripe dashboard) would degrade the cron's behavior; per-account errors are caught and logged rather than failing the whole batch.
-- Insufficient available balance (unsettled charges): the payout for that event is deferred until balance is available.
+- The bank rejects a payout: the money stays in the organizer's Stripe balance, Braket alerts an operator, and the organizer updates their bank account in settings.
+- Refunds are larger than the balance: Stripe debits the organizer's bank account.
 
 **Code anchors**
 
-- Cron: [crons.ts](backend/convex/crons.ts)
-- Backend: [stripe/actions.ts](backend/convex/stripe/actions.ts) (`processScheduledPayouts`), [stripe/\_impl/connect.ts](backend/convex/stripe/_impl/connect.ts)
-- Email: `payoutSentTemplate` in [email/templates.ts](backend/convex/email/templates.ts)
+- Backend: [stripe/payouts.ts](backend/convex/stripe/payouts.ts), [stripe/\_impl/payout_settings.ts](backend/convex/stripe/_impl/payout_settings.ts)
 
 ---
 

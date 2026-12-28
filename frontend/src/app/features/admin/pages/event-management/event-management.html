@@ -189,29 +189,12 @@
       </div>
     }
 
-    <!-- Payout Status Banner -->
-    @if (payoutStatus(); as status) {
+    @if (management.summary()?.event?.status !== 'cancelled') {
       <z-alert
-        [zType]="
-          status.state === 'paid'
-            ? 'success'
-            : status.state === 'error'
-              ? 'warning'
-              : 'info'
-        "
+        zType="info"
         zAppearance="soft"
-        [zTitle]="
-          status.state === 'paid'
-            ? 'Paid Out'
-            : status.state === 'pending'
-              ? 'Payout Scheduled'
-              : status.state === 'processing'
-                ? 'Payout Processing'
-                : status.state === 'error'
-                  ? 'Payout Needs Attention'
-                  : 'Payout Policy'
-        "
-        [zDescription]="payoutStatusDescription()"
+        zTitle="Payout Policy"
+        [zDescription]="payoutPolicy()"
       />
     }
 

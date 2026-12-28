@@ -1141,6 +1141,7 @@ export type DataModel = {
       stripeChargesEnabled?: boolean;
       stripeConnectedAccountId?: string;
       stripeCurrentlyDue?: Array<string>;
+      stripeHoldsResaleMinimum?: boolean;
       stripeOnboardingStatus?:
         | "not_started"
         | "in_progress"
@@ -1175,6 +1176,7 @@ export type DataModel = {
       | "stripeChargesEnabled"
       | "stripeConnectedAccountId"
       | "stripeCurrentlyDue"
+      | "stripeHoldsResaleMinimum"
       | "stripeOnboardingStatus"
       | "stripePayoutsEnabled"
       | "vettingQuestions"
@@ -1188,6 +1190,10 @@ export type DataModel = {
       by_slug: ["slug", "_creationTime"];
       by_stripeConnectedAccountId: [
         "stripeConnectedAccountId",
+        "_creationTime",
+      ];
+      by_stripeHoldsResaleMinimum: [
+        "stripeHoldsResaleMinimum",
         "_creationTime",
       ];
     };
@@ -1330,11 +1336,6 @@ export type DataModel = {
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
-      by_connectedAccountId_and_status: [
-        "connectedAccountId",
-        "status",
-        "_creationTime",
-      ];
       by_eventId_and_status: ["eventId", "status", "_creationTime"];
       by_listingId: ["listingId", "_creationTime"];
       by_orderId: ["orderId", "_creationTime"];

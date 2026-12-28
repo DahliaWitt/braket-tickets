@@ -15,7 +15,7 @@ import type {RichTextEditorComponent} from '@/features/admin/components/rich-tex
 import {ConvexError} from 'convex/values';
 import {of} from 'rxjs';
 import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
-import {EventManagement, computePayoutStatus} from './event-management';
+import {EventManagement} from './event-management';
 import {EventManagementHarness} from './event-management.harness';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
@@ -1467,106 +1467,5 @@ describe('EventManagement', () => {
       );
       expect(fixture.componentInstance.errorMessage()).toBeNull();
     });
-  });
-});
-
-// ── Pure-function tests — no TestBed required ──────────────────────────────
-
-describe('computePayoutStatus', () => {
-  const baseEvent = {
-    status: 'published' as const,
-    date: '2025-01-10',
-  };
-
-  it('returns null when event is cancelled', () => {
-    expect(computePayoutStatus({...baseEvent, status: 'cancelled'})).toBeNull();
-  });
-
-  it('returns {state: "paid"} with a Date when paidOutAt is set', () => {
-    const paidOutAt = new Date(2025, 0, 15).getTime(); // Jan 15 2025
-    const result = computePayoutStatus({...baseEvent, paidOutAt});
-    expect(result).toEqual({state: 'paid', date: new Date(paidOutAt)});
-  });
-
-  it('returns {state: "pre-event"} when the current time is before the event date', () => {
-    // Event is in the future relative to the injected `now`
-    const futureEvent = {...baseEvent, date: '2030-06-15'};
-    const now = new Date(2030, 5, 14); // June 14 2030 — one day before the event
-    expect(computePayoutStatus(futureEvent, now)).toEqual({state: 'pre-event'});
-  });
-
-  it('returns {state: "pending"} when within 3 days after the event', () => {
-    // Legacy date-only event date resolves to Jan 10 midnight in the event timezone.
-    const now = new Date('2025-01-12T08:00:00.000Z');
-    const result = computePayoutStatus({...baseEvent, date: '2025-01-10'}, now);
-    expect(result).not.toBeNull();
-    expect(result?.state).toBe('pending');
-    if (result?.state === 'pending') {
-      const expectedPayoutDate = new Date(
-        new Date('2025-01-10T08:00:00.000Z').getTime() + 3 * 86400000,
-      );
-      expect(result.payoutDate).toEqual(expectedPayoutDate);
-    }
-  });
-
-  it('returns {state: "error"} for invalid event dates', () => {
-    expect(
-      computePayoutStatus({...baseEvent, date: '2025-02-31'}, new Date()),
-    ).toEqual({state: 'error'});
-  });
-
-  it('returns {state: "error"} for a corrupt endDate rather than keying off the start', () => {
-    // A valid past start with a malformed end must fail closed — surfacing an
-    // error state, never a start-based "processing" that would release funds.
-    const result = computePayoutStatus(
-      {
-        status: 'published',
-        date: '2025-01-01T20:00:00.000Z',
-        endDate: '2025-02-31T20:00:00.000Z',
-      },
-      new Date('2025-06-01T00:00:00.000Z'),
-    );
-    expect(result).toEqual({state: 'error'});
-  });
-
-  it('returns {state: "pending"} at the boundary (exactly 3 days have not elapsed yet)', () => {
-    // Event: Jan 10 midnight; payoutDate: Jan 13 midnight; now: just before Jan 13 midnight
-    const eventDate = new Date(2025, 0, 10);
-    const justBeforePayoutDate = new Date(
-      eventDate.getTime() + 3 * 86400000 - 1,
-    );
-    const result = computePayoutStatus(
-      {...baseEvent, date: eventDate.toISOString()},
-      justBeforePayoutDate,
-    );
-    expect(result?.state).toBe('pending');
-  });
-
-  it('returns {state: "processing"} exactly at the payout date boundary', () => {
-    // now === payoutDate: the window has closed
-    const eventDate = new Date(2025, 0, 10);
-    const exactPayoutDate = new Date(eventDate.getTime() + 3 * 86400000);
-    const result = computePayoutStatus(
-      {...baseEvent, date: eventDate.toISOString()},
-      exactPayoutDate,
-    );
-    expect(result?.state).toBe('processing');
-  });
-
-  it('keys the payout window off endDate for a running multi-day event', () => {
-    const multiDay = {
-      status: 'published' as const,
-      date: '2025-01-01T20:00:00.000Z',
-      endDate: '2025-01-08T20:00:00.000Z',
-    };
-    // Three days after the start but before the end: still pre-payout, even
-    // though the naive start+delay window would already be "processing".
-    expect(
-      computePayoutStatus(multiDay, new Date('2025-01-04T20:00:00.000Z')),
-    ).toEqual({state: 'pre-event'});
-    // Four days after the end: the window has fully elapsed.
-    expect(
-      computePayoutStatus(multiDay, new Date('2025-01-12T20:00:00.000Z')),
-    ).toEqual({state: 'processing'});
   });
 });
