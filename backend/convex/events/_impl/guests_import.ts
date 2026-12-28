@@ -1,20 +1,20 @@
+import {GUEST_TYPES, type GuestType} from '@shared/domain/guest-type';
+import {
+  MAX_GUEST_NOTES_LENGTH,
+  nameEmailDedupKey,
+  trimmedOrUndefined,
+} from '@shared/domain/import-rules';
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {requireEventForEdit} from '../../lib/access';
 import {recordAuditLog} from '../../lib/audit_log';
 import {
-  MAX_GUEST_EMAIL_LENGTH,
-  MAX_GUEST_NAME_LENGTH,
-  MAX_GUEST_NOTES_LENGTH,
-  emailHasAtSign,
-} from '../../lib/validation';
-import {GUEST_TYPES, type GuestType} from '../../lib/validators/guests';
-import {
   assertBatchSizeWithinCap,
   assertEventImportCapNotExceeded,
   findExistingImportBatch,
   insertImportBatch,
-  nameEmailDedupKey,
+  nameOrEmailReason,
+  tooLongReason,
 } from '../../lib/imports/bulk';
 import type {
   ImportBatchResult,
@@ -43,8 +43,6 @@ type NormalizedGuestRow = {
   notes?: string;
 };
 
-const GUEST_TYPE_SET = new Set<string>(GUEST_TYPES);
-
 /**
  * Validates a single guest row against the shared field rules. Returns a
  * normalized row on success or a per-row reason on failure. Reasons never echo
@@ -56,47 +54,17 @@ function validateGuestRow(
   | {ok: true; name: string; email?: string; type: GuestType; notes?: string}
   | {ok: false; reason: string} {
   const name = row.name.trim();
-  if (name.length === 0) {
-    return {ok: false, reason: 'name is required'};
-  }
-  if (name.length > MAX_GUEST_NAME_LENGTH) {
-    return {
-      ok: false,
-      reason: `name exceeds ${MAX_GUEST_NAME_LENGTH} characters`,
-    };
-  }
+  const email = trimmedOrUndefined(row.email);
+  const notes = trimmedOrUndefined(row.notes);
+  const reason =
+    nameOrEmailReason(name, email) ??
+    tooLongReason('notes exceed', notes, MAX_GUEST_NOTES_LENGTH);
+  if (reason) return {ok: false, reason};
 
-  const email = row.email?.trim() ? row.email.trim() : undefined;
-  if (email !== undefined) {
-    if (email.length > MAX_GUEST_EMAIL_LENGTH) {
-      return {
-        ok: false,
-        reason: `email exceeds ${MAX_GUEST_EMAIL_LENGTH} characters`,
-      };
-    }
-    if (!emailHasAtSign(email)) {
-      return {ok: false, reason: 'email is invalid'};
-    }
-  }
-
-  const notes = row.notes?.trim() ? row.notes.trim() : undefined;
-  if (notes !== undefined && notes.length > MAX_GUEST_NOTES_LENGTH) {
-    return {
-      ok: false,
-      reason: `notes exceed ${MAX_GUEST_NOTES_LENGTH} characters`,
-    };
-  }
-
-  const rawType = row.type?.trim();
-  let type: GuestType;
-  if (!rawType) {
-    // Missing type column or empty cell defaults to `guest`.
-    type = 'guest';
-  } else if (GUEST_TYPE_SET.has(rawType)) {
-    type = rawType as GuestType;
-  } else {
-    return {ok: false, reason: 'invalid guest type'};
-  }
+  // Missing type column or empty cell defaults to `guest`.
+  const rawType = trimmedOrUndefined(row.type) ?? 'guest';
+  const type = GUEST_TYPES.find((guestType) => guestType === rawType);
+  if (!type) return {ok: false, reason: 'invalid guest type'};
 
   return {ok: true, name, email, type, notes};
 }

@@ -29,14 +29,14 @@ export const syncUser = internalMutation({
 
 export const backfillAuthUserLinks = internalMutation({
   args: {
-    cursor: v.optional(v.union(v.string(), v.null())),
+    cursor: v.optional(v.nullable(v.string())),
   },
   returns: v.object({
     processed: v.number(),
     linked: v.number(),
     skipped: v.number(),
     collisions: v.number(),
-    continueCursor: v.union(v.string(), v.null()),
+    continueCursor: v.nullable(v.string()),
     isDone: v.boolean(),
     collisionSample: v.array(v.string()),
   }),

@@ -20,14 +20,15 @@ describe('buildPreview partitioning', () => {
   it('partitions valid, invalid, and duplicate rows', () => {
     const parsed = parse(
       GUEST_IMPORT_CONFIG,
-      'Name,Email\nzoe,zoe@example.test\n,missing-name\nsam,not-an-email',
+      'Name,Email\nzoe example,zoe@example.test\n,missing-name\nsam,not-an-email\nZoe  Example,zoe@example.test',
     );
     const preview = buildPreview(parsed.rows, GUEST_IMPORT_CONFIG, {
       dedupMode: 'skip',
     });
     expect(preview.counts.valid).toBe(1);
     expect(preview.counts.invalid).toBe(2);
-    expect(preview.counts.total).toBe(3);
+    expect(preview.counts.duplicate).toBe(1);
+    expect(preview.counts.total).toBe(4);
   });
 
   it('reports the missing-name reason on the invalid row', () => {
@@ -169,7 +170,7 @@ describe('buildPreview partitioning', () => {
       );
       const preview = buildPreview(parsed.rows, BUYER_IMPORT_CONFIG, {
         dedupMode: 'skip',
-        existingWeakKeys: new Set(['doe jane jane@example.test']),
+        existingWeakKeys: new Set(['doe jane\u0000jane@example.test']),
       });
       expect(preview.rows[0].partition).toBe('valid');
       expect(

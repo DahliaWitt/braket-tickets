@@ -163,7 +163,7 @@ async function loadCompletedOrderForRefund(
 
 export const getOrderFinancialInternal = internalQuery({
   args: {orderId: v.id('ticket_orders')},
-  returns: v.union(orderFinancialResultValidator, v.null()),
+  returns: v.nullable(orderFinancialResultValidator),
   handler: async (ctx, args) => {
     const financial = await loadOrderFinancial(ctx.db, args.orderId);
     if (!financial) return null;
@@ -184,7 +184,7 @@ export const getOrderFinancialInternal = internalQuery({
 // refund actions on community-admin access (not just root-admin).
 export const _getOrderOrganizer = internalQuery({
   args: {orderId: v.id('ticket_orders')},
-  returns: v.union(v.id('organizers'), v.null()),
+  returns: v.nullable(v.id('organizers')),
   handler: async (ctx, args) => {
     const order = await ctx.db.get('ticket_orders', args.orderId);
     if (!order) return null;
@@ -197,7 +197,7 @@ export const _getOrderOrganizer = internalQuery({
 // `requireRefundTicketAction` for single-ticket refund authz.
 export const _getTicketOrderId = internalQuery({
   args: {ticketId: v.id('tickets')},
-  returns: v.union(v.id('ticket_orders'), v.null()),
+  returns: v.nullable(v.id('ticket_orders')),
   handler: async (ctx, args) => {
     const ticket = await ctx.db.get('tickets', args.ticketId);
     return ticket?.orderId ?? null;
@@ -206,7 +206,7 @@ export const _getTicketOrderId = internalQuery({
 
 /**
  * Calculates refund amount for a single ticket.
- * Returns per-ticket price based on order amount / quantity.
+ * Returns the ticket's share of the order total, up to what is left to refund.
  */
 export const calculateSingleTicketRefund = internalQuery({
   args: {ticketId: v.id('tickets')},

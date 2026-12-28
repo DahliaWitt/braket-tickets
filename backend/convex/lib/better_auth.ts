@@ -595,6 +595,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      revokeSessionsOnPasswordReset: true,
       password: {
         // Offload scrypt to the Node runtime action so V8 HTTP/action workers
         // do not block on pure-JS @noble/hashes/scrypt. Route registration

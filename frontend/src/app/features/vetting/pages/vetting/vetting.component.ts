@@ -47,6 +47,7 @@ import {
   extractErrorMessage,
   getConvexErrorData,
 } from '@/core/utils/error-message.utils';
+import {vettingDraftKey} from '@/core/utils/vetting-drafts';
 import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
 import {safeResourceValue} from '@/utils/resource';
 import {readInputChecked} from '@ui/utils/dom-event';
@@ -441,11 +442,12 @@ export class VettingComponent {
 
   /**
    * Get the sessionStorage key for persisting form state.
-   * Includes the route community ID or slug to prevent mixing data between different forms.
+   * Includes the account and the route community ID or slug: one draft per
+   * account and form. Null when nobody is signed in.
    */
-  private getStorageKey(routeId: string | null = this.id() ?? null): string {
-    const orgId = routeId ?? 'default';
-    return `vetting-form-${orgId}`;
+  private getStorageKey(routeId: string | null): string | null {
+    const userId = this.auth.sessionUserId();
+    return userId ? vettingDraftKey(userId, routeId ?? 'default') : null;
   }
 
   /**
@@ -453,6 +455,9 @@ export class VettingComponent {
    */
   private saveFormToStorage(storageKey = this.activeStorageKey()): void {
     if (!storageKey || !this.formInitialized()) return;
+    // Save only while the account in the key is signed in.
+    const userId = this.auth.sessionUserId();
+    if (!userId || !storageKey.startsWith(vettingDraftKey(userId, ''))) return;
 
     try {
       const {conduct, answers} = this.vettingModel();
@@ -581,7 +586,11 @@ export class VettingComponent {
       // Initialize for every community that accepts applications, even when
       // no question survives the answerable filter: the code of conduct and
       // submit button still belong to the form.
-      if (result?.organizerId && !result.isApplicationUnavailable) {
+      if (
+        storageKey &&
+        result?.organizerId &&
+        !result.isApplicationUnavailable
+      ) {
         const qs = result.questions;
         untracked(() => {
           const savedData = this.restoreFormFromStorage(storageKey);

@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {pick} from 'convex-helpers';
 import {internalQuery, query} from '../_generated/server';
 import type {Doc} from '../_generated/dataModel';
 import {getAuthUserId} from '../lib/auth_identity';
@@ -6,45 +7,13 @@ import {canonicalEventDocValidator} from '../lib/events/validators';
 import {toEventDocShape} from '../lib/events/read_models';
 import {batchGetDocuments, batchGetUsers} from '../lib/batch_utils';
 import {
-  isVisibleInMyTicketsStatus,
-  rosterStatusValidator,
-  ticketStatusValidator,
-  ticketTierIdValidator,
-} from '../lib/validators/ticketing';
+  publicTicketFields,
+  publicTicketKeys,
+  ticketDocValidator,
+} from '../lib/tickets/validators';
+import {isVisibleInMyTicketsStatus} from '../lib/validators/ticketing';
 import {requireEventForRoster} from '../lib/access';
 import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
-
-// Raw ticket document shape — matches the DB schema, no enriched fields.
-// Used as the return validator for internal queries that return raw docs.
-const ticketDocFields = {
-  _id: v.id('tickets'),
-  _creationTime: v.number(),
-  userId: v.optional(v.id('users')),
-  eventId: v.id('events'),
-  orderId: v.optional(v.id('ticket_orders')),
-  guestSessionId: v.optional(v.id('guest_sessions')),
-  guestEmailLower: v.optional(v.string()),
-  status: ticketStatusValidator,
-  tier: ticketTierIdValidator,
-  qrCode: v.optional(v.string()),
-  checkedInAt: v.optional(v.number()),
-  checkedInBy: v.optional(v.id('users')),
-  rosterAttendeeName: v.optional(v.string()),
-  rosterAttendeeNameLower: v.optional(v.string()),
-  rosterEmail: v.optional(v.union(v.string(), v.null())),
-  rosterEmailLower: v.optional(v.union(v.string(), v.null())),
-  rosterCheckedInByName: v.optional(v.union(v.string(), v.null())),
-  rosterStatus: rosterStatusValidator,
-  rosterIsActive: v.optional(v.boolean()),
-  rosterSortKey: v.optional(v.string()),
-};
-
-// Enriched ticket shape — includes fields joined at read time (guestEmail from guest_sessions).
-// Only used for public listByEvent which performs the join.
-const ticketFields = {
-  ...ticketDocFields,
-  guestEmail: v.optional(v.string()),
-};
 
 const resaleSellerSettlementValidator = v.object({
   sellerPaidAmount: v.number(),
@@ -52,6 +21,11 @@ const resaleSellerSettlementValidator = v.object({
   sellerRefundAmount: v.number(),
   lostProcessingFeeCents: v.number(),
 });
+
+/** Drops columns that `publicTicketFields` does not list, which Convex would reject. */
+function toPublicTicketShape(ticket: Doc<'tickets'>) {
+  return pick(ticket, ['_id', '_creationTime', ...publicTicketKeys]);
+}
 
 function toTicketUserShape(user: Doc<'users'>) {
   return {
@@ -72,8 +46,8 @@ export const getMyTickets = query({
   args: {},
   returns: v.array(
     v.object({
-      ...ticketFields,
-      event: v.union(canonicalEventDocValidator, v.null()),
+      ...publicTicketFields,
+      event: v.nullable(canonicalEventDocValidator),
       resaleSellerSettlement: v.optional(resaleSellerSettlementValidator),
     }),
   ),
@@ -105,7 +79,7 @@ export const getMyTickets = query({
       const event = eventMap.get(ticket.eventId);
       const order = ticket.orderId ? orderMap.get(ticket.orderId) : undefined;
       return {
-        ...ticket,
+        ...toPublicTicketShape(ticket),
         event: event ? toEventDocShape(event) : null,
         ...(event && order
           ? {
@@ -133,15 +107,14 @@ export const listByEvent = query({
   args: {eventId: v.id('events')},
   returns: v.array(
     v.object({
-      ...ticketFields,
-      user: v.union(
+      ...publicTicketFields,
+      user: v.nullable(
         v.object({
           _id: v.id('users'),
           name: v.optional(v.string()),
           email: v.optional(v.string()),
           image: v.optional(v.string()),
         }),
-        v.null(),
       ),
     }),
   ),
@@ -174,7 +147,7 @@ export const listByEvent = query({
         : undefined;
 
       return {
-        ...ticket,
+        ...toPublicTicketShape(ticket),
         user: user ? toTicketUserShape(user) : null,
         guestEmail: guestSession?.email,
       };
@@ -188,7 +161,7 @@ export const listByEvent = query({
  */
 export const getByIdInternal = internalQuery({
   args: {id: v.id('tickets')},
-  returns: v.union(v.object(ticketDocFields), v.null()),
+  returns: v.nullable(ticketDocValidator),
   handler: async (ctx, args) => {
     return await ctx.db.get('tickets', args.id);
   },
@@ -200,7 +173,7 @@ export const getByIdInternal = internalQuery({
  */
 export const getTicketsByOrderInternal = internalQuery({
   args: {orderId: v.id('ticket_orders')},
-  returns: v.array(v.object(ticketDocFields)),
+  returns: v.array(ticketDocValidator),
   handler: async (ctx, args) => {
     // Bounded to one order's tickets (product design: 1–10 per order).
     // eslint-disable-next-line @convex-dev/no-collect-in-query

@@ -701,7 +701,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1216,7 +1215,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1303,7 +1301,6 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1353,7 +1350,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -1418,7 +1414,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -1636,7 +1631,6 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1717,7 +1711,6 @@ export declare const api: {
           } | null;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1898,7 +1891,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1949,7 +1941,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             posterUrl: string | null;
             resaleEnabled?: boolean;
@@ -2000,7 +1991,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -2948,7 +2938,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -3551,7 +3540,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -4446,7 +4434,6 @@ export declare const internal: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           resaleEnabled?: boolean;
           resaleFeePct?: number;

@@ -225,7 +225,15 @@ label) so door staff can see it is an external ticket.
 
 ### Import caps and error codes
 
-Defined in `backend/convex/lib/imports/bulk.ts`:
+The guest preview and `events/guests.addMany` match guests by name and email.
+Both ignore case and surrounding spaces and collapse repeated spaces in names.
+For imported tickets, skip mode uses the barcode to identify duplicates.
+On rows without a barcode, the preview warns about a matching name and email
+and keeps the row.
+
+See [shared import rules](../../shared/domain/import-rules.ts) for file and
+field limits and [bulk imports](../../backend/convex/lib/imports/bulk.ts) for
+the event cap and error codes.
 
 - `MAX_IMPORT_BATCH_SIZE` = 500 rows per file. Files over the cap are rejected at
   preview — the client never silently chunks a file. Error code
