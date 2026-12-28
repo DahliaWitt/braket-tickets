@@ -42,7 +42,6 @@ import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {BraPasswordFieldComponent} from '@ui/components/composites/password-field/password-field.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
-import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {
   ZardFormLabelComponent,
   ZardFormMessageComponent,
@@ -73,7 +72,6 @@ interface LoginRouteState {
     BraPasswordFieldComponent,
     ZardInputDirective,
     ZardIconComponent,
-    ZardTooltipDirective,
     ZardFormLabelComponent,
     ZardFormMessageComponent,
     FormField, // Angular Signal Forms directive
