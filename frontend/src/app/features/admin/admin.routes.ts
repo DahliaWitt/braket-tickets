@@ -17,7 +17,7 @@ const adminGuard = createRoleGuard({
   allowedRoles: ['root_admin'],
 });
 
-const ADMIN_VALID_TABS = new Set(['communities']);
+const ADMIN_VALID_TABS = new Set(['overview', 'communities']);
 
 const adminTabGuard: CanMatchFn = (_route, segments) => {
   const tab = segments[0]?.path;
@@ -37,7 +37,7 @@ export const ADMIN_ROUTES: Routes = [
     path: '',
     canActivate: [adminGuard],
     children: [
-      {path: '', redirectTo: 'communities', pathMatch: 'full'},
+      {path: '', redirectTo: 'overview', pathMatch: 'full'},
       {
         path: 'check-in',
         redirectTo: '/scanner',
