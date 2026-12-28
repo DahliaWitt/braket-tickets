@@ -311,7 +311,7 @@ describe('CommunitySelectorComponent', () => {
 
       expect(navigateSpy).toHaveBeenCalledWith([], {
         relativeTo: activatedRouteStub,
-        queryParams: {community: 'beta-squad'},
+        queryParams: {community: 'beta-squad', communityId: null},
         queryParamsHandling: 'merge',
         replaceUrl: true,
       });

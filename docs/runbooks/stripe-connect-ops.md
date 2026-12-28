@@ -24,7 +24,6 @@ Source of truth:
 - `backend/convex/http.ts` + `backend/convex/http/_impl/stripe.ts` — webhook routes.
 - `frontend/src/app/features/admin/components/stripe-connect/stripe-connect-embed.component.ts` — embedded Connect wrapper.
 - `frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.ts`
-- `frontend/src/app/features/admin/pages/communities/community-editor/community-editor.component.ts`
 
 Jump to:
 
@@ -51,8 +50,7 @@ Backend actions (V2):
 
 Frontend entry points:
 
-- `/community-admin/settings`
-- `/admin/communities/:id/edit`
+- `/community-admin/settings` (platform admins use `?community=<slug-or-id>`; `/admin/communities/:id/edit` redirects here)
 
 Verified behavior:
 
@@ -69,7 +67,7 @@ Check these first when onboarding fails:
 
 ## Resume or complete onboarding
 
-Onboarding may complete inside the embedded Connect component, or (for Accounts V2 flows that require it) via a Stripe-hosted onboarding redirect created by `stripe/actions.createAccountOnboardingLink`, which returns the user to `/community-admin/settings?stripeOnboardingReturn=1`.
+Onboarding may complete inside the embedded Connect component, or (for Accounts V2 flows that require it) via a Stripe-hosted onboarding redirect created by `stripe/actions.createAccountOnboardingLink`, which returns the user to `/community-admin/settings?community=<organizerId>&stripeOnboardingReturn=1` (or `stripeOnboardingRefresh=1`).
 
 Frontend state:
 
@@ -79,7 +77,7 @@ Frontend state:
 
 If the UI still says onboarding is incomplete after the user finishes inside the embedded component:
 
-1. Rerun the status check from the UI (the page exposes an embedded refresh on the admin surfaces). Backend equivalent: call `stripe/actions.checkAccountStatus`.
+1. Have the user complete or exit the embedded component (or return from the hosted Stripe link), which triggers `stripe/actions.checkAccountStatus` automatically. Backend equivalent: call `stripe/actions.checkAccountStatus` directly.
 2. Inspect the connected account in Stripe. For V2 accounts, check `configuration.merchant.capabilities.card_payments.status` and `requirements.entries[]`.
 3. `mapV2AccountStatus` maps V2 shape onto our enum:
    - `not_started` — no merchant configuration.

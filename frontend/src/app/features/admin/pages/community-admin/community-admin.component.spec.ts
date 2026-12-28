@@ -207,6 +207,7 @@ async function setup(options: {
   queryParamMap$?: BehaviorSubject<ParamMap>;
   routeParamMap$?: BehaviorSubject<ParamMap>;
   getAdminBySlugOrId?: Mock<(slugOrId: string) => Promise<unknown>>;
+  getAdminById?: Mock<(id: string) => Promise<unknown>>;
   communityBySlug?: {
     _id: Id<'organizers'>;
     name: string;
@@ -244,6 +245,8 @@ async function setup(options: {
   const getAdminBySlugOrId: Mock<(slugOrId: string) => Promise<unknown>> =
     options.getAdminBySlugOrId ??
     vi.fn().mockResolvedValue(options.communityBySlug ?? null);
+  const getAdminById: Mock<(id: string) => Promise<unknown>> =
+    options.getAdminById ?? vi.fn().mockResolvedValue(null);
   const onUpdate = vi
     .fn()
     .mockImplementation(
@@ -260,6 +263,31 @@ async function setup(options: {
             onData,
             onError,
           );
+        }
+
+        if (
+          functionReferenceMatches(_query, api.communities.profile.getAdmin)
+        ) {
+          const id =
+            typeof args === 'object' && args !== null && 'id' in args
+              ? String(args.id)
+              : '';
+          let active = true;
+          Promise.resolve(getAdminById(id)).then(
+            (community) => {
+              if (active) onData(community);
+            },
+            (error: unknown) => {
+              if (active) {
+                onError?.(
+                  error instanceof Error ? error : new Error(String(error)),
+                );
+              }
+            },
+          );
+          return () => {
+            active = false;
+          };
         }
 
         if (
@@ -438,6 +466,7 @@ async function setup(options: {
     authMock,
     convexMock,
     getAdminBySlugOrId,
+    getAdminById,
     activatedRouteMock,
     navigateSpy,
   };
@@ -1933,6 +1962,39 @@ describe('CommunityAdminComponent', () => {
 
       expect(getAdminBySlugOrId).toHaveBeenCalledWith(orgA);
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgB);
+    });
+
+    it('resolves ?communityId= via exact-ID getAdmin so a colliding slug cannot hijack it', async () => {
+      const orgA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' as Id<'organizers'>;
+      const orgB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' as Id<'organizers'>;
+      const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+      const {fixture, ctxMock, getAdminBySlugOrId, getAdminById} = await setup({
+        queryParamMap$,
+        selectedId: orgB,
+        communities: [orgA, orgB],
+        resolvedSlugs: {[orgB]: orgA},
+        spyOnNavigate: false,
+      });
+
+      // Slug-first lookup would return orgB (whose slug collides with orgA's ID),
+      // while exact-ID lookup returns orgA.
+      getAdminBySlugOrId.mockResolvedValue({
+        _id: orgB,
+        name: 'Colliding Slug Org',
+        slug: orgA,
+      });
+      getAdminById.mockResolvedValueOnce({
+        _id: orgA,
+        name: 'Target Org',
+        slug: 'target-org',
+      });
+
+      queryParamMap$.next(convertToParamMap({communityId: orgA}));
+      await fixture.whenStable();
+
+      expect(getAdminById).toHaveBeenCalledWith(orgA);
+      expect(getAdminBySlugOrId).not.toHaveBeenCalled();
+      expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgA);
     });
   });
 

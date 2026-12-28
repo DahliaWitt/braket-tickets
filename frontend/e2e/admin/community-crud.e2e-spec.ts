@@ -5,6 +5,7 @@ import {
   createEnvironment,
 } from '../helpers/test-setup';
 import {ZardSelectComponentHarness} from '../../src/app/ui/components/primitives/select/select.component.harness';
+import {CommunityAdminSettingsHarness} from '../../src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.harness';
 import {generateCommunitySlug} from '@shared/domain/community-slug';
 
 test.describe('Admin Community Management', () => {
@@ -71,26 +72,28 @@ test.describe('Admin Community Management', () => {
       .first();
     await expect(communityEntry).toBeVisible({timeout: 15000});
 
-    // 7. Verify Persistence (Edit View)
+    // 7. Verify Persistence (Community Settings)
     await communityEntry.getByRole('link', {name: /Edit/i}).click();
-    await expect(adminPage.locator('#name')).toHaveValue(orgName, {
-      timeout: 10000,
+    await expect(adminPage).toHaveURL(/community-admin\/settings/, {
+      timeout: 15000,
     });
+    await expect(adminPage.getByTestId('profile-name')).toBeVisible({
+      timeout: 15000,
+    });
+    const settings = await env.getHarness(CommunityAdminSettingsHarness);
+    await expect
+      .poll(() => settings.getProfileName(), {timeout: 15000})
+      .toBe(orgName);
 
     // Verify questions persisted correctly
-    await expect(adminPage.locator('#question-0')).toHaveValue(
-      'Why do you want to join?',
-    );
-    const editSelects = await env.getAllHarnesses(ZardSelectComponentHarness);
-    await expect(await editSelects[0].getSelectedText()).toContain(
-      'Short Text',
-    );
+    expect(await settings.getQuestionText(0)).toBe('Why do you want to join?');
+    expect(await settings.getQuestionTypeText(0)).toContain('Short Text');
 
-    await expect(adminPage.locator('#question-1')).toHaveValue(
+    expect(await settings.getQuestionText(1)).toBe(
       'How did you hear about us?',
     );
-    await expect(await editSelects[1].getSelectedText()).toContain('Dropdown');
-    await expect(adminPage.locator('#options-1')).toHaveValue(
+    expect(await settings.getQuestionTypeText(1)).toContain('Dropdown');
+    expect(await settings.getQuestionOptionsText(1)).toBe(
       'Friend, Social Media, Other',
     );
   });

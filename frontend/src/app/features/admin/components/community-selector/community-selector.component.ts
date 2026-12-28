@@ -244,6 +244,7 @@ export class CommunitySelectorComponent {
       relativeTo: this.route,
       queryParams: {
         community: option?.slug ?? null,
+        communityId: null,
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,

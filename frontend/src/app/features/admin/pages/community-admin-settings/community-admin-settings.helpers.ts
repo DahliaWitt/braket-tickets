@@ -5,12 +5,126 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
-import {
-  needsVettingOptions,
-  vettingQuestionProblem,
-  type VettingQuestionProblem,
-} from '@shared/domain/vetting-question';
 import type {BraSegmentedOption} from '@ui/components/primitives/segmented-control/segmented-control.component';
+import type {StripeConnectComponentKind} from '@/features/admin/components/stripe-connect/stripe-connect-embed.component';
+
+export const COMMUNITY_SLUG_ERROR =
+  'Slug can use lowercase letters, numbers, and single hyphens only.';
+
+export const INITIAL_COMMUNITY_PROFILE_FORM: CommunityProfileFormValue = {
+  name: '',
+  email: '',
+  contactInfo: '',
+  description: '',
+  website: '',
+  slug: '',
+  status: 'draft',
+  isPublicDirectory: false,
+  codeOfConduct: '',
+};
+
+export function buildRemoveRoleDialogOptions(
+  role: 'admin' | 'scanner',
+  onConfirm: () => void,
+) {
+  return {
+    zTitle: role === 'admin' ? 'remove admin' : 'remove scanner',
+    zDescription:
+      role === 'admin'
+        ? 'Are you sure you want to remove this admin? They will lose access to manage this community.'
+        : 'Are you sure you want to remove this scanner? They will lose the ability to check in guests.',
+    zOkText: 'yes, remove',
+    zOkDestructive: true,
+    zCancelText: 'cancel',
+    zOnOk: onConfirm,
+  };
+}
+
+export function handleScannerKeydown<TCandidate, TUserId>(
+  event: KeyboardEvent,
+  scanner: ScannerSearchState<TCandidate, TUserId>,
+  actions: {
+    grantByEmail: () => void;
+    grantByRow: (candidate: TCandidate) => void;
+  },
+): void {
+  if (event.key === 'ArrowDown') {
+    if (scanner.onArrowDown()) event.preventDefault();
+  } else if (event.key === 'ArrowUp') {
+    if (scanner.onArrowUp()) event.preventDefault();
+  } else if (event.key === 'Enter') {
+    const target = scanner.onEnter();
+    if (target === null) return;
+    event.preventDefault();
+    if (target === 'email-fallback') {
+      actions.grantByEmail();
+    } else {
+      actions.grantByRow(target);
+    }
+  } else if (event.key === 'Escape' && scanner.search()) {
+    event.preventDefault();
+    scanner.clear();
+  }
+}
+
+export function buildStripeReturnCleanupQueryParams(community: string | null): {
+  stripeOnboardingReturn: null;
+  stripeOnboardingRefresh: null;
+  community?: string;
+} {
+  return {
+    stripeOnboardingReturn: null,
+    stripeOnboardingRefresh: null,
+    ...(community ? {community} : {}),
+  };
+}
+
+export function getPublishBlockReason(state: {
+  status: CommunityPublicationStatus;
+  hasVettingQuestions: boolean;
+  hasPersistedVettingQuestions: boolean;
+  canPublishPaymentReady: boolean;
+}): string | null {
+  if (state.status !== 'published') return null;
+  if (!state.hasVettingQuestions) {
+    return 'Add at least one vetting question before publishing.';
+  }
+  if (!state.hasPersistedVettingQuestions) {
+    return 'Save your vetting questions before publishing.';
+  }
+  if (!state.canPublishPaymentReady) {
+    return 'Stripe Connect onboarding or platform payouts are required before publishing.';
+  }
+  return null;
+}
+
+export function parseStripeOnboardingQuery(queryParamMap: {
+  get: (key: string) => string | null;
+}):
+  {kind: 'complete'; communityParam: string | null} | {kind: 'refresh'} | null {
+  if (queryParamMap.get('stripeOnboardingReturn') !== null) {
+    return {
+      kind: 'complete',
+      communityParam:
+        queryParamMap.get('communityId') ?? queryParamMap.get('community'),
+    };
+  }
+  if (queryParamMap.get('stripeOnboardingRefresh') !== null) {
+    return {kind: 'refresh'};
+  }
+  return null;
+}
+
+export function readSelectedFile(
+  event: Event,
+): {input: HTMLInputElement; file: File} | null {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) {
+    return null;
+  }
+  const file = target.files?.[0] ?? null;
+  return file instanceof File ? {input: target, file} : null;
+}
 
 export interface CommunityProfileFormValue {
   name: string;
@@ -24,24 +138,26 @@ export interface CommunityProfileFormValue {
   codeOfConduct: string;
 }
 
-export interface VettingQuestionFormValue {
-  id: string;
-  question: string;
-  type: string;
-  required: boolean;
-  options: string[];
-  optionsString: string;
+export function hasStripeChargeReadiness(state: {
+  connectedAccountId: string | null;
+  chargesEnabled: boolean | null;
+  onboardingStatus: string | null;
+}): boolean {
+  return (
+    Boolean(state.connectedAccountId) &&
+    state.chargesEnabled === true &&
+    (state.onboardingStatus === 'complete' ||
+      state.onboardingStatus === 'restricted')
+  );
 }
 
-function createEmptyVettingQuestion(): VettingQuestionFormValue {
-  return {
-    id: crypto.randomUUID(),
-    question: '',
-    type: 'text',
-    required: true,
-    options: [],
-    optionsString: '',
-  };
+export function buildStripeEmbeddedComponents(
+  connectedAccountId: string | null,
+  paymentReady: boolean,
+): readonly StripeConnectComponentKind[] {
+  if (!connectedAccountId) return [];
+  if (!paymentReady) return ['account-onboarding'];
+  return ['notification-banner', 'account-management', 'payments', 'balances'];
 }
 
 export function isProfileDirty(
@@ -75,99 +191,6 @@ export function buildDigestHourOptions(): {utcHour: number; label: string}[] {
     });
     return {utcHour: i, label: localHour};
   });
-}
-
-export function normalizeVettingQuestionsForSave(
-  questions: VettingQuestionFormValue[],
-): {
-  id: string;
-  question: string;
-  type: 'text' | 'long_text' | 'boolean' | 'select' | 'checkbox';
-  required: boolean;
-  options?: string[];
-}[] {
-  return questions.map((q) => {
-    // The options input is hidden for other types, so leftovers are not sent.
-    const options = needsVettingOptions(q.type)
-      ? q.optionsString
-          .split(',')
-          .map((s) => s.trim())
-          .filter((s) => !!s)
-      : [];
-
-    return {
-      id: q.id || crypto.randomUUID(),
-      question: q.question,
-      type: q.type as 'text' | 'long_text' | 'boolean' | 'select' | 'checkbox',
-      required: q.required,
-      options: options.length > 0 ? options : undefined,
-    };
-  });
-}
-
-/** What stops the save, by question id. Checks the questions as they are sent. */
-export function vettingQuestionProblems(
-  questions: VettingQuestionFormValue[],
-): Map<string, VettingQuestionProblem> {
-  const problems = new Map<string, VettingQuestionProblem>();
-  for (const question of normalizeVettingQuestionsForSave(questions)) {
-    const problem = vettingQuestionProblem(question);
-    if (problem) problems.set(question.id, problem);
-  }
-  return problems;
-}
-
-export function addVettingQuestion(
-  questions: VettingQuestionFormValue[],
-): VettingQuestionFormValue[] {
-  return [...questions, createEmptyVettingQuestion()];
-}
-
-export function removeVettingQuestion(
-  questions: VettingQuestionFormValue[],
-  index: number,
-): VettingQuestionFormValue[] {
-  return questions.filter((_, i) => i !== index);
-}
-
-export function moveVettingQuestion(
-  questions: VettingQuestionFormValue[],
-  index: number,
-  direction: -1 | 1,
-): VettingQuestionFormValue[] {
-  const target = index + direction;
-  const copy = [...questions];
-  if (target < 0 || target >= copy.length) return questions;
-  [copy[index], copy[target]] = [copy[target], copy[index]];
-  return copy;
-}
-
-export function onVettingQuestionTypeChange(
-  questions: VettingQuestionFormValue[],
-  index: number,
-  value: string,
-): VettingQuestionFormValue[] {
-  questions[index].type = value;
-  return [...questions];
-}
-
-export function onVettingQuestionFieldChange(
-  questions: VettingQuestionFormValue[],
-  index: number,
-  field: 'question' | 'optionsString',
-  value: string,
-): VettingQuestionFormValue[] {
-  questions[index][field] = value;
-  return [...questions];
-}
-
-export function onVettingQuestionRequiredChange(
-  questions: VettingQuestionFormValue[],
-  index: number,
-  checked: boolean,
-): VettingQuestionFormValue[] {
-  questions[index].required = checked;
-  return [...questions];
 }
 
 /** Draft/published choices; published stays enabled once set so a blocked state is visible. */
@@ -499,27 +522,6 @@ export function parseDigestHour(value: string | string[]): number | null {
   if (typeof value !== 'string') return null;
   const hour = Number(value);
   return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : null;
-}
-
-export function mapVettingQuestionsToFormValue(
-  questions:
-    | readonly {
-        id: string;
-        question: string;
-        type: string;
-        required: boolean;
-        options?: string[];
-      }[]
-    | undefined,
-): VettingQuestionFormValue[] {
-  return (questions ?? []).map((q) => ({
-    id: q.id,
-    question: q.question,
-    type: q.type,
-    required: q.required,
-    options: q.options ?? [],
-    optionsString: q.options?.join(', ') ?? '',
-  }));
 }
 
 export function buildCommunityProfileFormValue(org: {

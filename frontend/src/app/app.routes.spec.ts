@@ -4,6 +4,7 @@ import {
   Router,
   type CanActivateFn,
   type Routes,
+  type UrlTree,
 } from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {AuthService} from '@/core/services/auth.service';
@@ -162,6 +163,29 @@ describe('app.routes', () => {
   });
 
   describe('ADMIN_ROUTES', () => {
+    it('redirects /admin/communities/:id/edit to /community-admin/settings?communityId=:id', () => {
+      const editChild = adminChildren.find(
+        (r) => r.path === 'communities/:id/edit',
+      );
+      expect(editChild?.redirectTo).toEqual(expect.any(Function));
+      const redirectFn = editChild?.redirectTo as (route: {
+        paramMap: {get: (key: string) => string | null};
+      }) => UrlTree;
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({providers: [provideRouter([])]});
+      const router = TestBed.inject(Router);
+      const urlTree = TestBed.runInInjectionContext(() =>
+        redirectFn({
+          paramMap: {get: (key) => (key === 'id' ? 'org_123' : null)},
+        }),
+      );
+
+      expect(router.serializeUrl(urlTree)).toBe(
+        '/community-admin/settings?communityId=org_123',
+      );
+    });
+
     it('has a wildcard catch-all redirecting to /not-found', () => {
       const wildcardChild = adminChildren.find((r) => r.path === '**');
       expect(wildcardChild).toBeDefined();
