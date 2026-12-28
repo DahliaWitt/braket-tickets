@@ -40,7 +40,6 @@ export const STORYBOOK_TASK = 'frontend#build-storybook';
 export const E2E_TASK = 'frontend#test:e2e:full';
 
 const E2E_DIR_PREFIX = 'frontend/e2e/';
-const E2E_AUDIT_PREFIX = 'frontend/e2e/audit/';
 const E2E_SUITE_CONFIG = 'frontend/playwright.config.ts';
 const SAFE_SPEC_PATTERN = /^e2e\/[\w./-]+\.e2e-spec\.ts$/;
 const SAFE_GIT_REF_PATTERN =
@@ -284,8 +283,8 @@ function planE2e(input: {
       break;
     }
     if (file.startsWith(E2E_DIR_PREFIX)) {
-      if (file.startsWith(E2E_AUDIT_PREFIX) || file.endsWith('.md')) {
-        // Audit specs are ignored by playwright.config.ts; markdown docs do not affect E2E.
+      if (file.endsWith('.md')) {
+        // Markdown docs do not affect E2E.
         continue;
       }
       if (!file.endsWith('.e2e-spec.ts')) {
