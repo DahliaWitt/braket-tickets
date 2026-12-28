@@ -1,4 +1,5 @@
 import {v, type Infer} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import type {
   EventTicketTier as SharedEventTicketTier,
   TicketTierInput as SharedTicketTierInput,
@@ -65,10 +66,7 @@ export const ticketTierPricingValidator = v.union(
 );
 
 /** Pricing kind of a tier, as snapshotted on an order when it opens. */
-export const ticketTierPricingKindValidator = v.union(
-  v.literal('fixed'),
-  v.literal('range'),
-);
+export const ticketTierPricingKindValidator = literals('fixed', 'range');
 
 const ticketTierDefinitionFields = {
   name: v.string(),
@@ -98,12 +96,7 @@ export const ticketTierCountValidator = v.object({
   heldCount: v.number(),
 });
 
-export const ticketStatusValidator = v.union(
-  v.literal(TICKET_STATUSES[0]),
-  v.literal(TICKET_STATUSES[1]),
-  v.literal(TICKET_STATUSES[2]),
-  v.literal(TICKET_STATUSES[3]),
-);
+export const ticketStatusValidator = literals(...TICKET_STATUSES);
 
 const _eventTicketTierValidatorMatchesShared: AssertEqual<
   Infer<typeof eventTicketTierValidator>,
@@ -194,12 +187,7 @@ export const ROSTER_STATUSES = [
 ] as const;
 export type RosterStatus = (typeof ROSTER_STATUSES)[number];
 
-export const rosterStatusValueValidator = v.union(
-  v.literal(ROSTER_STATUSES[0]),
-  v.literal(ROSTER_STATUSES[1]),
-  v.literal(ROSTER_STATUSES[2]),
-  v.literal(ROSTER_STATUSES[3]),
-);
+export const rosterStatusValueValidator = literals(...ROSTER_STATUSES);
 
 export const rosterStatusValidator = v.optional(rosterStatusValueValidator);
 
@@ -208,11 +196,8 @@ const _rosterStatusValidatorMatchesType: AssertEqual<
   RosterStatus
 > = true;
 
-export const resaleListingStatusValidator = v.union(
-  v.literal(RESALE_LISTING_STATUSES[0]),
-  v.literal(RESALE_LISTING_STATUSES[1]),
-  v.literal(RESALE_LISTING_STATUSES[2]),
-  v.literal(RESALE_LISTING_STATUSES[3]),
+export const resaleListingStatusValidator = literals(
+  ...RESALE_LISTING_STATUSES,
 );
 
 const _resaleListingStatusValidatorMatchesShared: AssertEqual<
@@ -220,31 +205,28 @@ const _resaleListingStatusValidatorMatchesShared: AssertEqual<
   SharedResaleListingStatus
 > = true;
 
-export const ticketOrderKindValidator = v.union(
-  v.literal('primary'),
-  v.literal('resale'),
+export const ticketOrderKindValidator = literals('primary', 'resale');
+
+export const ticketOrderStateValidator = literals(
+  'open',
+  'completed',
+  'released',
 );
 
-export const ticketOrderStateValidator = v.union(
-  v.literal('open'),
-  v.literal('completed'),
-  v.literal('released'),
+export const ticketOrderReleaseReasonValidator = literals(
+  'expired',
+  'payment_failed',
+  'cancelled',
+  'superseded',
+  'late_invalid',
 );
 
-export const ticketOrderReleaseReasonValidator = v.union(
-  v.literal('expired'),
-  v.literal('payment_failed'),
-  v.literal('cancelled'),
-  v.literal('superseded'),
-  v.literal('late_invalid'),
-);
-
-export const stripeCheckoutSessionStateValidator = v.union(
-  v.literal('creating'),
-  v.literal('active'),
-  v.literal('closed'),
-  v.literal('settled'),
-  v.literal('needs_review'),
+export const stripeCheckoutSessionStateValidator = literals(
+  'creating',
+  'active',
+  'closed',
+  'settled',
+  'needs_review',
 );
 
 const _stripeCheckoutSessionStateMatchesType: AssertEqual<
@@ -288,48 +270,48 @@ export function isUnresolvedCheckoutSessionOrder(
   );
 }
 
-export const sellerRefundStateValidator = v.union(
-  v.literal('pending'),
-  v.literal('retrying'),
-  v.literal('completed'),
-  v.literal('failed'),
+export const sellerRefundStateValidator = literals(
+  'pending',
+  'retrying',
+  'completed',
+  'failed',
 );
 
-export const disputeStatusValidator = v.union(
-  v.literal('needs_response'),
-  v.literal('under_review'),
-  v.literal('won'),
-  v.literal('lost'),
-  v.literal('withdrawn'),
+export const disputeStatusValidator = literals(
+  'needs_response',
+  'under_review',
+  'won',
+  'lost',
+  'withdrawn',
 );
 
-export const callerTrustSourceValidator = v.union(
-  v.literal('direct'),
-  v.literal('shared'),
-  v.literal('open_access'),
+export const callerTrustSourceValidator = literals(
+  'direct',
+  'shared',
+  'open_access',
 );
 
-export const orderFinancialEventKindValidator = v.union(
-  v.literal('payment_captured'),
-  v.literal('payment_refunded'),
-  v.literal('late_payment_after_release'),
-  v.literal('dispute_opened'),
-  v.literal('dispute_closed'),
+export const orderFinancialEventKindValidator = literals(
+  'payment_captured',
+  'payment_refunded',
+  'late_payment_after_release',
+  'dispute_opened',
+  'dispute_closed',
   /**
    * Connected account was debited for a dispute (Stripe's
    * `charge.dispute.funds_withdrawn` event). `connectedAccountNetCents` is
    * negative here.
    */
-  v.literal('dispute_funds_withdrawn'),
+  'dispute_funds_withdrawn',
   /**
    * Dispute resolved in favor of the merchant and Stripe returned funds to
    * the connected account (`charge.dispute.funds_reinstated`).
    * `connectedAccountNetCents` is positive here.
    */
-  v.literal('dispute_funds_reinstated'),
-  v.literal('resale_seller_refund_queued'),
-  v.literal('resale_seller_refund_completed'),
-  v.literal('resale_seller_refund_failed'),
+  'dispute_funds_reinstated',
+  'resale_seller_refund_queued',
+  'resale_seller_refund_completed',
+  'resale_seller_refund_failed',
 );
 
 /**

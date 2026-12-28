@@ -1,4 +1,5 @@
 import {v, type Infer} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
   APPLICATION_STATUSES,
   type ApplicationStatus as SharedApplicationStatus,
@@ -7,12 +8,7 @@ import type {AssertEqual} from '../type_utils';
 
 export type ApplicationStatus = SharedApplicationStatus;
 
-export const applicationStatusValidator = v.union(
-  v.literal(APPLICATION_STATUSES[0]),
-  v.literal(APPLICATION_STATUSES[1]),
-  v.literal(APPLICATION_STATUSES[2]),
-  v.literal(APPLICATION_STATUSES[3]),
-);
+export const applicationStatusValidator = literals(...APPLICATION_STATUSES);
 
 export const applicationAnswersValidator = v.record(
   v.string(),
