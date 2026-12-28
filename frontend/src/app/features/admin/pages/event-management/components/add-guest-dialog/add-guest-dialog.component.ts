@@ -9,7 +9,6 @@ import {BRA_MODAL_DATA} from '@ui/components/composites/dialog/dialog.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
-import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {readInputValue} from '@ui/utils/dom-event';
 import {type GuestType} from '../../../../models/event-management.model';
 
@@ -33,12 +32,7 @@ export interface AddGuestDialogResult {
 @Component({
   selector: 'app-add-guest-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    ZardButtonComponent,
-    ZardInputDirective,
-    ZardSelectComponent,
-    ZardSelectItemComponent,
-  ],
+  imports: [ZardButtonComponent, ZardInputDirective, ZardSelectComponent],
   template: `
     <div class="ph-no-capture space-y-4">
       <div class="space-y-2">
@@ -75,20 +69,19 @@ export interface AddGuestDialogResult {
       </div>
 
       <div class="space-y-2">
-        <label for="guest-type" class="mono-label text-xs text-muted-foreground"
-          >Guest Type</label
+        <span
+          id="guest-type-label"
+          class="mono-label text-xs text-muted-foreground"
+          >Guest Type</span
         >
         <z-select
-          id="guest-type"
-          [zValue]="type()"
-          (zSelectionChange)="onTypeChange($event)"
+          zAriaLabelledBy="guest-type-label"
+          [value]="type()"
+          [zOptions]="typeOptions"
+          (valueChange)="onTypeChange($event)"
           zPlaceholder="Select type"
           class="w-full"
-        >
-          <z-select-item zValue="guest">Guest</z-select-item>
-          <z-select-item zValue="artist guest">Artist Guest</z-select-item>
-          <z-select-item zValue="staff">Staff</z-select-item>
-        </z-select>
+        />
       </div>
 
       <div class="space-y-2">
@@ -140,6 +133,12 @@ export class AddGuestDialogComponent {
   // `data` is injected once and never mutates, so edit-mode is a static value.
   readonly isEditMode = this.data.guest != null;
 
+  protected readonly typeOptions = [
+    {value: 'guest', label: 'Guest'},
+    {value: 'artist guest', label: 'Artist Guest'},
+    {value: 'staff', label: 'Staff'},
+  ];
+
   readonly name = signal(this.data.guest?.name ?? '');
   readonly email = signal(this.data.guest?.email ?? '');
   readonly type = signal<GuestType>(this.data.guest?.type ?? 'guest');
@@ -163,10 +162,8 @@ export class AddGuestDialogComponent {
     this.notes.set(value);
   }
 
-  onTypeChange(value: string | string[]): void {
-    if (typeof value === 'string') {
-      this.type.set(value as GuestType);
-    }
+  onTypeChange(value: string): void {
+    this.type.set(value as GuestType);
   }
 
   isValid(): boolean {

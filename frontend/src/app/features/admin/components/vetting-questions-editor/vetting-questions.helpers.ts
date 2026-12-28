@@ -14,6 +14,17 @@ export const VETTING_QUESTION_TYPES = [
 
 export type VettingQuestionType = (typeof VETTING_QUESTION_TYPES)[number];
 
+export const VETTING_QUESTION_TYPE_OPTIONS: readonly {
+  value: VettingQuestionType;
+  label: string;
+}[] = [
+  {value: 'text', label: 'Short Text'},
+  {value: 'long_text', label: 'Long Text'},
+  {value: 'boolean', label: 'Yes/No'},
+  {value: 'select', label: 'Dropdown'},
+  {value: 'checkbox', label: 'Checkboxes'},
+];
+
 export function isVettingQuestionType(
   value: string,
 ): value is VettingQuestionType {
