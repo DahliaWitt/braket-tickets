@@ -1466,6 +1466,30 @@ describe('AccountComponent', () => {
   });
 
   describe('Social Providers', () => {
+    it('shows no sign-in state until the sign-in methods load', async () => {
+      const signInMethods = createDeferred<ExternalAuth[]>();
+      ({fixture, harness} = await setupAccountComponent({
+        authMethods: () => signInMethods.promise,
+      }));
+      const loader = TestbedHarnessEnvironment.loader(fixture);
+
+      expect(await harness.getProviderStatus('google')).toBeNull();
+      expect(await loader.getAllHarnesses(BraPasswordFieldHarness)).toEqual([]);
+
+      signInMethods.resolve([
+        {
+          id: 'google-auth-id',
+          provider: 'google',
+          providerId: 'acct-google',
+          isEmailVerified: true,
+        },
+      ]);
+      await fixture.whenStable();
+
+      expect(await harness.getProviderStatus('google')).toMatch(/^connected$/i);
+      expect(await harness.getSocialOnlyMessage()).not.toBeNull();
+    });
+
     it('should render connected provider sections for Google and Discord', async () => {
       await TestBed.resetTestingModule();
       ({
