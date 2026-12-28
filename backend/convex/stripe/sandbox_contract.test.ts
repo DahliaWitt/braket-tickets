@@ -20,7 +20,7 @@ import {
  * offline.
  *
  * Tests use the configured sandbox account and the platform. They set
- * manual payouts and create and expire unpaid embedded Checkout Sessions.
+ * daily payouts and create and expire unpaid embedded Checkout Sessions.
  */
 
 const runSandboxContracts =
@@ -50,23 +50,30 @@ describeSandbox('Stripe V2 sandbox contract tests', () => {
     connectedAccountId = requireEnv('STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID');
   });
 
-  it('applies manual payout settings on the connected account', async () => {
-    // Mirrors production `ensureManualPayoutSettings` — the settlement
-    // ledger owns payout cadence, so a V2 account must accept the
-    // manual interval. Idempotent: the assertion holds on reruns.
-    await stripe.balanceSettings.update(
-      {
-        payments: {
-          payouts: {schedule: {interval: 'manual'}},
+  it('accepts daily payouts with a $200 minimum in one call, and clears it', async () => {
+    const options = {stripeAccount: connectedAccountId};
+    const setMinimum = (usd: number | '') =>
+      stripe.balanceSettings.update(
+        {
+          payments: {
+            payouts: {
+              schedule: {interval: 'daily'},
+              minimum_balance_by_currency: {usd},
+            },
+          },
         },
-      },
-      {stripeAccount: connectedAccountId},
-    );
-
-    const settings = await stripe.balanceSettings.retrieve(undefined, {
-      stripeAccount: connectedAccountId,
+        options,
+      );
+    await setMinimum(20_000);
+    const held = await stripe.balanceSettings.retrieve(undefined, options);
+    expect(held.payments.payouts).toMatchObject({
+      schedule: {interval: 'daily'},
+      minimum_balance_by_currency: {usd: 20_000},
     });
-    expect(settings.payments?.payouts?.schedule?.interval).toBe('manual');
+
+    await setMinimum('');
+    const released = await stripe.balanceSettings.retrieve(undefined, options);
+    expect(released.payments.payouts?.minimum_balance_by_currency).toBeNull();
   });
 
   it('reads the onboarded account as complete through the V2 status read', async () => {
@@ -82,6 +89,7 @@ describeSandbox('Stripe V2 sandbox contract tests', () => {
       userRequirementsClear: true,
       currentlyDue: [],
       onboardingStatus: 'complete',
+      holdsResaleMinimum: false,
     });
   });
 

@@ -4,7 +4,7 @@ import type Stripe from 'stripe';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. Same pattern as stripe/actions.ts.
 import {getStripeClient} from '../../lib/stripe_node';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
-import {STRIPE_V2_ACCOUNT_CONFIG} from './constants';
+import {STRIPE_V2_ACCOUNT_CONFIG, RESALE_MINIMUM_CENTS} from './constants';
 
 /**
  * Stripe Accounts V2 domain helpers.
@@ -71,45 +71,6 @@ export async function createV2ConnectedAccount(
   return {accountId: account.id};
 }
 
-export interface EnsureManualPayoutSettingsResult {
-  payoutScheduleVerified: boolean;
-}
-
-/**
- * Set the connected account's payout schedule to `manual`, then read back
- * the BalanceSettings to confirm the change landed.
- *
- * Required before the organizer can sell: our settlement ledger assumes
- * payouts happen only when we explicitly call `stripe.payouts.create`. An
- * account on the default daily/weekly schedule would release funds before
- * the event date, defeating the reserve math.
- */
-export async function ensureManualPayoutSettings(
-  connectedAccountId: string,
-): Promise<EnsureManualPayoutSettingsResult> {
-  const stripe = getStripeClient();
-
-  await stripe.balanceSettings.update(
-    {
-      payments: {
-        payouts: {
-          schedule: {interval: 'manual'},
-        },
-      },
-    },
-    {stripeAccount: connectedAccountId},
-  );
-
-  const balanceSettings = await stripe.balanceSettings.retrieve(undefined, {
-    stripeAccount: connectedAccountId,
-  });
-
-  return {
-    payoutScheduleVerified:
-      balanceSettings.payments.payouts?.schedule?.interval === 'manual',
-  };
-}
-
 /**
  * Subset of embedded Connect components this platform ever enables. Each
  * boolean flips on the corresponding Stripe component in the session;
@@ -148,9 +109,8 @@ export interface CreateAccountSessionResult {
  * - `account_onboarding` exposes external account collection so promoters
  *   can link a bank account.
  * - `balances` disables `instant_payouts`, `standard_payouts`, and
- *   `edit_payout_schedule` because our platform owns the payout cadence
- *   (manual via our cron). Without this, promoters could trigger payouts
- *   that break the settlement ledger.
+ *   `edit_payout_schedule`, so promoters can't take out the money held back for
+ *   resale refunds.
  * - `payments` enables `dispute_management` so promoters can respond to
  *   disputes directly from their dashboard-in-app. It turns off
  *   `refund_management`, which Stripe leaves on by default, because refunds
@@ -278,6 +238,8 @@ export interface ConnectedAccountStatus {
    * re-implements it.
    */
   onboardingStatus: OnboardingStatus;
+  /** True when Stripe holds back exactly the minimum Braket sets for resale. */
+  holdsResaleMinimum: boolean;
 }
 
 /**
@@ -332,15 +294,10 @@ export function mapV2AccountStatus(
     cardPaymentsStatus === undefined
       ? false
       : balanceSettings.payments.payouts?.status === 'enabled';
-  const payoutScheduleInterval =
-    balanceSettings.payments.payouts?.schedule?.interval ?? null;
-  const manualPayoutScheduleVerified = payoutScheduleInterval === 'manual';
 
   let onboardingStatus: OnboardingStatus;
   if (cardPaymentsStatus === undefined) {
     onboardingStatus = 'not_started';
-  } else if (!manualPayoutScheduleVerified) {
-    onboardingStatus = 'payout_settings_pending';
   } else if (cardPaymentsStatus === 'active' && !hasOpenRequirements) {
     onboardingStatus = 'complete';
   } else if (cardPaymentsStatus === 'active' && !userRequirementsClear) {
@@ -357,6 +314,9 @@ export function mapV2AccountStatus(
     userRequirementsClear,
     currentlyDue,
     onboardingStatus,
+    holdsResaleMinimum:
+      balanceSettings.payments.payouts?.minimum_balance_by_currency?.['usd'] ===
+      RESALE_MINIMUM_CENTS,
   };
 }
 

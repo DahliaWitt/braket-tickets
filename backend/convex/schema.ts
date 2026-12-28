@@ -146,6 +146,7 @@ const schemaTables = {
    */
   organizers: defineTable(organizerFields)
     .index('by_stripeConnectedAccountId', ['stripeConnectedAccountId'])
+    .index('by_stripeHoldsResaleMinimum', ['stripeHoldsResaleMinimum'])
     .index('by_isPublicDirectory', ['isPublicDirectory'])
     .index('by_slug', ['slug'])
     .index('by_isPlatformOrganizer', ['isPlatformOrganizer'])
@@ -516,7 +517,6 @@ const schemaTables = {
     .index('by_orderId', ['orderId'])
     .index('by_eventId_and_status', ['eventId', 'status'])
     .index('by_listingId', ['listingId'])
-    .index('by_connectedAccountId_and_status', ['connectedAccountId', 'status'])
     // Retry sweep and ops health: oldest unpaid refunds first.
     .index('by_status_and_statusChangedAt', ['status', 'statusChangedAt']),
 

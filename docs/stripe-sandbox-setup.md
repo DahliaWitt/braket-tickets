@@ -15,7 +15,7 @@ The first time you run `pnpm seed --fresh` with a Stripe test key, the script:
 
 1. Creates two V2 connected accounts via the Stripe API
 2. Tags them with `metadata.braket_seed`
-3. Configures manual payouts
+3. Sets daily payouts
 4. Prints the new account IDs and tells you to complete onboarding from the app
 
 ```
@@ -74,7 +74,7 @@ With the connected accounts, you can:
 - **Purchase Rooftop Listening tickets** through the platform-backed seed checkout
 - **Purchase tickets** using Stripe test cards (`4242 4242 4242 4242`)
 - **View embedded Connect management** via the community Stripe settings page
-- **Trigger payouts** via the daily payout cron
+- **See payouts** that Stripe sends every day
 - **Test the onboarding flow** by going to Deep End Collective's admin settings and clicking "Connect with Stripe"
 
 ## How It Works

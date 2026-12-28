@@ -434,14 +434,7 @@ async function createSeedStripeAccount(
   return {id: account.id};
 }
 
-/**
- * Apply the manual-payout balance setting on the connected account so
- * the settlement ledger (not Stripe's default daily schedule) owns the
- * payout cadence. Mirrors production `ensureManualPayoutSettings` in
- * `backend/convex/stripe/_impl/accounts.ts`. Idempotent at Stripe:
- * re-setting `interval: 'manual'` on an already-manual account is a
- * no-op.
- */
+/** Older seed accounts were set to manual payouts. Production uses daily. */
 async function configureSeedAccountPayouts(
   stripe: Stripe,
   accountId: string,
@@ -449,7 +442,7 @@ async function configureSeedAccountPayouts(
   await stripe.balanceSettings.update(
     {
       payments: {
-        payouts: {schedule: {interval: 'manual'}},
+        payouts: {schedule: {interval: 'daily'}},
       },
     },
     {stripeAccount: accountId},

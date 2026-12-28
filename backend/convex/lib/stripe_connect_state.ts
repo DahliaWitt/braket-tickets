@@ -49,10 +49,7 @@ export function getOrganizerChargeReadiness(
   if (organizer.stripeChargesEnabled !== true) {
     return {ok: false, code: 'ORGANIZER_STRIPE_CHARGES_DISABLED'};
   }
-  // Onboarding status is the single durable gate. In particular, we rely on
-  // `payout_settings_pending` being projected when the payout schedule is not
-  // `manual` so that sales cannot proceed before our reserve-ledger invariant
-  // holds.
+  // Onboarding status is the single durable gate.
   if (!hasOnboardingStatus(organizer)) {
     return {ok: false, code: 'ORGANIZER_STRIPE_ONBOARDING_INCOMPLETE'};
   }

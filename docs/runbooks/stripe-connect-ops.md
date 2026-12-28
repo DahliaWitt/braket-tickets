@@ -25,6 +25,17 @@ Source of truth:
 - `frontend/src/app/features/admin/components/stripe-connect/stripe-connect-embed.component.ts` — embedded Connect wrapper.
 - `frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.ts`
 
+**How organizers are paid:** Stripe pays each organizer's available balance to their bank every business day. Braket does not calculate or send payouts. While an organizer has a published resale event that has not ended, Stripe holds back $200, because resale refunds the seller before the buyer's payment clears ([payout_settings.ts](../../backend/convex/stripe/_impl/payout_settings.ts)).
+
+- The first checkout for a resale event sets the $200. An hourly job releases it after the last resale event ends (`stripe/payouts:releaseResaleMinimums`), and Stripe pays it out on its next daily run.
+- If Stripe refuses the setting, the sale still goes through and the log says `Could not hold back money for resale refunds`. The next checkout for a resale event tries again.
+- Every resale checkout asks Stripe whether the $200 is held and sets it if not. `stripeHoldsResaleMinimum` on the organizer only tells the hourly job that there may be something to release. If an organizer's Stripe account is closed, the release fails every hour and the community can't be deleted. Set the field to `false` in Convex to stop it.
+- The [daily payouts switch](./convex-backend.md#run-the-backfill-with-the-right-export-path) only queues a change for each organizer, so it can finish while some changes fail. After repeating it, check in Stripe that every connected account's payout schedule is daily. An account left on manual is never paid. Repeat the switch until none are left.
+- To stop one organizer's payouts in an emergency, set their payout schedule to manual in Stripe. Ticket sales continue. Braket changes it back only if someone [repeats the daily payouts switch](./convex-backend.md) for everyone.
+- `A Stripe payout failed` in the logs means Stripe has [disabled that bank account](https://docs.stripe.com/connect/manage-connected-account-payouts). Ask the organizer to update it in **Settings → Stripe Connect**. The money stays in their Stripe balance until then. If `amountCents` is negative, it was a [bank debit for a negative balance](https://docs.stripe.com/payouts#negative-payouts) that failed, and the organizer owes that money.
+
+The sections from [Check payout eligibility](#check-payout-eligibility) down describe the old payout job. It no longer runs. They stay until the code is removed, to explain past payouts.
+
 Jump to:
 
 - [Start organizer onboarding](#start-organizer-onboarding)
@@ -44,7 +55,7 @@ Jump to:
 
 Backend actions (V2):
 
-- `stripe/actions.createConnectedAccount` — creates a V2 account using `STRIPE_V2_ACCOUNT_CONFIG`, then verifies the manual payout schedule via `balanceSettings.update` + `balanceSettings.retrieve`.
+- `stripe/actions.createConnectedAccount` — creates a V2 account using `STRIPE_V2_ACCOUNT_CONFIG`.
 - `stripe/actions.createAccountSession` — issues a short-lived Account Session the frontend hands to `@stripe/connect-js`.
 - `stripe/actions.checkAccountStatus` — retrieves the V2 account, projects status through `mapV2AccountStatus`, and persists via `updateOrganizerFromStripeAccount`.
 
@@ -56,15 +67,13 @@ Verified behavior:
 
 - Only community admins for that organizer, or root admins, may start onboarding.
 - Before turning off **Platform organizer** for a community selling tickets, confirm its connected account can accept charges. The switch leaves events published. Without a charge-ready account, [checkout rejects new paid orders](../../backend/convex/lib/orders/open.ts) until payment setup is restored.
-- `createConnectedAccount` is idempotent: if a stored `stripeConnectedAccountId` exists, it skips the V2 create call and only re-runs `ensureManualPayoutSettings` before returning.
-- After account creation the organizer row sits in `stripeOnboardingStatus: 'payout_settings_pending'` until the manual payout schedule is verified; a crash between create and verify resumes from this state on the next attempt.
+- `createConnectedAccount` is idempotent: if a stored `stripeConnectedAccountId` exists, it skips the V2 create call. Stripe puts new accounts on daily payouts by default.
 
 Check these first when onboarding fails:
 
 1. Caller has community-admin or root-admin access for that organizer.
 2. Organizer exists.
 3. `STRIPE_SECRET_KEY` is set for the deployment (see `backend/convex/lib/stripe_node.ts`).
-4. Action is not throwing `STRIPE_PAYOUT_SETTINGS_NOT_VERIFIED` — that's the create-succeeded, verify-failed case; retry after confirming the Stripe account is reachable.
 
 ## Resume or complete onboarding
 
@@ -82,8 +91,7 @@ If the UI still says onboarding is incomplete after the user finishes inside the
 2. Inspect the connected account in Stripe. For V2 accounts, check `configuration.merchant.capabilities.card_payments.status` and `requirements.entries[]`.
 3. `mapV2AccountStatus` maps V2 shape onto our enum:
    - `not_started` — no merchant configuration.
-   - `payout_settings_pending` — connected account exists but payout schedule is not verified as `manual`.
-   - `complete` — manual payout schedule verified + `card_payments.status === 'active'` + no open requirements entries.
+   - `complete` — `card_payments.status === 'active'` + no open requirements entries.
    - `restricted` — active capability but Stripe is waiting on user action (`awaiting_action_from === 'user'` entries exist).
    - `in_progress` — everything else (capability pending / restricted, or Stripe-side review).
 
@@ -96,7 +104,7 @@ The embedded `account-management` + `payments` components replace the V1 Express
 - Dispute management (via `dispute_management: true` on the payments component).
 - Payout history display.
 
-Instant payouts, standard payouts, and edit-payout-schedule are explicitly disabled on the balances component. The platform owns the payout cadence — promoters cannot trigger their own payouts.
+Instant payouts, standard payouts, and edit-payout-schedule are explicitly disabled on the balances component. Promoters cannot trigger their own payouts, which would let them take out money held back for refunds.
 
 There is no Express login link to open. If an operator asks for it, redirect them to the Braket admin page for that community.
 
@@ -126,7 +134,7 @@ Removed env vars (delete from Doppler once V2 rollout completes):
 
 ## Check payout eligibility
 
-The daily cron `process scheduled Stripe payouts` runs `stripe/actions.processScheduledPayouts`. Per run it:
+The daily job that ran `stripe/actions.processScheduledPayouts` is gone. Per run it:
 
 1. Retires platform-organizer eligible events locally via `stripe/connect.markEventPaidOut` (no Connect round trip).
 2. Runs [stuck-batch recovery](#stuck-batch-recovery) against Stripe.

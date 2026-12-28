@@ -1,3 +1,4 @@
+import type Stripe from 'stripe';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {convexTest} from '../setup.testing';
 import {api} from '../_generated/api';
@@ -91,6 +92,8 @@ function v2MerchantAccount(
 }
 
 describe('stripe_actions V2 connect management', () => {
+  /** What Stripe has now. New accounts start on daily payouts. */
+  let payoutInterval: string;
   const originalStripeKey = process.env['STRIPE_SECRET_KEY'];
   const originalSiteUrl = process.env['SITE_URL'];
   const originalAllowLocalhostCors = process.env['ALLOW_LOCALHOST_CORS'];
@@ -101,12 +104,18 @@ describe('stripe_actions V2 connect management', () => {
     v2AccountsCreateMock.mockResolvedValue({id: 'acct_mock'});
     v2AccountsRetrieveMock.mockResolvedValue(v2MerchantAccount());
     v2AccountsCloseMock.mockResolvedValue({id: 'acct_mock'});
-    balanceSettingsUpdateMock.mockResolvedValue({
-      payments: {payouts: {schedule: {interval: 'manual'}, status: 'enabled'}},
-    });
-    balanceSettingsRetrieveMock.mockResolvedValue({
-      payments: {payouts: {schedule: {interval: 'manual'}, status: 'enabled'}},
-    });
+    payoutInterval = 'daily';
+    balanceSettingsUpdateMock.mockImplementation(
+      async ({payments}: Stripe.BalanceSettingsUpdateParams) => {
+        payoutInterval =
+          payments?.payouts?.schedule?.interval ?? payoutInterval;
+      },
+    );
+    balanceSettingsRetrieveMock.mockImplementation(async () => ({
+      payments: {
+        payouts: {schedule: {interval: payoutInterval}, status: 'enabled'},
+      },
+    }));
     accountSessionsCreateMock.mockResolvedValue({
       client_secret: 'seccs_test',
     });
@@ -176,7 +185,7 @@ describe('stripe_actions V2 connect management', () => {
   }
 
   describe('createConnectedAccount', () => {
-    it('creates a V2 account with the SSOT config and verifies manual payouts', async () => {
+    it('creates a V2 account with the SSOT config and leaves it on daily payouts', async () => {
       const t = convexTest();
       const {userId, organizerId} = await seedCommunityAdmin(t);
 
@@ -208,24 +217,17 @@ describe('stripe_actions V2 connect management', () => {
       expect(createParams['configuration']).toMatchObject({
         merchant: {capabilities: {card_payments: {requested: true}}},
       });
-
-      expect(balanceSettingsUpdateMock).toHaveBeenCalledTimes(1);
-      const [updateParams, updateOptions] = balanceSettingsUpdateMock.mock
-        .calls[0] as [Record<string, unknown>, Record<string, unknown>];
-      expect(updateParams).toMatchObject({
-        payments: {payouts: {schedule: {interval: 'manual'}}},
-      });
-      expect(updateOptions).toEqual({stripeAccount: 'acct_mock'});
+      expect(payoutInterval).toBe('daily');
 
       const organizer = await t.run(async (ctx) => ctx.db.get(organizerId));
       expect(organizer?.stripeConnectedAccountId).toBe('acct_mock');
-      // Payout settings verified ≠ KYC complete. Hosted onboarding (via
+      // Created ≠ KYC complete. Hosted onboarding (via
       // createAccountOnboardingLink) must confirm charges_enabled before the
       // status advances to 'complete'. See BRA-391.
       expect(organizer?.stripeOnboardingStatus).toBe('in_progress');
     });
 
-    it('re-verifies manual payouts for an existing account without creating a duplicate', async () => {
+    it('returns an existing account without creating a duplicate', async () => {
       const t = convexTest();
       const {userId, organizerId} = await seedCommunityAdmin(t, {
         stripeConnectedAccountId: 'acct_existing',
@@ -243,31 +245,6 @@ describe('stripe_actions V2 connect management', () => {
         alreadyExists: true,
       });
       expect(v2AccountsCreateMock).not.toHaveBeenCalled();
-      expect(balanceSettingsUpdateMock).toHaveBeenCalledWith(
-        expect.anything(),
-        {stripeAccount: 'acct_existing'},
-      );
-
-      const organizer = await t.run(async (ctx) => ctx.db.get(organizerId));
-      // Re-verify moves account from payout_settings_pending → in_progress.
-      // KYC still pending; only checkAccountStatus (post hosted-onboarding)
-      // advances to 'complete'. See BRA-391.
-      expect(organizer?.stripeOnboardingStatus).toBe('in_progress');
-    });
-
-    it('throws when manual payout verification fails', async () => {
-      balanceSettingsRetrieveMock.mockResolvedValueOnce({
-        payments: {payouts: {schedule: {interval: 'daily'}}},
-      });
-      const t = convexTest();
-      const {userId, organizerId} = await seedCommunityAdmin(t);
-
-      const asUser = t.withIdentity({subject: userId});
-      await expect(
-        asUser.action(api.stripe.actions.createConnectedAccount, {
-          organizerId,
-        }),
-      ).rejects.toThrow(/STRIPE_PAYOUT_SETTINGS_NOT_VERIFIED/);
     });
   });
 
@@ -334,7 +311,7 @@ describe('stripe_actions V2 connect management', () => {
       );
       balanceSettingsRetrieveMock.mockResolvedValueOnce({
         payments: {
-          payouts: {schedule: {interval: 'manual'}, status: 'disabled'},
+          payouts: {schedule: {interval: 'daily'}, status: 'disabled'},
         },
       });
       const t = convexTest();

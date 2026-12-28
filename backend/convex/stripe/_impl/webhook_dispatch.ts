@@ -766,11 +766,13 @@ async function handlePayoutPaid(
 ): Promise<HandlerResult> {
   const payout = event.data.object;
   const metadataBatchId = payout.metadata?.['braketBatchId'];
+  // Stripe made this payout, so it has no place in the per-event ledger.
+  if (!metadataBatchId) return {};
   await ctx.runMutation(internal.stripe.connect.confirmPayout, {
     stripePayoutId: payout.id,
     ...(typeof payout.amount === 'number' ? {amountCents: payout.amount} : {}),
     ...(typeof payout.currency === 'string' ? {currency: payout.currency} : {}),
-    ...(metadataBatchId !== undefined ? {metadataBatchId} : {}),
+    metadataBatchId,
     ...(connectedAccountId !== undefined ? {connectedAccountId} : {}),
   });
   return {};
@@ -783,10 +785,18 @@ async function handlePayoutFailed(
 ): Promise<HandlerResult> {
   const payout = event.data.object;
   const metadataBatchId = payout.metadata?.['braketBatchId'];
+  // Stripe stops paying this bank account until the organizer updates it.
+  logger.error('stripe', 'A Stripe payout failed', {
+    connectedAccountId,
+    stripePayoutId: payout.id,
+    amountCents: payout.amount,
+    reason: payout.failure_message ?? payout.failure_code,
+  });
+  if (!metadataBatchId) return {};
   await ctx.runMutation(internal.stripe.connect.failPayout, {
     stripePayoutId: payout.id,
     failureReason: payout.failure_message ?? payout.failure_code ?? undefined,
-    ...(metadataBatchId !== undefined ? {metadataBatchId} : {}),
+    metadataBatchId,
     ...(connectedAccountId !== undefined ? {connectedAccountId} : {}),
   });
   return {};

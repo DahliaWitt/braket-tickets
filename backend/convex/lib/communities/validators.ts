@@ -60,6 +60,8 @@ export const organizerFields = {
    * refresh so promoter dashboards can render them without a round trip.
    */
   stripeCurrentlyDue: v.optional(v.array(v.string())),
+  /** Stripe may be holding back $200, to release after the last resale event. */
+  stripeHoldsResaleMinimum: v.optional(v.boolean()),
   /** Whether this organizer is the platform itself (Braket). Platform organizer events use direct Stripe charges — no Connect payout, no application fee. */
   isPlatformOrganizer: v.optional(v.boolean()),
   /** Short description/blurb for the community directory. */
@@ -107,6 +109,7 @@ const communityAdminStripeFields = pick(organizerFields, [
   'stripeChargesEnabled',
   'stripePayoutsEnabled',
   'stripeCurrentlyDue',
+  'stripeHoldsResaleMinimum',
 ]);
 
 export const communityViewerDocValidator = v.object({

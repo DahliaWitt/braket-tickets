@@ -19,7 +19,7 @@ vi.mock('../../lib/stripe_node', () => ({
  * Pure-function coverage for the V2 account state projector.
  *
  * The live Stripe SDK integration (`createV2ConnectedAccount`,
- * `ensureManualPayoutSettings`, `checkConnectedAccountStatus`,
+ * `checkConnectedAccountStatus`,
  * `offboardConnectedAccount`) is exercised by the mocked-Stripe
  * `stripe_connect_actions.test.ts` integration suite in Task 11.
  */
@@ -65,11 +65,9 @@ function buildAccount(
 function buildBalanceSettings(
   overrides: {
     payoutStatus?: Stripe.BalanceSettings.Payments.Payouts.Status;
-    payoutScheduleInterval?: Stripe.BalanceSettings.Payments.Payouts.Schedule.Interval | null;
   } = {},
 ): Stripe.BalanceSettings {
   const payoutStatus = overrides.payoutStatus ?? 'enabled';
-  const payoutScheduleInterval = overrides.payoutScheduleInterval ?? 'manual';
 
   const settings: Stripe.BalanceSettings = mockDeep<Stripe.BalanceSettings>();
   settings.object = 'balance_settings';
@@ -77,9 +75,7 @@ function buildBalanceSettings(
     debit_negative_balances: null,
     payouts: {
       minimum_balance_by_currency: null,
-      schedule: payoutScheduleInterval
-        ? {interval: payoutScheduleInterval}
-        : null,
+      schedule: {interval: 'daily'},
       statement_descriptor: null,
       status: payoutStatus,
     },
@@ -124,16 +120,6 @@ describe('mapV2AccountStatus', () => {
     expect(status.chargesEnabled).toBe(true);
     expect(status.payoutsEnabled).toBe(false);
     expect(status.currentlyDue).toStrictEqual(['tos.acceptance']);
-  });
-
-  it('reports payout_settings_pending when payout schedule is not manual', () => {
-    const status = mapV2AccountStatus(
-      buildAccount({cardPaymentsStatus: 'active'}),
-      buildBalanceSettings({payoutScheduleInterval: 'daily'}),
-    );
-    expect(status.onboardingStatus).toBe('payout_settings_pending');
-    expect(status.chargesEnabled).toBe(true);
-    expect(status.payoutsEnabled).toBe(true);
   });
 
   it('reports in_progress when card_payments is pending or restricted', () => {

@@ -74,13 +74,13 @@ export const COMPROMISED_PASSWORD_MESSAGE =
  * pairs below couple each constant to its legal HTML page bidirectionally, so a
  * change to either side flags the other.
  *
- * - LEGAL_TERMS_VERSION mirrors "Last Updated: May 11, 2026" in
+ * - LEGAL_TERMS_VERSION mirrors "Last Updated: December 28, 2026" in
  *   frontend/src/app/features/legal/pages/terms-of-service/terms-of-service.html
  * - LEGAL_PRIVACY_VERSION mirrors "Effective Date: December 25, 2026" in
  *   frontend/src/app/features/legal/pages/privacy-policy/privacy-policy.html
  */
 // LINT.IfChange
-export const LEGAL_TERMS_VERSION = '2026-05-11';
+export const LEGAL_TERMS_VERSION = '2026-12-28';
 // LINT.ThenChange('../frontend/src/app/features/legal/pages/terms-of-service/terms-of-service.html')
 // LINT.IfChange
 export const LEGAL_PRIVACY_VERSION = '2026-12-25';

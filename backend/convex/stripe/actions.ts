@@ -26,6 +26,10 @@ import {
   verifyAndProcessWebhookImpl,
 } from './_impl/actions';
 import {
+  releaseResaleMinimumImpl,
+  startDailyPayoutsImpl,
+} from './_impl/payout_settings';
+import {
   reconcileOrderRefundsImpl,
   submitRefundRequestImpl,
 } from './_impl/refunds';
@@ -164,6 +168,18 @@ export const verifyAndProcessV2EventNotification = internalAction({
   handler: async (ctx, args) => {
     return await verifyAndProcessV2EventNotificationImpl(ctx, args);
   },
+});
+
+export const releaseResaleMinimum = internalAction({
+  args: {organizerId: v.id('organizers')},
+  returns: v.null(),
+  handler: releaseResaleMinimumImpl,
+});
+
+export const startDailyPayouts = internalAction({
+  args: {organizerId: v.id('organizers')},
+  returns: v.null(),
+  handler: startDailyPayoutsImpl,
 });
 
 export const processScheduledPayouts = internalAction({

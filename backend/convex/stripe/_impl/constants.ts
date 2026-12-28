@@ -101,3 +101,13 @@ export function sanitizeStatementDescriptor(eventName: string): string {
     .trim()
     .slice(0, STATEMENT_DESCRIPTOR_MAX_LENGTH);
 }
+
+/**
+ * Stripe pays each organizer's balance to their bank every business day.
+ *
+ * Resale needs some of it to stay: the seller is refunded right away, often
+ * before the buyer's payment has cleared, and on a sliding scale the buyer can
+ * pay less than the seller did. So while an organizer has a resale event coming
+ * up, Stripe holds back $200. It is a buffer, not a guarantee.
+ */
+export const RESALE_MINIMUM_CENTS = 20_000;
