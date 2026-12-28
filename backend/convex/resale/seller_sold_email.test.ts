@@ -327,10 +327,9 @@ describe('resale seller sold email', () => {
 
   it('warns and skips without claiming the dedup slot when the seller has no email', async () => {
     const t = convexTest();
-    const sellerId: Id<'users'> = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production seed path creates a user without an email
-      ctx.db.insert('users', {name: 'No Email Seller'}),
-    );
+    const sellerId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'No Email Seller',
+    });
     const buyerId = await createUser(
       t,
       'Resale Buyer',

@@ -187,15 +187,15 @@ describe('removeMemberWithAdminCascade', () => {
     );
 
     // Insert admin notification preferences for the target user
-    const prefId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup: no production mutation for admin prefs
-      return ctx.db.insert('adminNotificationPreferences', {
+    const prefId = await t.mutation(
+      api.testing.admin.seedAdminNotificationPreference,
+      {
         userId: targetId,
         organizerId,
         mode: 'all',
         digestHour: 9,
-      });
-    });
+      },
+    );
 
     // Cascade-remove the target
     await t.run((ctx) =>

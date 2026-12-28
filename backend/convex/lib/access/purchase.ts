@@ -1,3 +1,4 @@
+import {pruneNull} from 'convex-helpers';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
@@ -14,6 +15,7 @@ import {
   organizerScope,
   paginateTrustingOrganizerIds,
 } from '../authz';
+import {batchGetDocuments} from '../batch_utils';
 import {logger} from '../logger';
 import {assertTrustLinkLimit} from '../trust_links';
 import {throwUnauthorized} from '../errors';
@@ -125,9 +127,7 @@ function normalizeSortedOrganizerIds(
 ): Id<'organizers'>[] {
   return [
     ...new Set(
-      [...rawIds]
-        .map((id) => ctx.db.normalizeId('organizers', id))
-        .filter((id): id is Id<'organizers'> => id !== null),
+      pruneNull([...rawIds].map((id) => ctx.db.normalizeId('organizers', id))),
     ),
   ].sort();
 }
@@ -138,8 +138,8 @@ async function listLiveOrganizerIds(
 ): Promise<Id<'organizers'>[]> {
   const ids = normalizeSortedOrganizerIds(ctx, rawIds);
   if (ids.length === 0) return [];
-  const docs = await Promise.all(ids.map((id) => ctx.db.get('organizers', id)));
-  return ids.filter((_id, index) => docs[index] !== null);
+  const organizersById = await batchGetDocuments(ctx, 'organizers', ids);
+  return ids.filter((id) => organizersById.has(id));
 }
 
 function loadInvertedTrustIndex(

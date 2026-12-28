@@ -16,6 +16,7 @@ import {
 } from '../../lib/access';
 import {requireUser} from '../../lib/auth_identity';
 import {recordAuditLog} from '../../lib/audit_log';
+import {batchGetDocuments} from '../../lib/batch_utils';
 import {throwNotFound} from '../../lib/errors';
 import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
 import {normalizeEmailOrNull} from '../../lib/validation';
@@ -567,13 +568,8 @@ export async function redactByEmail(
     affectedEvents.add(entry.eventId);
   }
 
-  const eventIds = [...affectedEvents];
-  const events = await Promise.all(
-    eventIds.map((eventId) => ctx.db.get('events', eventId)),
-  );
-  for (let i = 0; i < eventIds.length; i += 1) {
-    const event = events[i];
-    if (!event) continue;
+  const eventsById = await batchGetDocuments(ctx, 'events', affectedEvents);
+  for (const event of eventsById.values()) {
     await recordAuditLog(ctx, {
       organizerId: event.organizerId,
       actorId: args.operatorUserId,

@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {mutation, query} from '../_generated/server';
 import {
   magicLinkStatusValidator,
@@ -57,12 +58,7 @@ export const redeem = mutation({
 export const updateStatus = mutation({
   args: {
     linkId: v.id('magic_links'),
-    action: v.union(
-      v.literal('pause'),
-      v.literal('resume'),
-      v.literal('disable'),
-      v.literal('delete'),
-    ),
+    action: literals('pause', 'resume', 'disable', 'delete'),
   },
   returns: v.object({success: v.boolean()}),
   handler: updateMagicLinkStatusHandler,

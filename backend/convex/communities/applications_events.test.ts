@@ -3,6 +3,10 @@ import {describe, it, expect, vi} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {auditLog} from '../lib/audit_log';
+import {appendFinancialEvent} from '../lib/orders/financial_events';
+import {releaseOrderState} from '../lib/orders/release';
+import {insertSeedCapturesInBulk, insertSeedOrder} from '../testing/orders';
+import {insertSeedUsers} from '../testing/users';
 
 async function createRootAdmin(
   t: ReturnType<typeof convexTest>,
@@ -67,55 +71,39 @@ describe('Events', () => {
         visibility: 'public',
         organizerId,
       });
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- event_inventory requires patch to link inventoryId; no production mutation exposes this internal link */
-      const {inventoryId} = await t.run(async (ctx) => {
-        const inventoryId = await ctx.db.insert('event_inventory', {
-          eventId,
-          soldCount: 0,
-          heldCount: 0,
-        });
-        await ctx.db.patch('events', eventId, {inventoryId});
-        return {inventoryId};
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+      const inventoryId = await t.run(
+        async (ctx) => (await ctx.db.get('events', eventId))!.inventoryId!,
+      );
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- bulk seeding 201 released orders/financial-events; no production batch-insert mutation exists */
       await t.run(async (ctx) => {
         for (let index = 0; index < 201; index += 1) {
-          const userId = await ctx.db.insert('users', {
-            name: `Released Order User ${index}`,
-            email: `released-order-${index}@example.com`,
-          });
-          const orderId = await ctx.db.insert('ticket_orders', {
+          const [userId] = await insertSeedUsers(ctx, [
+            {
+              name: `Released Order User ${index}`,
+              email: `released-order-${index}@example.com`,
+            },
+          ]);
+          const {orderId} = await insertSeedOrder(ctx, {
             userId,
             eventId,
-            kind: 'primary',
+            amount: 2500,
             quantity: 1,
+            status: 'pending',
             tier: 'regular',
-            amountCents: 2500,
-            currency: 'USD',
-            state: 'released',
-            expiresAt: Date.now() + 60_000,
-            releasedAt: Date.now(),
-            releaseReason: 'cancelled',
             trustSource: 'open_access',
             stripePaymentIntentId: `pi_batched_${index}`,
-            stripeChargeId: `ch_batched_${index}`,
           });
-
-          await ctx.db.insert('order_financial_events', {
+          await releaseOrderState(ctx.db, {orderId, reason: 'cancelled'});
+          await appendFinancialEvent(ctx.db, {
             orderId,
             eventId,
-            currency: 'USD',
             kind: 'payment_captured',
             amountCents: 2500,
             stripePaymentIntentId: `pi_batched_${index}`,
             stripeChargeId: `ch_batched_${index}`,
-            occurredAt: Date.now(),
           });
         }
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const admin = t.withIdentity({subject: adminId});
       await admin.mutation(api.events.management.remove, {id: eventId});
@@ -174,34 +162,17 @@ describe('Events', () => {
       visibility: 'public',
       organizerId,
     })) as Id<'events'>;
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- event_inventory/ticket_orders require direct inserts; no production mutations expose this internal state setup */
-    await t.run(async (ctx) => {
-      const inventoryId = await ctx.db.insert('event_inventory', {
-        eventId,
-        soldCount: 1,
-        heldCount: 0,
-      });
-      await ctx.db.patch('events', eventId, {inventoryId});
-
-      const userId = await ctx.db.insert('users', {
-        name: 'Completed Order User',
-        email: 'completed-order-user@example.com',
-      });
-      await ctx.db.insert('ticket_orders', {
-        userId,
-        eventId,
-        kind: 'primary',
-        quantity: 1,
-        tier: 'regular',
-        amountCents: 2500,
-        currency: 'USD',
-        state: 'completed',
-        expiresAt: Date.now() + 60_000,
-        completedAt: Date.now(),
-        trustSource: 'open_access',
-      });
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Completed Order User',
+      email: 'completed-order-user@example.com',
     });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    await t.mutation(api.testing.orders.seedPayment, {
+      userId,
+      eventId,
+      amount: 2500,
+      status: 'completed',
+      trustSource: 'open_access',
+    });
 
     const admin = t.withIdentity({subject: adminId});
     await expect(
@@ -231,52 +202,37 @@ describe('Events', () => {
         visibility: 'public',
         organizerId: organizerId2,
       });
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- event_inventory/ticket_orders/order_financial_events require direct inserts; no production mutations expose this internal state setup */
       const {inventoryId, orderId} = await t.run(async (ctx) => {
-        const inventoryId = await ctx.db.insert('event_inventory', {
-          eventId: eventId2,
-          soldCount: 0,
-          heldCount: 0,
-        });
-        await ctx.db.patch('events', eventId2, {inventoryId});
+        const event = await ctx.db.get('events', eventId2);
+        const inventoryId = event!.inventoryId!;
 
-        const userId = await ctx.db.insert('users', {
-          name: 'Released Order User',
-          email: 'released-order-financial-events@example.com',
-        });
-        const orderId = await ctx.db.insert('ticket_orders', {
+        const [userId] = await insertSeedUsers(ctx, [
+          {
+            name: 'Released Order User',
+            email: 'released-order-financial-events@example.com',
+          },
+        ]);
+        const {orderId} = await insertSeedOrder(ctx, {
           userId,
           eventId: eventId2,
-          kind: 'primary',
+          amount: 2500,
           quantity: 1,
+          status: 'pending',
           tier: 'regular',
-          amountCents: 2500,
-          currency: 'USD',
-          state: 'released',
-          expiresAt: Date.now() + 60_000,
-          releasedAt: Date.now(),
-          releaseReason: 'cancelled',
           trustSource: 'open_access',
           stripePaymentIntentId: 'pi_deep_cleanup',
-          stripeChargeId: 'ch_deep_cleanup',
         });
+        await releaseOrderState(ctx.db, {orderId, reason: 'cancelled'});
 
-        for (let index = 0; index < 201; index += 1) {
-          await ctx.db.insert('order_financial_events', {
-            orderId,
-            eventId: eventId2,
-            currency: 'USD',
-            kind: 'payment_captured',
-            amountCents: 2500,
-            stripePaymentIntentId: `pi_deep_cleanup_${index}`,
-            stripeChargeId: `ch_deep_cleanup_${index}`,
-            occurredAt: Date.now() + index,
-          });
-        }
+        await insertSeedCapturesInBulk(ctx, {
+          count: 201,
+          orderId,
+          eventId: eventId2,
+          amountCents: 2500,
+        });
 
         return {inventoryId, orderId};
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const admin = t.withIdentity({subject: adminId});
       await admin.mutation(api.events.management.remove, {id: eventId2});

@@ -3,6 +3,8 @@ import {describe, it, expect} from 'vitest';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
 import {auditLog} from '../../lib/audit_log';
+import {insertSeedTicket} from '../../testing/tickets';
+import {insertSeedUsers} from '../../testing/users';
 
 const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
@@ -60,18 +62,13 @@ describe('checkInStats on getManagementSummary', () => {
     const now = Date.now();
 
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk ticket inserts with checkedInAt; seedTicket does not expose checkedInAt/checkedInBy
-      const uid1 = await ctx.db.insert('users', {name: 'User 1'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      const uid2 = await ctx.db.insert('users', {name: 'User 2'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      const uid3 = await ctx.db.insert('users', {name: 'User 3'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      const uid4 = await ctx.db.insert('users', {name: 'User 4'});
+      const [uid1] = await insertSeedUsers(ctx, [{name: 'User 1'}]);
+      const [uid2] = await insertSeedUsers(ctx, [{name: 'User 2'}]);
+      const [uid3] = await insertSeedUsers(ctx, [{name: 'User 3'}]);
+      const [uid4] = await insertSeedUsers(ctx, [{name: 'User 4'}]);
 
       // valid ticket — active, not checked in
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- ticket with checkedInAt; seedTicket does not expose this field
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         eventId: eventId as Id<'events'>,
         userId: uid1,
         status: 'valid',
@@ -79,8 +76,7 @@ describe('checkInStats on getManagementSummary', () => {
       });
 
       // another valid ticket — active, not checked in
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         eventId: eventId as Id<'events'>,
         userId: uid2,
         status: 'valid',
@@ -88,8 +84,7 @@ describe('checkInStats on getManagementSummary', () => {
       });
 
       // used ticket with checkedInAt — should be counted
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- ticket with checkedInAt; seedTicket does not expose this field
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         eventId: eventId as Id<'events'>,
         userId: uid3,
         status: 'used',
@@ -98,22 +93,12 @@ describe('checkInStats on getManagementSummary', () => {
       });
 
       // refunded ticket — excluded from activeTickets entirely
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         eventId: eventId as Id<'events'>,
         userId: uid4,
         status: 'refunded',
         tier: 'regular',
       });
-
-      // Sync inventory soldCount so canonicalSoldCount = activeTickets.length (3).
-      // Raw ticket inserts bypass the production path that increments soldCount.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- syncing inventory soldCount after raw ticket inserts; raw path does not call inventory helpers
-      const event = await ctx.db.get(eventId as Id<'events'>);
-      if (event?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-        await ctx.db.patch(event.inventoryId, {soldCount: 3});
-      }
     });
 
     const admin = t.withIdentity({subject: adminId});
@@ -141,46 +126,31 @@ describe('checkInStats on getManagementSummary', () => {
     const ts3 = bucketAnchor + FIFTEEN_MIN_MS + 3_000;
 
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk ticket inserts with checkedInAt; seedTicket does not expose checkedInAt/checkedInBy
-      const uid1 = await ctx.db.insert('users', {name: 'User A'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      const uid2 = await ctx.db.insert('users', {name: 'User B'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      const uid3 = await ctx.db.insert('users', {name: 'User C'});
+      const [uid1] = await insertSeedUsers(ctx, [{name: 'User A'}]);
+      const [uid2] = await insertSeedUsers(ctx, [{name: 'User B'}]);
+      const [uid3] = await insertSeedUsers(ctx, [{name: 'User C'}]);
 
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- ticket with specific checkedInAt timestamp for bucket math; seedTicket does not expose this field
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         eventId: eventId as Id<'events'>,
         userId: uid1,
         status: 'used',
         tier: 'regular',
         checkedInAt: ts1,
       });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         eventId: eventId as Id<'events'>,
         userId: uid2,
         status: 'used',
         tier: 'regular',
         checkedInAt: ts2,
       });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         eventId: eventId as Id<'events'>,
         userId: uid3,
         status: 'used',
         tier: 'regular',
         checkedInAt: ts3,
       });
-
-      // Sync inventory soldCount so canonicalSoldCount = activeTickets.length (3).
-      // Raw ticket inserts bypass the production path that increments soldCount.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- syncing inventory soldCount after raw ticket inserts; raw path does not call inventory helpers
-      const event = await ctx.db.get(eventId as Id<'events'>);
-      if (event?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-        await ctx.db.patch(event.inventoryId, {soldCount: 3});
-      }
     });
 
     const admin = t.withIdentity({subject: adminId});
@@ -211,24 +181,20 @@ describe('checkInStats on getManagementSummary', () => {
     const now = Date.now();
 
     await t.run(async (ctx) => {
-      // Override the inventory soldCount to simulate 12 tickets ever sold (11 refunded)
-      const event = await ctx.db.get(eventId as Id<'events'>);
-      if (event?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- overriding inventory soldCount to test checkInRate denominator math; seedEvent does not expose per-inventory counts
-        await ctx.db.patch(event.inventoryId, {soldCount: 12});
-      }
-
       // Insert only 1 active ticket (as if 11 were refunded)
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- ticket with checkedInAt; seedTicket does not expose this field
-      const uid = await ctx.db.insert('users', {name: 'User A'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      const [uid] = await insertSeedUsers(ctx, [{name: 'User A'}]);
+      await insertSeedTicket(ctx, {
         eventId: eventId as Id<'events'>,
         userId: uid,
         status: 'used',
         tier: 'regular',
         checkedInAt: now,
       });
+    });
+    // 12 tickets ever sold (11 refunded)
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: 12,
     });
 
     const admin = t.withIdentity({subject: adminId});

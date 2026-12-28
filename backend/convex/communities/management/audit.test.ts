@@ -4,6 +4,7 @@ import type {Id} from '../../_generated/dataModel';
 import {AUDIT_LOG_RETENTION_MS, auditLog} from '../../lib/audit_log';
 import {grantCommunityAdminMembership} from '../../lib/authz';
 import {convexTest} from '../../setup.testing';
+import {insertSeedLegacyAuditLog} from '../../testing/audit';
 
 type TestConvex = ReturnType<typeof convexTest>;
 
@@ -148,8 +149,7 @@ describe('audit_backfill.exportPage', () => {
     const sam = await createAdmin(t, 'Sam', organizerId);
     const insertLegacy = (action: string, targetUserId?: Id<'users'>) =>
       t.run((ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- the retired table has no writer left
-        ctx.db.insert('adminAuditLogs', {
+        insertSeedLegacyAuditLog(ctx, {
           adminId: jane.userId,
           action,
           organizerId,
@@ -193,6 +193,31 @@ describe('audit_backfill.exportPage', () => {
           summary: 'Accepted an admin invite',
         }),
       }),
+    ]);
+  });
+
+  it("hides an event's title from a community it no longer belongs to", async () => {
+    const {t, jane, eventId} = await setup();
+    const oldOrganizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Old Org'},
+    );
+    await t.run((ctx) =>
+      insertSeedLegacyAuditLog(ctx, {
+        adminId: jane.userId,
+        action: 'event.organizer_reassign.from',
+        organizerId: oldOrganizerId,
+        eventId,
+      }),
+    );
+
+    const {rows} = await t.query(
+      internal.communities.management.audit_backfill.exportPage,
+      {since: 0, cursor: null},
+    );
+
+    expect(rows.map((row) => row.metadata.summary)).toEqual([
+      'Moved an event to another community',
     ]);
   });
 });

@@ -260,17 +260,13 @@ describe('social auth public flows', () => {
 
   it('does not rewrite emailVerificationTime during normal verified sign-in sync', async () => {
     const t = convexTest();
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailVerificationTime not settable via createUserDirectly; needed to test sync preserves existing value
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {
-        email: 'linked@example.com',
-        name: 'Linked User',
-        betterAuthUserId: 'ba-user-linked',
-        authEmailVerified: true,
-        emailVerificationTime: 12345,
-      }),
-    );
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'linked@example.com',
+      name: 'Linked User',
+      betterAuthUserId: 'ba-user-linked',
+      authEmailVerified: true,
+      emailVerificationTime: 12345,
+    });
 
     vi.spyOn(authComponent, 'safeGetAuthUser').mockResolvedValue({
       _id: 'ba-user-linked' as BetterAuthUser['_id'],

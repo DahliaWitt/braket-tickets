@@ -2,6 +2,9 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {convexTest} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import type {MutationCtx} from '../_generated/server';
+import {insertSeedCapturedOrder} from '../testing/orders';
+import {insertSeedPayoutBatch} from '../testing/stripe';
 
 /**
  * End-to-end coverage for `processScheduledPayouts` — the Connect-account
@@ -65,48 +68,19 @@ describe('processScheduledPayouts — Connect account branch', () => {
     payoutsListMock.mockResolvedValue({data: []});
   });
 
-  type SeedRunCtx = Parameters<
-    Parameters<ReturnType<typeof convexTest>['run']>[0]
-  >[0];
-
-  /**
-   * Stand-in for "Stripe confirmed capture and the webhook recorded net
-   * impact" — production capture rows require a live BalanceTransaction.
-   * Mirrors the helper in payouts_v2.test.ts.
-   */
+  /** A $25 sale with 2400¢ net on the connected account. */
   async function seedCapturedLedgerRow(
-    ctx: SeedRunCtx,
+    ctx: MutationCtx,
     eventId: Id<'events'>,
     connectedAccountId: string,
     options?: {amountCents?: number; netCents?: number; fees?: boolean},
   ): Promise<void> {
-    const amountCents = options?.amountCents ?? 2500;
-    const netCents = options?.netCents ?? 2400;
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: stand in for a post-settlement ledger row; no production mutation emits with a custom BalanceTransaction net.
-    const orderId = await ctx.db.insert('ticket_orders', {
+    await insertSeedCapturedOrder(ctx, {
       eventId,
-      kind: 'primary',
-      quantity: 1,
-      tier: 'regular',
-      amountCents,
-      currency: 'USD',
-      state: 'completed',
-      expiresAt: Date.now() + 60_000,
-      completedAt: Date.now(),
-      trustSource: 'open_access',
       connectedAccountId,
-    });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: stand in for a post-settlement ledger row; no production mutation emits with a custom BalanceTransaction net.
-    await ctx.db.insert('order_financial_events', {
-      orderId,
-      eventId,
-      currency: 'USD',
-      kind: 'payment_captured',
-      amountCents,
-      connectedAccountId,
-      connectedAccountNetCents: netCents,
+      amountCents: options?.amountCents ?? 2500,
+      netCents: options?.netCents ?? 2400,
       ...(options?.fees ? {processorFeeCents: 100, platformFeeCents: 50} : {}),
-      occurredAt: Date.now(),
     });
   }
 
@@ -234,12 +208,10 @@ describe('processScheduledPayouts — Connect account branch', () => {
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_recover');
       // Prior cron run left a pending batch with a stale date key.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: simulates a crash-recovery scenario; `createPayoutIntent` is the only production mutation that inserts and it owns the idempotency-key derivation.
-      await ctx.db.insert('payout_batches', {
+      await insertSeedPayoutBatch(ctx, {
         idempotencyKey: 'braket-payout-acct_recover-2019-12-31',
         connectedAccountId: 'acct_recover',
         amountCents: 2400,
-        currency: 'usd',
         status: 'pending',
         createdAt: Date.now() - 25 * 60 * 60 * 1000,
       });
@@ -314,28 +286,20 @@ describe('processScheduledPayouts — Connect account branch', () => {
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_lost_webhook');
       // Submitted 3 days ago; payout.paid never arrived.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: simulates a lost-webhook submitted batch.
-      const batchId = await ctx.db.insert('payout_batches', {
-        idempotencyKey: 'braket-payout-acct_lost_webhook-old',
-        connectedAccountId: 'acct_lost_webhook',
-        amountCents: 2400,
-        currency: 'usd',
-        status: 'submitted',
-        stripePayoutId: 'po_lost_webhook',
-        origin: 'cron',
-        createdAt: Date.now() - 3 * 86_400_000,
-        submittedAt: Date.now() - 3 * 86_400_000,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: allocation awaiting the lost confirmation.
-      await ctx.db.insert('payout_allocations', {
-        batchId,
-        connectedAccountId: 'acct_lost_webhook',
-        eventId,
-        amountCents: 2400,
-        status: 'pending_confirmation',
-        stripePayoutId: 'po_lost_webhook',
-        createdAt: Date.now() - 3 * 86_400_000,
-      });
+      await insertSeedPayoutBatch(
+        ctx,
+        {
+          idempotencyKey: 'braket-payout-acct_lost_webhook-old',
+          connectedAccountId: 'acct_lost_webhook',
+          amountCents: 2400,
+          status: 'submitted',
+          stripePayoutId: 'po_lost_webhook',
+          origin: 'cron',
+          createdAt: Date.now() - 3 * 86_400_000,
+          submittedAt: Date.now() - 3 * 86_400_000,
+        },
+        [{eventId, amountCents: 2400, status: 'pending_confirmation'}],
+      );
     });
 
     payoutsRetrieveMock.mockResolvedValue({
@@ -412,26 +376,19 @@ describe('processScheduledPayouts — Connect account branch', () => {
 
     const batchId = await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_meta_match');
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: crash between payouts.create and markPayoutBatchSubmitted.
-      const staleBatchId = await ctx.db.insert('payout_batches', {
-        idempotencyKey: 'braket-payout-acct_meta_match-2019-12-31',
-        connectedAccountId: 'acct_meta_match',
-        amountCents: 2400,
-        currency: 'usd',
-        status: 'pending',
-        origin: 'cron',
-        createdAt: Date.now() - 25 * 60 * 60 * 1000,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: allocation created with the pending batch.
-      await ctx.db.insert('payout_allocations', {
-        batchId: staleBatchId,
-        connectedAccountId: 'acct_meta_match',
-        eventId,
-        amountCents: 2400,
-        status: 'pending_confirmation',
-        createdAt: Date.now() - 25 * 60 * 60 * 1000,
-      });
-      return staleBatchId;
+      // Crash between payouts.create and markPayoutBatchSubmitted.
+      return await insertSeedPayoutBatch(
+        ctx,
+        {
+          idempotencyKey: 'braket-payout-acct_meta_match-2019-12-31',
+          connectedAccountId: 'acct_meta_match',
+          amountCents: 2400,
+          status: 'pending',
+          origin: 'cron',
+          createdAt: Date.now() - 25 * 60 * 60 * 1000,
+        },
+        [{eventId, amountCents: 2400, status: 'pending_confirmation'}],
+      );
     });
 
     payoutsListMock.mockResolvedValue({
@@ -508,17 +465,17 @@ describe('processScheduledPayouts — Connect account branch', () => {
       // and reaches createPayoutIntent -> batch.status !== 'pending'.
       await seedCapturedLedgerRow(ctx, eventId, 'acct_dedup');
       await seedCapturedLedgerRow(ctx, eventId, 'acct_dedup');
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: simulates the "submitted, awaiting confirmation" state for today's idempotency key.
-      await ctx.db.insert('payout_batches', {
-        idempotencyKey: `braket-payout-acct_dedup-${today}`,
-        connectedAccountId: 'acct_dedup',
-        amountCents: 2400,
-        currency: 'usd',
-        status: 'submitted',
-        stripePayoutId: 'po_already_submitted',
-        createdAt: Date.now() - 60_000,
-        submittedAt: Date.now() - 60_000,
-      });
+    });
+    const batch = await t.mutation(internal.stripe.connect.createPayoutIntent, {
+      idempotencyKey: `braket-payout-acct_dedup-${today}`,
+      connectedAccountId: 'acct_dedup',
+      amountCents: 2400,
+      currency: 'usd',
+      allocations: [{eventId, amountCents: 2400}],
+    });
+    await t.mutation(internal.stripe.connect.markPayoutBatchSubmitted, {
+      batchId: batch.batchId,
+      stripePayoutId: 'po_already_submitted',
     });
 
     balanceRetrieveMock.mockResolvedValue({
@@ -604,16 +561,14 @@ describe('processScheduledPayouts — Connect account branch', () => {
       price: 2500,
       totalTickets: 100,
       date: '2020-01-01T00:00:00.000Z',
-      status: 'published',
+      // Admin drafted the event after sales.
+      status: 'draft',
       visibility: 'public',
       organizerId,
     });
 
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_drafted_rev');
-      // Admin drafted the event after sales.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: simulates a status change after revenue capture.
-      await ctx.db.patch('events', eventId, {status: 'draft'});
     });
 
     await t.action(internal.stripe.actions.processScheduledPayouts, {});
@@ -706,31 +661,24 @@ describe('processScheduledPayouts — Connect account branch', () => {
 
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_overflow');
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: simulates a historical account with enough paid allocation rows to overflow the settlement guard.
-      const batchId = await ctx.db.insert('payout_batches', {
-        idempotencyKey: 'braket-payout-acct_overflow-old',
-        connectedAccountId: 'acct_overflow',
-        amountCents: 1_001,
-        currency: 'usd',
-        status: 'paid',
-        stripePayoutId: 'po_overflow_old',
-        createdAt: Date.now() - 86_400_000,
-        submittedAt: Date.now() - 86_400_000,
-        confirmedAt: Date.now() - 86_400_000,
-      });
-      for (let index = 0; index < 1_001; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Bulk overflow fixture for payout settlement fail-closed coverage.
-        await ctx.db.insert('payout_allocations', {
-          batchId,
+      await insertSeedPayoutBatch(
+        ctx,
+        {
+          idempotencyKey: 'braket-payout-acct_overflow-old',
           connectedAccountId: 'acct_overflow',
-          eventId,
-          amountCents: 1,
+          amountCents: 1_001,
           status: 'paid',
           stripePayoutId: 'po_overflow_old',
           createdAt: Date.now() - 86_400_000,
+          submittedAt: Date.now() - 86_400_000,
           confirmedAt: Date.now() - 86_400_000,
-        });
-      }
+        },
+        Array.from({length: 1_001}, () => ({
+          eventId,
+          amountCents: 1,
+          status: 'paid' as const,
+        })),
+      );
     });
 
     await t.action(internal.stripe.actions.processScheduledPayouts, {});

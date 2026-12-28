@@ -91,6 +91,7 @@ async function executeAndApplyOrderRefund(
       amountCents: args.refundAmountCents,
       reason: args.stripeReason,
       stripeIdempotencyKey: args.stripeIdempotencyKey,
+      ticketIds: args.ticketIdsToRefund,
     });
   }
 
@@ -454,7 +455,7 @@ export const forceRefundAll = action({
       refundedBy: userId,
       lostProcessingFeeCents,
       auditAction: 'payment.force-refund-all',
-      auditSource: `Force refund: all ${ticketIdsToRefund.length} ticket(s)`,
+      auditSource: `Force refunded ${ticketIdsToRefund.length} ticket(s)`,
       stripeReason: `Admin force refund (${ticketIdsToRefund.length} remaining tickets)`,
       stripeIdempotencyKey: generateStripeIdempotencyKey(
         orderId,
@@ -550,7 +551,7 @@ export const refundTicket = action({
       refundedBy: userId,
       lostProcessingFeeCents: nextLostProcessingFeeCents,
       auditAction: 'ticket.refund',
-      auditSource: 'Single ticket refund',
+      auditSource: 'Refunded a ticket',
       stripeReason: 'Admin refund single ticket',
       stripeIdempotencyKey: generateStripeIdempotencyKey(
         orderId,

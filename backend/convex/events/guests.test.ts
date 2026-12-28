@@ -1,6 +1,6 @@
 import type {EventStatus} from '@shared/domain/event-status';
 import {convexTest} from '../setup.testing';
-import {describe, it, expect} from 'vitest';
+import {describe, it, expect, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {GUEST_TICKET_SEND_LOCK_STALE_MS} from './_impl/guests';
@@ -389,14 +389,7 @@ describe('guests.update', () => {
       lockToken: Date.now(),
     });
 
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guests.update must preserve check-in state set by ticket_check_in.checkIn, which requires full event/ticket setup; pre-setting checkedInAt/checkedInBy directly for this preservation test, matching the precedent at guests.test.ts (see "includes check-in status") */
-    await t.run(async (ctx) => {
-      await ctx.db.patch('guests', guestId, {
-        checkedInAt: Date.now(),
-        checkedInBy: adminId,
-      });
-    });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    await asAdmin.mutation(api.events.check_in.checkIn, {guestId});
 
     const beforeUpdate = await t.run(async (ctx) => ctx.db.get(guestId));
 
@@ -410,6 +403,7 @@ describe('guests.update', () => {
     expect(afterUpdate?.eventId).toBe(eventId);
     expect(afterUpdate?.emailedAt).toBe(beforeUpdate?.emailedAt);
     expect(afterUpdate?.emailedAt).toBeDefined();
+    expect(afterUpdate?.checkedInAt).toBeDefined();
     expect(afterUpdate?.checkedInAt).toBe(beforeUpdate?.checkedInAt);
     expect(afterUpdate?.checkedInBy).toBe(adminId);
   });
@@ -784,17 +778,14 @@ describe('guests.listByEvent', () => {
       name: 'Not Checked In',
       type: 'guest',
     });
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guests.add does not set checkedIn state; ticket_check_in.checkIn does but requires full event setup; pre-setting for assertion test */
-    await t.run(async (ctx) => {
-      await ctx.db.insert('guests', {
-        eventId,
-        name: 'Checked In',
-        type: 'guest',
-        checkedInAt: Date.now(),
-        checkedInBy: adminId,
-      });
+    const checkedInGuestId = await asAdmin.mutation(api.events.guests.add, {
+      eventId,
+      name: 'Checked In',
+      type: 'guest',
     });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    await asAdmin.mutation(api.events.check_in.checkIn, {
+      guestId: checkedInGuestId,
+    });
 
     const guests = await asAdmin.query(api.events.guests.listByEvent, {
       eventId,
@@ -935,20 +926,19 @@ describe('guests.listByEvent', () => {
         if (!event) throw new Error('event not found');
         return event.organizerId;
       });
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guests.add requires admin role; door staff cannot add guests to draft events; pre-seeding guest for the query test */
+      const adminId = await setupAdmin(t);
+      await t.withIdentity({subject: adminId}).mutation(api.events.guests.add, {
+        eventId: draftEventId,
+        name: 'Hidden Guest',
+        type: 'guest',
+      });
       await t.run(async (ctx) => {
-        await ctx.db.insert('guests', {
-          eventId: draftEventId,
-          name: 'Hidden Guest',
-          type: 'guest',
-        });
         await authz.assignRole(ctx, doorId, 'community_scanner', {
           type: 'organizer',
           id: draftOrganizerId,
         });
         await addMember(ctx, doorId, draftOrganizerId);
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const asDoor = t.withIdentity({subject: doorId});
 
@@ -1017,6 +1007,25 @@ describe('guest ticket send lock', () => {
     return claim.lockToken;
   }
 
+  /**
+   * Seeds a guest whose send lock was claimed long enough ago to be stale.
+   * Everything runs in the past because convex-test never moves time backwards.
+   */
+  async function seedGuestWithStaleLock(
+    t: ReturnType<typeof convexTest>,
+  ): Promise<{guestId: Id<'guests'>; lockToken: number}> {
+    vi.useFakeTimers({
+      toFake: ['Date'],
+      now: Date.now() - GUEST_TICKET_SEND_LOCK_STALE_MS - 1000,
+    });
+    try {
+      const guestId = await seedGuestWithEmail(t);
+      return {guestId, lockToken: await claimLock(t, guestId, false)};
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
   it('claims an unclaimed guest and records the lock timestamp', async () => {
     const t = convexTest();
     const guestId = await seedGuestWithEmail(t);
@@ -1063,7 +1072,10 @@ describe('guest ticket send lock', () => {
   it('reports not_found when the guest was deleted before the claim', async () => {
     const t = convexTest();
     const guestId = await seedGuestWithEmail(t);
-    await t.run(async (ctx) => ctx.db.delete(guestId));
+    const adminId = await setupAdmin(t);
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.guests.remove, {id: guestId});
 
     const result = await t.mutation(
       internal.events.guests.beginGuestTicketSend,
@@ -1203,12 +1215,7 @@ describe('guest ticket send lock', () => {
 
   it('reclaims a stale lock left behind by a crashed send', async () => {
     const t = convexTest();
-    const guestId = await seedGuestWithEmail(t);
-    await t.run(async (ctx) =>
-      ctx.db.patch(guestId, {
-        emailSendLockedAt: Date.now() - GUEST_TICKET_SEND_LOCK_STALE_MS - 1000,
-      }),
-    );
+    const {guestId} = await seedGuestWithStaleLock(t);
 
     const result = await t.mutation(
       internal.events.guests.beginGuestTicketSend,
@@ -1221,12 +1228,8 @@ describe('guest ticket send lock', () => {
 
   it('does not let a stale attempt release a newer reclaimed lock', async () => {
     const t = convexTest();
-    const guestId = await seedGuestWithEmail(t);
     // Attempt A's lock, now aged past the stale window.
-    const staleTokenA = Date.now() - GUEST_TICKET_SEND_LOCK_STALE_MS - 1000;
-    await t.run(async (ctx) =>
-      ctx.db.patch(guestId, {emailSendLockedAt: staleTokenA}),
-    );
+    const {guestId, lockToken: staleTokenA} = await seedGuestWithStaleLock(t);
     // Attempt B reclaims the stale lock and gets a fresh token.
     const tokenB = await claimLock(t, guestId, false);
     expect(tokenB).not.toBe(staleTokenA);

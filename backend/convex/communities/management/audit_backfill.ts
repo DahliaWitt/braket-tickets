@@ -5,8 +5,9 @@ import {auditLogMetadataValidator, auditUserName} from '../../lib/audit_log';
 
 /**
  * One-time move of recent `adminAuditLogs` rows into the `auditLog` component.
- * `Events.record` always stamps the current time, so the rows go through
- * `convex import` instead, which keeps when each action happened. Steps:
+ * `Events.record` always stamps the current time, and `migrations.define` can't
+ * write to a component's tables. `convex import` can, and it keeps when each
+ * action happened. Steps:
  * docs/runbooks/convex-backend.md, "Audit log move". Delete this file and the
  * table once it has run on dev and production.
  */
@@ -33,15 +34,15 @@ const SUMMARIES: Record<string, (names: Names) => string> = {
   'community_scanner.revoke': (n) => `Removed ${n.person} from door staff`,
   'event.broadcast-email.send.all_holders': (n) =>
     `Emailed ticket holders of ${n.event}`,
-  'event.create': (n) => `Created event ${n.event}`,
-  'event.delete': (n) => `Deleted event ${n.event}`,
+  'event.create': (n) => `Created ${n.event}`,
+  'event.delete': (n) => `Deleted ${n.event}`,
   'event.organizer_reassign.from': (n) =>
-    `Moved event ${n.event} to another community`,
+    `Moved ${n.event} to another community`,
   'event.organizer_reassign.to': (n) =>
-    `Moved event ${n.event} here from another community`,
+    `Moved ${n.event} here from another community`,
   'event.reminder-email.send.approved_no_ticket': (n) =>
     `Emailed a ticket reminder for ${n.event}`,
-  'event.update': (n) => `Updated event ${n.event}`,
+  'event.update': (n) => `Updated ${n.event}`,
   event_roster_exported: (n) => `Exported the attendee list for ${n.event}`,
   'guest.add': (n) => `Added a guest to ${n.event}`,
   'guest.import': (n) => `Imported guests for ${n.event}`,
@@ -94,7 +95,12 @@ async function toComponentRow(ctx: QueryCtx, log: Doc<'adminAuditLogs'>) {
       : null,
   ]);
   const personId = log.targetUserId ?? application?.userId;
-  const eventTitle = event?.title ?? log.deletedEventName;
+  // A community keeps no access to an event it moved away, so its entries must
+  // not show the title the new community gave it.
+  const eventTitle =
+    event && event.organizerId !== log.organizerId
+      ? undefined
+      : (event?.title ?? log.deletedEventName);
   // The old log named the inviter here, not the person who accepted.
   const actorId =
     log.action === 'admin_invite.redeem' && log.targetUserId
@@ -112,7 +118,7 @@ async function toComponentRow(ctx: QueryCtx, log: Doc<'adminAuditLogs'>) {
       metadata: {
         actorName: await auditUserName(ctx, actorId),
         summary: summarize({
-          event: eventTitle ? `"${eventTitle}"` : 'a deleted event',
+          event: eventTitle ? `event "${eventTitle}"` : 'an event',
           person: personId ? await auditUserName(ctx, personId) : 'a member',
           link: link?.label ? `invite link "${link.label}"` : 'an invite link',
           community: community ? `"${community.name}"` : 'a deleted community',

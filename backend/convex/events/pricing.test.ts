@@ -3,6 +3,8 @@ import {describe, it, expect} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {ErrorMessages} from '../lib/errors';
+import {appendFinancialEvent} from '../lib/orders/financial_events';
+import {insertSeedOrderRow, insertSeedSalesInBulk} from '../testing/orders';
 
 let _analyticsSeedCounter = 0;
 
@@ -80,16 +82,14 @@ async function seedCompletedOrder(
     args.refundedAmountCents > 0
   ) {
     const refundedAmountCents = args.refundedAmountCents;
-    await t.run(async (ctx) => {
-      await ctx.db.insert('order_financial_events', {
+    await t.run((ctx) =>
+      appendFinancialEvent(ctx.db, {
         orderId,
         eventId: args.eventId,
-        currency: 'USD',
         kind: 'payment_refunded',
         amountCents: refundedAmountCents,
-        occurredAt: Date.now(),
-      });
-    });
+      }),
+    );
   }
 
   const ticketStatuses =
@@ -298,25 +298,16 @@ describe('getEventTierPricingStats', () => {
       status: 'pending',
       trustSource: 'open_access',
     });
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- Direct insert needed to simulate a released checkout without running the release flow. */
-    await t.run(async (ctx) => {
-      const now = Date.now();
-      await ctx.db.insert('ticket_orders', {
+    await t.run((ctx) =>
+      insertSeedOrderRow(ctx, {
         userId,
         eventId,
-        kind: 'primary',
         amountCents: 2000,
-        currency: 'USD',
-        quantity: 1,
         tier: 'notaflof',
         state: 'released',
         releaseReason: 'payment_failed',
-        expiresAt: now,
-        releasedAt: now,
-        trustSource: 'open_access',
-      });
-    });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+      }),
+    );
 
     const asAdmin = t.withIdentity({subject: adminId});
     const result = await asAdmin.query(
@@ -464,43 +455,15 @@ describe('getEventTierPricingStats', () => {
       totalTickets: 20_000,
     });
 
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 10001 orders/financial-events/tickets; using composites would be prohibitively slow for this perf test */
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 10001; i += 1) {
-        const now = Date.now() + i;
-        const orderId = await ctx.db.insert('ticket_orders', {
-          userId,
-          eventId,
-          kind: 'primary',
-          quantity: 1,
-          tier: 'supporter',
-          amountCents: 3000,
-          currency: 'USD',
-          state: 'completed',
-          expiresAt: now + 60_000,
-          completedAt: now,
-          trustSource: 'open_access',
-        });
-
-        await ctx.db.insert('order_financial_events', {
-          orderId,
-          eventId,
-          currency: 'USD',
-          kind: 'payment_captured',
-          amountCents: 3000,
-          occurredAt: now,
-        });
-
-        await ctx.db.insert('tickets', {
-          userId,
-          eventId,
-          orderId,
-          status: 'valid',
-          tier: 'supporter',
-        });
-      }
-    });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    await t.run((ctx) =>
+      insertSeedSalesInBulk(ctx, {
+        count: 10_001,
+        userId,
+        eventId,
+        tier: 'supporter',
+        amountCents: 3000,
+      }),
+    );
 
     // A free fixed-price ticket must not trigger a scan of all 10,001 range tickets.
     await seedCompletedOrder(t, {
@@ -662,25 +625,24 @@ describe('getEventTierPricingStats', () => {
 
       // Simulate a resale with a 10% resale fee: seller's ticket is refunded,
       // but only 3600 of 4000 was refunded back to the seller.
-      await t.run(async (ctx) => {
-        const sellerTickets = await ctx.db
+      const [sellerTicket] = await t.run((ctx) =>
+        ctx.db
           .query('tickets')
           .withIndex('by_order', (q) => q.eq('orderId', sellerOrderId))
-          .collect();
-        for (const ticket of sellerTickets) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: mark resold seller ticket refunded.
-          await ctx.db.patch('tickets', ticket._id, {status: 'refunded'});
-        }
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: record partial resale seller refund (resale fee retained).
-        await ctx.db.insert('order_financial_events', {
+          .collect(),
+      );
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: sellerTicket!._id,
+        status: 'refunded',
+      });
+      await t.run((ctx) =>
+        appendFinancialEvent(ctx.db, {
           orderId: sellerOrderId,
           eventId,
-          currency: 'USD',
           kind: 'payment_refunded',
           amountCents: 3600,
-          occurredAt: Date.now(),
-        });
-      });
+        }),
+      );
 
       const result = await asAdmin.query(
         api.events.pricing.getEventTierPricingStats,
