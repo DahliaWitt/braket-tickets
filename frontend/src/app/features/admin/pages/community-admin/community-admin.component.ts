@@ -354,7 +354,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     const failed = this.lookupFailedSlug();
     if (failed !== null) return failed;
 
-    const param = this.lastHandledCommunityParam();
+    const param = this.pinnedCommunityId() ?? this.pinnedCommunity();
     const resolvedId = this.resolvedParamId();
     if (
       param !== null &&

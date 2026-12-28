@@ -55,6 +55,7 @@ Frontend entry points:
 Verified behavior:
 
 - Only community admins for that organizer, or root admins, may start onboarding.
+- Before turning off **Platform organizer** for a community selling tickets, confirm its connected account can accept charges. The switch leaves events published. Without a charge-ready account, [checkout rejects new paid orders](../../backend/convex/lib/orders/open.ts) until payment setup is restored.
 - `createConnectedAccount` is idempotent: if a stored `stripeConnectedAccountId` exists, it skips the V2 create call and only re-runs `ensureManualPayoutSettings` before returning.
 - After account creation the organizer row sits in `stripeOnboardingStatus: 'payout_settings_pending'` until the manual payout schedule is verified; a crash between create and verify resumes from this state on the next attempt.
 

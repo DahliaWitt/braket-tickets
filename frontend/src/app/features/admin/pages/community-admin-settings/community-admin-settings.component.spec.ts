@@ -1177,7 +1177,15 @@ describe('CommunityAdminSettingsComponent', () => {
     });
 
     it('keeps edits made during a question save dirty until they are saved', async () => {
-      const {fixture, harness, convexMock} = await setup();
+      const {fixture, harness, convexMock} = await setup({
+        organizerData: {
+          _id: FAKE_ORG_ID,
+          name: 'Draft Community',
+          status: 'draft',
+          vettingQuestions: [],
+          organizerPaymentReady: true,
+        },
+      });
       const save = createDeferred<void>();
       convexMock.mutation.mockReturnValueOnce(save.promise);
       await harness.clickAddQuestion();
@@ -1188,9 +1196,11 @@ describe('CommunityAdminSettingsComponent', () => {
       await request;
       await fixture.whenStable();
       expect(fixture.componentInstance.isDirty()).toBe(true);
+      expect(await harness.isPublishButtonDisabled()).toBe(true);
       expect(await harness.isSaveVettingDisabled()).toBe(false);
       await fixture.componentInstance.saveVettingQuestions();
       expect(fixture.componentInstance.isDirty()).toBe(false);
+      expect(await harness.isPublishButtonDisabled()).toBe(false);
     });
 
     it('removeQuestion does not throw orphan error and preserves remaining questions (BRA-135)', async () => {
@@ -2121,8 +2131,8 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isPlatformOrganizerSectionVisible()).toBe(false);
     });
 
-    it('keeps platform payouts off until save succeeds, handles errors, and guards double-click', async () => {
-      const {fixture, harness, convexMock} = await setup({
+    function setupPlatformDraft() {
+      return setup({
         userRole: 'root_admin',
         organizerData: {
           _id: FAKE_ORG_ID,
@@ -2135,7 +2145,36 @@ describe('CommunityAdminSettingsComponent', () => {
           isPlatformOrganizer: false,
         },
       });
+    }
 
+    it('ignores a pending payout change after switching communities', async () => {
+      const {fixture, ctxMock, convexMock, refreshOrganizerQuery, harness} =
+        await setupPlatformDraft();
+      const save = createDeferred<void>();
+      convexMock.mutation.mockReturnValueOnce(save.promise);
+      const request = fixture.componentInstance.togglePlatformOrganizer();
+      const next = 'org-second' as Id<'organizers'>;
+      ctxMock.selectedCommunityId.set(next);
+      await fixture.whenStable();
+      refreshOrganizerQuery({
+        _id: next,
+        name: 'Second Community',
+        vettingQuestions: [
+          {id: 'q2', question: 'Why?', type: 'text', required: true},
+        ],
+        status: 'draft',
+        organizerPaymentReady: false,
+        isPlatformOrganizer: false,
+      });
+      await fixture.whenStable();
+      save.resolve();
+      await request;
+      expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+      expect(await harness.isPublishButtonDisabled()).toBe(true);
+    });
+
+    it('ignores repeated payout requests and allows retry after a failed save', async () => {
+      const {fixture, harness, convexMock} = await setupPlatformDraft();
       const save = createDeferred<void>();
       convexMock.mutation.mockReturnValueOnce(save.promise);
 
@@ -2156,12 +2195,16 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isPlatformOrganizerToggleDisabled()).toBe(false);
       expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
 
-      // Retry succeeds and immediately unblocks publish + allows saving published status
       await harness.clickPlatformOrganizerToggle();
       await fixture.whenStable();
       expect(await harness.isPlatformOrganizerEnabled()).toBe(true);
       expect(await harness.isPlatformOrganizerBadgeVisible()).toBe(true);
       expect(await harness.getPlatformOrganizerErrorText()).toBeNull();
+    });
+
+    it('allows publishing with platform payouts until they are disabled on a draft', async () => {
+      const {fixture, harness, convexMock} = await setupPlatformDraft();
+      await harness.clickPlatformOrganizerToggle();
       expect(await harness.isPublishButtonDisabled()).toBe(false);
 
       await harness.clickProfileStatusPublished();

@@ -70,14 +70,14 @@ export function handleScannerKeydown<TCandidate, TUserId>(
 export function getPublishBlockReason(state: {
   status: CommunityPublicationStatus;
   hasVettingQuestions: boolean;
-  hasPersistedVettingQuestions: boolean;
+  needsVettingSave: boolean;
   canPublishPaymentReady: boolean;
 }): string | null {
   if (state.status !== 'published') return null;
   if (!state.hasVettingQuestions) {
     return 'Add at least one vetting question before publishing.';
   }
-  if (!state.hasPersistedVettingQuestions) {
+  if (state.needsVettingSave) {
     return 'Save your vetting questions before publishing.';
   }
   if (!state.canPublishPaymentReady) {

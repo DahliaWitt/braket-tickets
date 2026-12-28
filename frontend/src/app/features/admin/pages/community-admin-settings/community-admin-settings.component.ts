@@ -212,8 +212,10 @@ export class CommunityAdminSettingsComponent {
       this.isLogoRemoved(),
     );
   });
-  readonly hasUnsavedStatusChange = computed(
-    () => this.profileModel().status !== this.pristineProfile().status,
+  readonly hasPendingUnpublish = computed(
+    () =>
+      this.pristineProfile().status === 'published' &&
+      this.profileModel().status === 'draft',
   );
   readonly vettingDirty = signal(false);
   /** Combined dirty state — used by the navigation guard */
@@ -584,7 +586,7 @@ export class CommunityAdminSettingsComponent {
     const publishBlockReason = getPublishBlockReason({
       status: this.profileModel().status,
       hasVettingQuestions: this.hasVettingQuestions(),
-      hasPersistedVettingQuestions: this.hasPersistedVettingQuestions(),
+      needsVettingSave: this.needsVettingSaveBeforePublish(),
       canPublishPaymentReady: this.canPublishPaymentReady(),
     });
     if (publishBlockReason) {
@@ -618,7 +620,7 @@ export class CommunityAdminSettingsComponent {
   async saveVettingQuestions(): Promise<void> {
     const communityId = this.selectedCommunityId();
     if (!communityId) return;
-    if (this.hasUnsavedStatusChange()) {
+    if (this.hasPendingUnpublish()) {
       toast.error('Save profile status changes before saving questions.');
       return;
     }
@@ -669,11 +671,10 @@ export class CommunityAdminSettingsComponent {
   private readonly persistedVettingQuestionCount = linkedSignal(
     () => this.organizer()?.vettingQuestions?.length ?? 0,
   );
-  readonly hasPersistedVettingQuestions = computed(
-    () => this.persistedVettingQuestionCount() > 0,
-  );
   readonly needsVettingSaveBeforePublish = computed(
-    () => this.hasVettingQuestions() && !this.hasPersistedVettingQuestions(),
+    () =>
+      this.persistedVettingQuestionCount() === 0 ||
+      (this.pristineProfile().status === 'draft' && this.vettingDirty()),
   );
   readonly canPublishPaymentReady = computed(
     () =>
@@ -683,7 +684,7 @@ export class CommunityAdminSettingsComponent {
   readonly canSetPublishedStatus = computed(
     () =>
       this.hasVettingQuestions() &&
-      this.hasPersistedVettingQuestions() &&
+      !this.needsVettingSaveBeforePublish() &&
       this.canPublishPaymentReady(),
   );
   readonly hasBlockedPublishedState = computed(
@@ -885,6 +886,7 @@ export class CommunityAdminSettingsComponent {
         organizerId,
         isPlatformOrganizer: newValue,
       });
+      if (organizerId !== this.selectedCommunityId()) return;
       this.isPlatformOrganizer.set(newValue);
       this.organizerPaymentReady.set(
         newValue ||
@@ -895,6 +897,7 @@ export class CommunityAdminSettingsComponent {
           }),
       );
     } catch (e) {
+      if (organizerId !== this.selectedCommunityId()) return;
       logger.error('Failed to update platform organizer status', e);
       this.platformOrganizerError.set(
         'Failed to update platform organizer status. Please try again.',

@@ -163,6 +163,8 @@ Draft, cancelled, and draft-community events are visible only to organizers who 
 
 Events in a draft community cannot be published: `assertCommunityNotDraft` in `backend/convex/lib/events/community_guards.ts` rejects the save with `INVALID_STATE`. The event editor subscribes to the community status (`api.communities.public.get`). While the community is a draft, the editor shows a notice linking to `/community-admin/settings` and replaces **publish** with **save draft** as the main button. **Publish** returns without a reload once the community is published. This also covers an editor left open on a published event when the community goes back to draft, because that change moves its events to draft too. If the status read fails, **publish** stays available and the backend's message is the fallback. To unblock an organizer, have them set community visibility to published in settings, which requires at least one vetting question and Stripe Connect or platform payment setup (`backend/convex/lib/communities/writes.ts`).
 
+If **Published** is unavailable on a draft, save the latest vetting questions first. If you edited a question while a save was in progress, choose **Save questions** again. You can also save questions after selecting **Published**, before saving the profile.
+
 ## Explain why a user still cannot access a trusted community
 
 `trust_links.checkUserTrust` returns one of three sources:

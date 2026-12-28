@@ -815,7 +815,7 @@
             [zDisabled]="
               isSavingVetting() ||
               questionProblems().size > 0 ||
-              hasUnsavedStatusChange() ||
+              hasPendingUnpublish() ||
               (profileModel().status === 'published' &&
                 vettingModel().length === 0)
             "

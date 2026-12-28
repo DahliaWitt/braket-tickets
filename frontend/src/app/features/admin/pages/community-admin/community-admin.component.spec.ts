@@ -1976,6 +1976,9 @@ describe('CommunityAdminComponent', () => {
         spyOnNavigate: false,
       });
 
+      const accessible = signal([orgA, orgB]);
+      ctxMock.communities.mockImplementation(accessible);
+
       // Slug-first lookup would return orgB (whose slug collides with orgA's ID),
       // while exact-ID lookup returns orgA.
       getAdminBySlugOrId.mockResolvedValue({
@@ -1995,6 +1998,13 @@ describe('CommunityAdminComponent', () => {
       expect(getAdminById).toHaveBeenCalledWith(orgA);
       expect(getAdminBySlugOrId).not.toHaveBeenCalled();
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgA);
+
+      accessible.set([orgB]);
+      await fixture.whenStable();
+      expect(fixture.componentInstance.unresolvedCommunitySlug()).toBe(orgA);
+      expect(fixture.componentInstance.tabQueryParams()).toEqual({
+        communityId: orgA,
+      });
     });
   });
 
