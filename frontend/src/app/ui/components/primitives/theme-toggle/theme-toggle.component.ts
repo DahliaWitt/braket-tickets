@@ -1,22 +1,40 @@
-import { ChangeDetectionStrategy, Component, inject, computed } from '@angular/core';
-import { BraDarkMode, EDarkModes, type DarkModeOptions } from '@ui/services/dark-mode';
-import { ZardIconComponent } from '@ui/components/primitives/icon/icon.component';
-import { ZardButtonComponent } from '@ui/components/primitives/button/button.component';
-import { BraDropdownMenuContentComponent } from '@ui/components/composites/dropdown/dropdown-menu-content.component';
-import { BraDropdownMenuItemComponent } from '@ui/components/composites/dropdown/dropdown-item.component';
-import { BraDropdownDirective } from '@ui/components/composites/dropdown/dropdown-trigger.directive';
+import {Menu, MenuItem, MenuTrigger} from '@angular/aria/menu';
+import {
+  CdkConnectedOverlay,
+  CdkOverlayOrigin,
+  type ConnectedPosition,
+} from '@angular/cdk/overlay';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  viewChild,
+} from '@angular/core';
+import {
+  BraDarkMode,
+  EDarkModes,
+  type DarkModeOptions,
+} from '@ui/services/dark-mode';
+import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 
 @Component({
   selector: 'app-theme-toggle',
   imports: [
+    CdkConnectedOverlay,
+    CdkOverlayOrigin,
+    Menu,
+    MenuItem,
+    MenuTrigger,
     ZardIconComponent,
     ZardButtonComponent,
-    BraDropdownMenuContentComponent,
-    BraDropdownMenuItemComponent,
-    BraDropdownDirective,
   ],
   template: `
-    <div class="border border-border rounded-md flex" data-testid="theme-toggle-root">
+    <div
+      class="flex rounded-md border border-border"
+      data-testid="theme-toggle-root"
+    >
       <!-- Primary: one-click toggle -->
       <button
         type="button"
@@ -24,96 +42,92 @@ import { BraDropdownDirective } from '@ui/components/composites/dropdown/dropdow
         zType="ghost"
         [attr.aria-label]="primaryAriaLabel()"
         data-testid="theme-primary-btn"
-        class="w-9 px-0 border-0 rounded-none rounded-l-md group"
+        class="group w-9 rounded-none rounded-l-md border-0 px-0"
         (click)="toggleQuick()"
       >
         <z-icon
           [zType]="currentIcon()"
-          class="h-[1.2rem] w-[1.2rem] text-muted-foreground group-hover:text-foreground transition-colors"
+          class="h-[1.2rem] w-[1.2rem] text-muted-foreground transition-colors group-hover:text-foreground"
         />
       </button>
 
       <!-- Internal divider -->
-      <div class="w-px bg-border self-stretch" aria-hidden="true"></div>
+      <div class="w-px self-stretch bg-border" aria-hidden="true"></div>
 
-      <!-- Trailing: chevron opens dropdown -->
+      <!-- Trailing: chevron opens the theme menu -->
       <button
         type="button"
         z-button
-        bra-dropdown
-        [braDropdownMenu]="menu"
+        ngMenuTrigger
+        #trigger="ngMenuTrigger"
+        [menu]="menu()"
+        cdkOverlayOrigin
+        #origin="cdkOverlayOrigin"
         zType="ghost"
         aria-label="Theme options"
         data-testid="theme-chevron-btn"
-        class="w-7 px-0 border-0 rounded-none rounded-r-md group"
+        class="group w-7 rounded-none rounded-r-md border-0 px-0"
       >
         <z-icon
           zType="chevron-down"
-          class="h-3 w-3 text-muted-foreground group-hover:text-foreground transition-colors"
+          class="h-3 w-3 text-muted-foreground transition-colors group-hover:text-foreground"
         />
       </button>
     </div>
 
-    <bra-dropdown-menu-content
-      #menu="braDropdownMenuContent"
-      class="w-40 bg-popover border border-border rounded-md p-1 shadow-lg"
+    <ng-template
+      [cdkConnectedOverlay]="{origin, usePopover: 'inline'}"
+      [cdkConnectedOverlayOpen]="trigger.expanded()"
+      [cdkConnectedOverlayPositions]="menuPositions"
     >
-      <div role="group" aria-label="Theme">
-        <button
-          type="button"
-          bra-dropdown-menu-item
-          [role]="'menuitemradio'"
-          [attr.data-active]="darkMode.theme() === theme.LIGHT"
-          [attr.aria-checked]="darkMode.theme() === theme.LIGHT"
-          class="flex w-full items-center gap-2 px-2 py-1.5 text-xs font-mono uppercase tracking-widest hover:bg-primary/10 hover:text-foreground"
-          (click)="setTheme(theme.LIGHT)"
-        >
-          <z-icon zType="sun" class="h-4 w-4" />
-          <span class="grow text-left">Light</span>
-          @if (darkMode.theme() === theme.LIGHT) {
-            <z-icon zType="check" class="h-4 w-4 text-primary" />
-          }
-        </button>
-
-        <button
-          type="button"
-          bra-dropdown-menu-item
-          [role]="'menuitemradio'"
-          [attr.data-active]="darkMode.theme() === theme.DARK"
-          [attr.aria-checked]="darkMode.theme() === theme.DARK"
-          class="flex w-full items-center gap-2 px-2 py-1.5 text-xs font-mono uppercase tracking-widest hover:bg-primary/10 hover:text-foreground"
-          (click)="setTheme(theme.DARK)"
-        >
-          <z-icon zType="moon" class="h-4 w-4" />
-          <span class="grow text-left">Dark</span>
-          @if (darkMode.theme() === theme.DARK) {
-            <z-icon zType="check" class="h-4 w-4 text-primary" />
-          }
-        </button>
-
-        <button
-          type="button"
-          bra-dropdown-menu-item
-          [role]="'menuitemradio'"
-          [attr.data-active]="darkMode.theme() === theme.SYSTEM"
-          [attr.aria-checked]="darkMode.theme() === theme.SYSTEM"
-          class="flex w-full items-center gap-2 px-2 py-1.5 text-xs font-mono uppercase tracking-widest hover:bg-primary/10 hover:text-foreground"
-          (click)="setTheme(theme.SYSTEM)"
-        >
-          <z-icon zType="sun-moon" class="h-4 w-4" />
-          <span class="grow text-left">System</span>
-          @if (darkMode.theme() === theme.SYSTEM) {
-            <z-icon zType="check" class="h-4 w-4 text-primary" />
-          }
-        </button>
+      <div
+        ngMenu
+        aria-label="Theme"
+        class="w-50 origin-top-right rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg duration-150"
+        animate.enter="animate-in fade-in-0 zoom-in-95"
+        animate.leave="animate-out fade-out-0 zoom-out-95"
+        (itemSelected)="setTheme($event)"
+      >
+        @for (option of themeOptions; track option.mode) {
+          <button
+            type="button"
+            ngMenuItem
+            role="menuitemradio"
+            [value]="option.mode"
+            [attr.aria-checked]="darkMode.theme() === option.mode"
+            class="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 font-mono text-xs tracking-widest uppercase outline-none focus:bg-primary/10"
+          >
+            <z-icon [zType]="option.icon" class="size-4" />
+            <span class="grow text-left">{{ option.label }}</span>
+            @if (darkMode.theme() === option.mode) {
+              <z-icon zType="check" class="size-4 text-primary" />
+            }
+          </button>
+        }
       </div>
-    </bra-dropdown-menu-content>
+    </ng-template>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ThemeToggleComponent {
   protected readonly darkMode = inject(BraDarkMode);
-  protected readonly theme = EDarkModes;
+  protected readonly menu = viewChild<Menu<DarkModeOptions>>(Menu);
+
+  protected readonly themeOptions = [
+    {mode: EDarkModes.LIGHT, label: 'Light', icon: 'sun'},
+    {mode: EDarkModes.DARK, label: 'Dark', icon: 'moon'},
+    {mode: EDarkModes.SYSTEM, label: 'System', icon: 'sun-moon'},
+  ] as const;
+
+  protected readonly menuPositions: ConnectedPosition[] = [
+    {
+      originX: 'end',
+      originY: 'bottom',
+      overlayX: 'end',
+      overlayY: 'top',
+      offsetY: 4,
+    },
+  ];
 
   protected readonly currentIcon = computed(() => {
     const theme = this.darkMode.theme();
@@ -124,7 +138,9 @@ export class ThemeToggleComponent {
 
   readonly primaryAriaLabel = computed(() => {
     const mode = this.darkMode.themeMode();
-    return mode === EDarkModes.DARK ? 'Switch to light theme' : 'Switch to dark theme';
+    return mode === EDarkModes.DARK
+      ? 'Switch to light theme'
+      : 'Switch to dark theme';
   });
 
   toggleQuick(): void {
