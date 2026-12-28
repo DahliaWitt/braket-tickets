@@ -489,6 +489,9 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   private _scannerSearchEmpty = this.locatorForOptional(
     '[data-testid="scanner-search-empty"]',
   );
+  private _scannerSearchCapped = this.locatorForOptional(
+    '[data-testid="scanner-search-capped"]',
+  );
   private _scannerSearchLoading = this.locatorForOptional(
     '[data-testid="scanner-search-loading"]',
   );
@@ -620,6 +623,15 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
 
   async hasScannerSearchEmptyState(): Promise<boolean> {
     return (await this._scannerSearchEmpty()) !== null;
+  }
+
+  async hasScannerSearchCapped(): Promise<boolean> {
+    return (await this._scannerSearchCapped()) !== null;
+  }
+
+  async getScannerSearchCappedText(): Promise<string | null> {
+    const el = await this._scannerSearchCapped();
+    return el ? (await el.text()).trim() : null;
   }
 
   /** True when the neutral "searching..." state renders (stale/in-flight). */
