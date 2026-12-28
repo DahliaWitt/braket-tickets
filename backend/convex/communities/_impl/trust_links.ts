@@ -16,7 +16,7 @@ import {
   resolvePurchaseAccessForUser,
 } from '../../lib/access';
 import {throwAppError} from '../../lib/errors';
-import {batchGetStorageUrls} from '../../lib/storage_urls';
+import {getImageUrls} from '../../lib/images';
 import {assertTrustLinkLimit} from '../../lib/trust_links';
 import {enqueueOrganizerDirectoryRebuild} from '../../lib/users/organizer_directory';
 
@@ -260,7 +260,7 @@ export async function getUserApprovalsHandler(ctx: QueryCtx) {
     return [];
   }
 
-  const logoUrlMap = await batchGetStorageUrls(
+  const logoUrlMap = await getImageUrls(
     ctx,
     approvals.map((approval) => approval.organizer.logoStorageId ?? undefined),
   );

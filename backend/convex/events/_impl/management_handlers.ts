@@ -14,7 +14,6 @@ import {
 } from './lifecycle';
 import {loadAdminVisibleEvents} from './queries';
 import {
-  getPosterUrl,
   mapEventsWithPosterUrls,
   toEditableEventDetail,
   toEventDocShape,
@@ -32,7 +31,7 @@ import {
   prepareEventCreateFields,
   prepareEventUpdateFields,
 } from '../../lib/events/writes';
-import {asStorageId, cleanupReplacedUpload} from '../../lib/upload_validation';
+import {getImageUrl, releaseImage} from '../../lib/images';
 import {assertCommunityNotDraft} from '../../lib/events/community_guards';
 import {assertEventTotalTicketsUpdateAllowed} from '../../lib/orders/inventory';
 import {releaseOrderState} from '../../lib/orders/release';
@@ -304,7 +303,7 @@ async function loadEditableEventDetail(
   event: Doc<'events'>,
 ): Promise<EventEditDetail> {
   const [posterUrl, organizer, ticketTierStats] = await Promise.all([
-    getPosterUrl(ctx, event.poster),
+    getImageUrl(ctx, event.poster),
     ctx.db.get('organizers', event.organizerId),
     loadTicketTierStats(ctx.db, event),
   ]);
@@ -464,9 +463,8 @@ export async function update(
     await ctx.db.patch('events', id, patch);
   }
 
-  const replacedPosterId = event.poster ? asStorageId(event.poster) : null;
-  if (patch.poster !== undefined && replacedPosterId) {
-    await cleanupReplacedUpload(ctx, replacedPosterId);
+  if (patch.poster !== undefined && event.poster) {
+    await releaseImage(ctx, event.poster);
   }
 
   if (event.status !== 'cancelled' && nextStatus === 'cancelled') {
@@ -576,9 +574,8 @@ export async function remove(
 
   await finalizeEventRemoval(ctx.db, event);
 
-  const deletedPosterId = event.poster ? asStorageId(event.poster) : null;
-  if (deletedPosterId) {
-    await cleanupReplacedUpload(ctx, deletedPosterId);
+  if (event.poster) {
+    await releaseImage(ctx, event.poster);
   }
 
   await recordAuditLog(ctx, {
@@ -651,9 +648,8 @@ export async function continueEventRemovalCleanup(
 
   await finalizeEventRemoval(ctx.db, event);
 
-  const deletedPosterId = event.poster ? asStorageId(event.poster) : null;
-  if (deletedPosterId) {
-    await cleanupReplacedUpload(ctx, deletedPosterId);
+  if (event.poster) {
+    await releaseImage(ctx, event.poster);
   }
 
   await recordAuditLog(ctx, {

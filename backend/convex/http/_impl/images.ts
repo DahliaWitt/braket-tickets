@@ -3,7 +3,7 @@ import type {ActionCtx} from '../../_generated/server';
 
 const IMAGE_PATH_PREFIX = '/api/images/';
 
-/** 404 with no caching — an unknown/unconfirmed id must not be cached. */
+/** Not cached, because the image may be published in an email later. */
 function notFound(): Response {
   return new Response('Not found', {
     status: 404,
@@ -12,19 +12,12 @@ function notFound(): Response {
 }
 
 /**
- * Public, durable image route: `GET /api/images/{storageId}`.
+ * `GET /api/images/{storageId}`: serves the images used in sent emails.
  *
- * Serves an inline email image by its Convex storage id. It only streams files
- * that were actually PUBLISHED in a sent rich email (`richEmailImages` record,
- * written atomically in the send transaction) AND passed magic-byte validation
- * on upload (`confirmedUploads` record). Any unknown, malformed, unpublished,
- * or unconfirmed id returns 404 — confirmed uploads that were never emailed
- * (posters, logos, abandoned drafts) are NOT exposed here. No auth — email
- * clients are unauthenticated — and a long immutable cache header since the id
- * is content-addressed.
- *
- * Served from CONVEX_SITE_URL (the `.convex.site` domain), the same api-site
- * base the unsubscribe routes use; emails build the URL from that base.
+ * There is no sign-in, because email apps can't send one. Only images recorded in
+ * `richEmailImages` are served, so event posters, community logos and unsent
+ * drafts return 404. An id always points to the same file, so responses can be
+ * cached for good.
  */
 export async function handlePublicImageGet(
   ctx: ActionCtx,

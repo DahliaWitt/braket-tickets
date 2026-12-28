@@ -23,11 +23,10 @@ import {
   type RichBodyDoc,
 } from '../../lib/email/rich_text_validator';
 import {
-  areAllImagesConfirmed,
   buildImageUrlMap,
   collectImageStorageIds,
-  recordPublishedEmailImages,
 } from '../../lib/email/rich_text_images';
+import {areImagesUploadedBy, publishEmailImages} from '../../lib/images';
 import {resolveEmailApiBaseUrl} from '../../lib/public_site_urls';
 import {resolveSiteUrl} from '../../lib/site_url';
 import {throwInvalidInput} from '../../lib/errors';
@@ -111,7 +110,7 @@ export async function sendTicketPurchaseReminder(
   // INVALID_INPUT to match this handler's style.
   if (
     imageStorageIds.length > 0 &&
-    !(await areAllImagesConfirmed(ctx, userId, imageStorageIds))
+    !(await areImagesUploadedBy(ctx, imageStorageIds, userId))
   ) {
     throwInvalidInput(
       'Message contains an image that is not a confirmed upload',
@@ -174,7 +173,7 @@ export async function sendTicketPurchaseReminder(
   // /api/images route serves ONLY registered images. Same transaction as the
   // queued sends, so recipients can never open an email whose images are not
   // yet servable.
-  await recordPublishedEmailImages(ctx, imageStorageIds);
+  await publishEmailImages(ctx, imageStorageIds);
 
   const recipientCount = await queueTicketPurchaseReminderEmails(ctx, {
     event,
@@ -193,8 +192,8 @@ export async function sendTicketPurchaseReminder(
     subject,
     message,
     // Persist the SANITIZED document, never the raw client string: the raw
-    // bodyJson carries signed preview image URLs (capability URLs) and any
-    // attributes the validator stripped, which must not outlive the request.
+    // bodyJson carries preview image URLs, which anyone can open, and any
+    // attributes the validator stripped. Neither may outlive the request.
     bodyJson: richDoc ? JSON.stringify(richDoc) : undefined,
     recipientCount,
     sentAt: Date.now(),

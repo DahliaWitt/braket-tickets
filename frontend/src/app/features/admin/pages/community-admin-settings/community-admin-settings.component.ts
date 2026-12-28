@@ -60,11 +60,11 @@ import {BraDialogService} from '@ui/components/composites/dialog/dialog.service'
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {logger} from '@/utils/logger';
 import {
-  ACCEPTED_IMAGE_FILE_INPUT,
-  getAcceptedImageFormatsMessage,
-  getUnsupportedImageTypeMessage,
-  isAcceptedImageMimeType,
-} from '@/features/admin/utils/image-upload-policy';
+  IMAGE_FORMATS_MESSAGE,
+  IMAGE_MIME_TYPES,
+  isImageMimeType,
+  UNSUPPORTED_IMAGE_TYPE_MESSAGE,
+} from '@shared/images';
 import {readInputValue} from '@ui/utils/dom-event';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {
@@ -73,7 +73,6 @@ import {
   notBlank,
 } from '@/utils/signal-form';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
-import {StorageUploadService} from '@/core/services/storage-upload.service';
 import {
   buildCommunityProfileFormValue,
   buildDigestHourOptions,
@@ -97,6 +96,7 @@ import {
   readSelectedFile,
   ScannerSearchState,
 } from './community-admin-settings.helpers';
+import {ImageUploadService} from '@/features/admin/services/image-upload.service';
 import {
   grantCommunityAdmin,
   grantCommunityScanner,
@@ -140,14 +140,13 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
   },
 })
 export class CommunityAdminSettingsComponent {
-  protected readonly acceptedImageFileInput = ACCEPTED_IMAGE_FILE_INPUT;
-  protected readonly acceptedImageFormatsMessage =
-    getAcceptedImageFormatsMessage();
+  protected readonly acceptedImageFileInput = IMAGE_MIME_TYPES.join(',');
+  protected readonly acceptedImageFormatsMessage = IMAGE_FORMATS_MESSAGE;
   protected readonly MAX_COMMUNITY_NAME_LENGTH = 200;
   protected readonly MAX_COMMUNITY_DESCRIPTION_LENGTH = 2000;
 
   private convex = injectConvex();
-  private readonly storageUpload = inject(StorageUploadService);
+  private readonly imageUploads = inject(ImageUploadService);
   private readonly auth = inject(AuthService);
   private readonly saveVettingMutation = injectMutation(
     api.communities.profile.update,
@@ -537,9 +536,9 @@ export class CommunityAdminSettingsComponent {
   onLogoFileChange(event: Event): void {
     const selected = readSelectedFile(event);
     if (!selected) return;
-    if (!isAcceptedImageMimeType(selected.file.type)) {
+    if (!isImageMimeType(selected.file.type)) {
       this.revokeLogoBlobUrl();
-      toast.error(getUnsupportedImageTypeMessage());
+      toast.error(UNSUPPORTED_IMAGE_TYPE_MESSAGE);
       this.logoFile.set(null);
       this.logoFileName.set('');
       selected.input.value = '';
@@ -599,11 +598,10 @@ export class CommunityAdminSettingsComponent {
     try {
       await saveCommunityProfile(
         this.convex,
-        this.storageUpload,
+        this.imageUploads,
         communityId,
         submittedProfile,
-        this.logoFile(),
-        this.isLogoRemoved(),
+        this.logoFile() ?? (this.isLogoRemoved() ? null : undefined),
       );
 
       this.pristineProfile.set(submittedProfile);

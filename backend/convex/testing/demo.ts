@@ -7,6 +7,7 @@ import {
   grantCommunityScannerRole,
 } from '../lib/authz';
 import {recordAuditLog} from '../lib/audit_log';
+import {recordImageUpload} from '../lib/images';
 import {seedDemoDataValidator, testingMutation} from './wrappers';
 import {
   addSeedMembership,
@@ -50,18 +51,15 @@ export const seedDemoDataArgsValidator = {
   charlieId: v.id('users'),
   tobiasId: v.id('users'),
   cherylId: v.id('users'),
-  // LINT.IfChange
   posterIds: v.optional(
     v.object({
-      concreteWax: v.string(),
-      lowFrequency: v.string(),
-      nightMarket: v.string(),
-      springFundraiser: v.string(),
-      rooftopListening: v.string(),
+      concreteWax: v.id('_storage'),
+      lowFrequency: v.id('_storage'),
+      nightMarket: v.id('_storage'),
+      springFundraiser: v.id('_storage'),
+      rooftopListening: v.id('_storage'),
     }),
   ),
-  // LINT.ThenChange("../../scripts/seed.ts")
-  // LINT.IfChange
   logoIds: v.optional(
     v.object({
       lot45: v.id('_storage'),
@@ -69,7 +67,6 @@ export const seedDemoDataArgsValidator = {
       midnightSound: v.id('_storage'),
     }),
   ),
-  // LINT.ThenChange("../../scripts/seed.ts")
   stripeAccountLot45: v.optional(v.string()),
   stripeAccountLot45Status: v.optional(connectedAccountStatusValidator),
   stripeAccountSisterCity: v.optional(v.string()),
@@ -85,11 +82,11 @@ interface SeedDemoDataArgs {
   tobiasId: Id<'users'>;
   cherylId: Id<'users'>;
   posterIds?: {
-    concreteWax: string;
-    lowFrequency: string;
-    nightMarket: string;
-    springFundraiser: string;
-    rooftopListening: string;
+    concreteWax: Id<'_storage'>;
+    lowFrequency: Id<'_storage'>;
+    nightMarket: Id<'_storage'>;
+    springFundraiser: Id<'_storage'>;
+    rooftopListening: Id<'_storage'>;
   };
   logoIds?: {
     lot45: Id<'_storage'>;
@@ -124,6 +121,15 @@ export async function insertSeedDemoData(
 
   // ── 1. Role assignments ──
   await authz.assignRole(ctx, cooperId, 'root_admin');
+
+  // Without an uploader, the hourly cleanup would delete these images.
+  const images = [
+    ...Object.values(posterIds ?? {}),
+    ...Object.values(logoIds ?? {}),
+  ];
+  for (const storageId of images) {
+    await recordImageUpload(ctx, storageId, cooperId);
+  }
 
   // ── 2. Communities ──
   const lot45Id = await insertSeedOrganizer(ctx, {
