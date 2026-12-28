@@ -4,12 +4,16 @@ import {
   uniqueName,
   type ConvexHelper,
 } from './helpers/test-setup';
-import {waitForFiniteAnimationsToSettle} from './audit/audit-checks';
 import type {Page, Locator} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {api} from '@convex/_generated/api';
 
 type ContrastViolation = {route: string; violationIds: string[]};
+
+/** Turns animations off, because text that is still fading in fails contrast. */
+async function disableAnimations(page: Page): Promise<void> {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+}
 
 /**
  * Navigate to `route`, wait for `readyLocator`, then run an axe color-contrast
@@ -26,6 +30,7 @@ async function scanColorContrast(
   readyLocator: Locator,
   options: {theme?: 'dark'; timeout?: number} = {},
 ): Promise<ContrastViolation | null> {
+  await disableAnimations(page);
   await page.goto(route);
   await page.waitForLoadState('domcontentloaded');
   if (options.theme) {
@@ -35,8 +40,6 @@ async function scanColorContrast(
     );
   }
   await expect(readyLocator).toBeVisible({timeout: options.timeout ?? 15000});
-  // Text that is still fading in has too little contrast.
-  await waitForFiniteAnimationsToSettle(page, route);
   const scan = await new AxeBuilder({page})
     .withRules(['color-contrast'])
     .analyze();
@@ -120,13 +123,13 @@ async function auditAuthedUserRoutes(
 
 test.describe('Accessibility Audit', () => {
   test('should pass axe audit on Landing Page', async ({page}) => {
+    await disableAnimations(page);
     await page.goto('/');
 
     // Wait for content to load
     await expect(page.getByRole('heading', {level: 1})).toBeVisible({
       timeout: 60000,
     });
-    await waitForFiniteAnimationsToSettle(page, '/');
 
     const accessibilityScanResults = await new AxeBuilder({page})
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -173,12 +176,12 @@ test.describe('Accessibility Audit', () => {
       organizerId: a11yOrgId,
     });
 
+    await disableAnimations(page);
     await page.goto(`/events/${eventId}`);
     await page.waitForLoadState('domcontentloaded');
     await expect(page.getByRole('heading', {name: eventTitle})).toBeVisible({
       timeout: 60000,
     });
-    await waitForFiniteAnimationsToSettle(page, '/events/:id');
 
     const accessibilityScanResults = await new AxeBuilder({page})
       .withTags(['wcag2a', 'wcag2aa'])
