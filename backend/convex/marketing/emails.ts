@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {pruneNull} from 'convex-helpers';
 import {
   action,
   internalMutation,
@@ -692,8 +693,8 @@ export const getAnnouncementStatus = query({
     v.object({
       _id: v.id('eventMarketingEmails'),
       status: marketingEmailStatusValidator,
-      // The last one that went out, even if a later one was scheduled or
-      // cancelled since. The other fields describe the newest one.
+      // The last one that went out or is going out now, even if a later one was
+      // scheduled or cancelled since. The other fields describe the newest one.
       lastSent: v.union(
         v.null(),
         v.object({
@@ -726,38 +727,35 @@ export const getAnnouncementStatus = query({
 
     if (!latest) return null;
 
-    const [latestSent, latestPartial] = await Promise.all([
-      ctx.db
-        .query('eventMarketingEmails')
-        .withIndex('by_event_and_status', (query) =>
-          query.eq('eventId', args.eventId).eq('status', 'sent'),
-        )
-        .order('desc')
-        .first(),
-      ctx.db
-        .query('eventMarketingEmails')
-        .withIndex('by_event_and_status', (query) =>
-          query.eq('eventId', args.eventId).eq('status', 'partial'),
-        )
-        .order('desc')
-        .first(),
-    ]);
-
-    const sent =
-      latestSent && latestPartial
-        ? latestPartial._creationTime > latestSent._creationTime
-          ? latestPartial
-          : latestSent
-        : (latestSent ?? latestPartial);
+    // An announcement counts as sent from the moment it starts going out, so
+    // publishing again mid-send doesn't default to emailing everyone twice.
+    const [sent] = pruneNull(
+      await Promise.all(
+        (['sending', 'sent', 'partial'] as const).map((status) =>
+          ctx.db
+            .query('eventMarketingEmails')
+            .withIndex('by_event_and_status', (query) =>
+              query.eq('eventId', args.eventId).eq('status', status),
+            )
+            .order('desc')
+            .first(),
+        ),
+      ),
+    ).sort((left, right) => right._creationTime - left._creationTime);
 
     const stats = await readShardedMarketingEmailStats(ctx, latest._id);
     return {
       _id: latest._id,
       status: latest.status,
-      lastSent: sent && {
-        sentAt: sent.sentAt ?? sent.scheduledFor,
-        recipientCount: sent.recipientCount,
-      },
+      lastSent: sent
+        ? {
+            sentAt: sent.sentAt ?? sent.scheduledFor,
+            // Still climbing while the announcement is going out.
+            ...(sent.status === 'sending'
+              ? {}
+              : {recipientCount: sent.recipientCount}),
+          }
+        : null,
       scheduledFor: latest.scheduledFor,
       recipientCount: latest.recipientCount,
       ...(latest.failedBatchCount !== undefined
