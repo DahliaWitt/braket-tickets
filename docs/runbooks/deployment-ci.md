@@ -291,12 +291,18 @@ Expected values:
 
 ### `lint`
 
-The `lint` job runs these checks as Turborepo tasks:
+CI selects affected tasks for the `lint` job. Use these commands to rerun
+each group of checks locally.
 
 - `./scripts/validate.sh run '//#check:convex-generated'`
 - `./scripts/validate.sh lint`
 - `./scripts/validate.sh typecheck`
 - `./scripts/validate.sh run backend#check:logging`
+
+The `backend#typecheck:scripts` task checks every `.ts` file directly in
+`backend/scripts/`, including tests. To reproduce a script type error, run
+`pnpm typecheck:scripts` from the repo root. It checks both `scripts/` and
+`backend/scripts/`.
 
 `./scripts/validate.sh lint` runs these package scripts in parallel and fails
 on the first one that fails. `pnpm lint` runs the same set without the cache:
