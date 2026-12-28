@@ -208,9 +208,13 @@ describe('refunds on an order with a resold ticket', () => {
     },
   );
 
-  it.each([0, 1_000])(
-    'refunds exactly the rest of an uneven order after %i cents from Stripe and a single refund',
-    async (refundedInStripe) => {
+  it.each([
+    {refundedInStripe: 0, lastRefund: 'order'},
+    {refundedInStripe: 1_000, lastRefund: 'order'},
+    {refundedInStripe: 1_000, lastRefund: 'ticket'},
+  ] as const)(
+    'refunds exactly the rest of an uneven order after $refundedInStripe cents from Stripe and a single refund, by $lastRefund',
+    async ({refundedInStripe, lastRefund}) => {
       const t = convexTest();
       const {orderId, ticketIds, asAdmin} = await seedPaidOrder(t, {
         amount: 10_001,
@@ -223,7 +227,12 @@ describe('refunds on an order with a resold ticket', () => {
       const first = await asAdmin.action(api.payments.refunds.refundTicket, {
         ticketId: ticketIds[1]!,
       });
-      const rest = await asAdmin.action(api.payments.refunds.refund, {orderId});
+      const rest =
+        lastRefund === 'order'
+          ? await asAdmin.action(api.payments.refunds.refund, {orderId})
+          : await asAdmin.action(api.payments.refunds.refundTicket, {
+              ticketId: ticketIds[0]!,
+            });
       expect(
         refundedInStripe + first.refundedAmount + rest.refundedAmount,
       ).toBe(10_001);

@@ -255,6 +255,7 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 4. Confirm ticket state:
    - primary refunds should move affected tickets to `refunded`
    - resale refunds should not alter primary inventory counts
+5. Check the amount. **Refund** and **Refund Ticket** pay each ticket's share of the order total, up to what is left on the order (`getSingleTicketRefundInfo` and `getRefundableAmountForOrder` in [refund_queries.ts](../../backend/convex/lib/payments/refund_queries.ts)). After a resale, the resale fee therefore stays on the seller's order once every ticket is refunded. Do not refund that remainder
 
 ### Resolution
 
