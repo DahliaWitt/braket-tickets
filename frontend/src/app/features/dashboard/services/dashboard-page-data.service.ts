@@ -47,6 +47,15 @@ export class DashboardPageDataService {
     () => this.relationshipQueries.statuses().myApplications === 'pending',
   );
 
+  /**
+   * True when approvals or applications failed to load. Their lists read as
+   * empty then, which must not be taken for a user with no communities.
+   */
+  readonly hasLoadError = computed(() => {
+    const errors = this.relationshipQueries.errors();
+    return errors.approvals != null || errors.myApplications != null;
+  });
+
   private readonly publicCommunitiesResource = resource({
     params: () => ({}),
     loader: async () => this.publicCommunitiesService.listDirectory(),
