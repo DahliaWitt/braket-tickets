@@ -716,31 +716,32 @@ describe('magic link attribution migrations', () => {
       otherCommunity,
     );
 
-    const readState = async () =>
-      await t.run(async (ctx) => {
-        const readLabel = async (userId: Id<'users'>) =>
-          (
-            await ctx.db
-              .query('organizer_user_directory')
-              .withIndex('by_organizer_and_user', (q) =>
-                q.eq('organizerId', community).eq('userId', userId),
-              )
-              .unique()
-          )?.communityAccessSource;
+    const asAdmin = t.withIdentity({subject: usedThisCommunitysLink});
+    const readState = async () => {
+      const list = await asAdmin.query(api.users.profile.listWithApplications, {
+        organizerId: community,
+        paginationOpts: {cursor: null, numItems: 20},
+      });
+      const readLabel = (userId: Id<'users'>) =>
+        list.page.find((row) => row.user._id === userId)?.communityAccessSource;
+      return await t.run(async (ctx) => {
         const readCommunity = async (id: Id<'magic_link_redemption_log'>) =>
           (await ctx.db.get('magic_link_redemption_log', id))?.organizerId ??
           null;
         return {
           redemptionHere: await readCommunity(redemptionHere),
           redemptionElsewhere: await readCommunity(redemptionElsewhere),
-          labelForThisLink: await readLabel(usedThisCommunitysLink),
-          labelForOtherLink: await readLabel(usedAnotherCommunitysLink),
+          labelForThisLink: readLabel(usedThisCommunitysLink),
+          labelForOtherLink: readLabel(usedAnotherCommunitysLink),
         };
       });
+    };
+    // Direct member reads already fall back to legacy redemption rows without
+    // organizerId, so the label is accurate even before backfill runs.
     const beforeMigration = {
       redemptionHere: null,
       redemptionElsewhere: null,
-      labelForThisLink: 'direct_member',
+      labelForThisLink: 'magic_link',
       labelForOtherLink: 'direct_member',
     };
     const afterMigration = {
@@ -751,30 +752,26 @@ describe('magic link attribution migrations', () => {
     };
     expect(await readState()).toEqual(beforeMigration);
 
-    const attributionMigrations = [
-      internal.migrations.backfillMagicLinkRedemptionOrganizers,
-      internal.migrations.repairMagicLinkDirectoryLabels,
-    ];
-    for (const migration of attributionMigrations) {
-      await expect(
-        t.mutation(migration, {
-          cursor: null,
-          dryRun: true,
-          batchSize: 100,
-          oneBatchOnly: true,
-        }),
-      ).rejects.toThrow('DRY RUN');
-    }
+    await expect(
+      t.mutation(internal.migrations.backfillMagicLinkRedemptionOrganizers, {
+        cursor: null,
+        dryRun: true,
+        batchSize: 100,
+        oneBatchOnly: true,
+      }),
+    ).rejects.toThrow('DRY RUN');
     expect(await readState()).toEqual(beforeMigration);
 
-    for (const migration of attributionMigrations) {
-      await runBackfill(t, migration);
-    }
+    await runBackfill(
+      t,
+      internal.migrations.backfillMagicLinkRedemptionOrganizers,
+    );
     expect(await readState()).toEqual(afterMigration);
 
-    for (const migration of attributionMigrations) {
-      await runBackfill(t, migration);
-    }
+    await runBackfill(
+      t,
+      internal.migrations.backfillMagicLinkRedemptionOrganizers,
+    );
     expect(await readState()).toEqual(afterMigration);
   });
 });
@@ -847,5 +844,141 @@ describe('backfillOrganizerMemberCounts migration', () => {
     // Second run is a no-op.
     await runBackfill(t, internal.migrations.backfillOrganizerMemberCounts);
     expect(await readCounts()).toEqual({drifted: 3, empty: 0});
+  });
+});
+
+describe('organizer directory table cleanup migrations', () => {
+  async function drainBatches(
+    t: ReturnType<typeof convexTest>,
+    fn: Parameters<typeof t.mutation>[0],
+    batchSize: number,
+  ): Promise<void> {
+    let cursor: string | null = null;
+    while (true) {
+      const result: {isDone: boolean; continueCursor: string} =
+        await t.mutation(fn, {
+          cursor,
+          dryRun: false,
+          batchSize,
+          oneBatchOnly: true,
+        });
+      if (result.isDone) break;
+      cursor = result.continueCursor;
+    }
+  }
+
+  it('dry-runs without deleting, drains all three retired directory tables across multiple batches, and is idempotent', async () => {
+    const t = convexTest();
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Retired Directory Community',
+    })) as Id<'organizers'>;
+    const users = (await Promise.all(
+      [1, 2, 3, 4, 5].map((index) =>
+        t.mutation(api.testing.users.createUserDirectly, {
+          email: `dir-cleanup-${index}@example.com`,
+          name: `Dir User ${index}`,
+        }),
+      ),
+    )) as Id<'users'>[];
+
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- retired directory tables have no runtime writers; direct inserts simulate pre-deploy rows that cleanup migrations must delete */
+    await t.run(async (ctx) => {
+      for (let index = 0; index < users.length; index += 1) {
+        await ctx.db.insert('organizer_user_directory', {
+          organizerId: orgId,
+          userId: users[index]!,
+          sortTime: Date.now() + index,
+          applicationAnswers: {q1: `Sensitive vetting answer ${index}`},
+          communityAccessSource: 'approved_application',
+        });
+      }
+      await ctx.db.insert('organizer_user_directory_rebuilds', {
+        organizerId: orgId,
+        status: 'queued',
+      });
+      await ctx.db.insert('organizer_user_directory_membership_propagations', {
+        organizerId: orgId,
+        userId: users[0]!,
+        status: 'running',
+      });
+    });
+    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+
+    const readCounts = () =>
+      t.run(async (ctx) => ({
+        directory: (await ctx.db.query('organizer_user_directory').collect())
+          .length,
+        rebuilds: (
+          await ctx.db.query('organizer_user_directory_rebuilds').collect()
+        ).length,
+        propagations: (
+          await ctx.db
+            .query('organizer_user_directory_membership_propagations')
+            .collect()
+        ).length,
+      }));
+
+    expect(await readCounts()).toEqual({
+      directory: 5,
+      rebuilds: 1,
+      propagations: 1,
+    });
+
+    // Dry runs commit nothing across all three tables.
+    for (const fn of [
+      internal.migrations.clearOrganizerUserDirectory,
+      internal.migrations.clearOrganizerUserDirectoryRebuilds,
+      internal.migrations.clearOrganizerUserDirectoryMembershipPropagations,
+    ]) {
+      await expect(
+        t.mutation(fn, {
+          cursor: null,
+          dryRun: true,
+          batchSize: 2,
+          oneBatchOnly: true,
+        }),
+      ).rejects.toThrow(/Dry run/i);
+    }
+    expect(await readCounts()).toEqual({
+      directory: 5,
+      rebuilds: 1,
+      propagations: 1,
+    });
+
+    // Multi-batch drain removes every row, including copied vetting answers.
+    await drainBatches(t, internal.migrations.clearOrganizerUserDirectory, 2);
+    await drainBatches(
+      t,
+      internal.migrations.clearOrganizerUserDirectoryRebuilds,
+      2,
+    );
+    await drainBatches(
+      t,
+      internal.migrations.clearOrganizerUserDirectoryMembershipPropagations,
+      2,
+    );
+    expect(await readCounts()).toEqual({
+      directory: 0,
+      rebuilds: 0,
+      propagations: 0,
+    });
+
+    // Second run is a clean no-op.
+    await drainBatches(t, internal.migrations.clearOrganizerUserDirectory, 2);
+    await drainBatches(
+      t,
+      internal.migrations.clearOrganizerUserDirectoryRebuilds,
+      2,
+    );
+    await drainBatches(
+      t,
+      internal.migrations.clearOrganizerUserDirectoryMembershipPropagations,
+      2,
+    );
+    expect(await readCounts()).toEqual({
+      directory: 0,
+      rebuilds: 0,
+      propagations: 0,
+    });
   });
 });

@@ -1152,13 +1152,6 @@ export type DataModel = {
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
-      by_organizer_and_sortTime_and_user: [
-        "organizerId",
-        "sortTime",
-        "userId",
-        "_creationTime",
-      ];
-      by_organizer_and_user: ["organizerId", "userId", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -1184,7 +1177,6 @@ export type DataModel = {
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
-      by_organizer_and_user: ["organizerId", "userId", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -1208,7 +1200,6 @@ export type DataModel = {
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
-      by_organizer: ["organizerId", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};

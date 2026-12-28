@@ -20,10 +20,12 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import {type Id, type Doc} from '@convex/_generated/dataModel';
+import {api} from '@convex/_generated/api';
 import {
   createMockConvexClient,
   type MockConvexClient,
 } from '../../../../../testing/mock-types';
+import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
 import {toast} from 'ngx-sonner';
 
 async function getHarness(
@@ -178,54 +180,123 @@ describe('AdminMembersTableComponent', () => {
     await fixture.whenStable();
   });
 
-  it('should filter members by ours when filter is ours', async () => {
-    component.setMemberFilter('ours');
-    await fixture.whenStable();
+  it('requests ours source by default', async () => {
+    const calls =
+      mockConvexClient.client.onPaginatedUpdate_experimental.mock.calls;
+    const lastCall = calls[calls.length - 1];
+    expect(lastCall[1]).toMatchObject({
+      organizerId: TEST_ORGANIZER_ID,
+      source: 'ours',
+    });
     expect(component.filteredMembers().length).toBe(1);
     expect(component.filteredMembers()[0].user._id).toBe(
       mockApprovedMember.user._id,
     );
   });
 
-  it('should filter members by shared when filter is shared', async () => {
+  it('shows empty state on shared tab when no trusted communities exist', async () => {
+    const onUpdate = vi.fn(
+      (queryRef: unknown, _args: unknown, onData: (value: unknown) => void) => {
+        if (
+          functionReferenceMatches(queryRef, api.communities.trust_links.list)
+        ) {
+          onData([]);
+        }
+        return () => undefined;
+      },
+    );
+    mockConvexClient.onUpdate = onUpdate;
+    mockConvexClient.client.onUpdate = onUpdate;
+
     component.setMemberFilter('shared');
     await fixture.whenStable();
-    expect(component.filteredMembers().length).toBe(0);
+
+    const harness = await getHarness(fixture);
+    expect(await harness.getRowCount()).toBe(0);
+    expect(await harness.getEmptyStateText()).toContain(
+      'no trusted communities configured',
+    );
   });
 
-  it('should include shared members when they have trustedViaOrganizerName', async () => {
-    const sharedMember: MemberWithApplication = {
+  it('lists shared members for the selected trusted community and lets admins switch trusted communities', async () => {
+    const trustedOrgA = 'trusted-org-a' as Id<'organizers'>;
+    const trustedOrgB = 'trusted-org-b' as Id<'organizers'>;
+    const sharedMemberA: MemberWithApplication = {
       user: {
         _id: 'u3' as Id<'users'>,
-        name: 'shared-user',
-        email: 'shared@example.com',
+        name: 'shared-user-a',
+        email: 'shared-a@example.com',
         _creationTime: 1234567890,
       },
       application: null,
       communityAccessSource: 'shared',
-      trustedViaOrganizerName: 'Partner Community',
+      trustedViaOrganizerName: 'Partner Community A',
+    };
+    const sharedMemberB: MemberWithApplication = {
+      user: {
+        _id: 'u4' as Id<'users'>,
+        name: 'shared-user-b',
+        email: 'shared-b@example.com',
+        _creationTime: 1234567890,
+      },
+      application: null,
+      communityAccessSource: 'shared',
+      trustedViaOrganizerName: 'Partner Community B',
     };
 
     const sharedConvexMock = createMockConvexClient();
+    const onUpdate = vi.fn(
+      (queryRef: unknown, _args: unknown, onData: (value: unknown) => void) => {
+        if (
+          functionReferenceMatches(queryRef, api.communities.trust_links.list)
+        ) {
+          onData([
+            {
+              direction: 'outgoing',
+              trustingOrganizerId: TEST_ORGANIZER_ID,
+              trustedOrganizerId: trustedOrgA,
+              trustingOrganizerName: 'Host Community',
+              trustedOrganizerName: 'Partner Community A',
+              trustedMemberCount: 1,
+            },
+            {
+              direction: 'outgoing',
+              trustingOrganizerId: TEST_ORGANIZER_ID,
+              trustedOrganizerId: trustedOrgB,
+              trustingOrganizerName: 'Host Community',
+              trustedOrganizerName: 'Partner Community B',
+              trustedMemberCount: 1,
+            },
+          ]);
+        }
+        return () => undefined;
+      },
+    );
     const sharedLoad = vi
       .fn()
       .mockImplementation(
         (
           _query: unknown,
-          _args: unknown,
+          args: {source?: string; trustedOrganizerId?: string},
           _options: unknown,
           onData: (data: unknown) => void,
         ) => {
+          const results =
+            args.source === 'shared'
+              ? args.trustedOrganizerId === trustedOrgB
+                ? [sharedMemberB]
+                : [sharedMemberA]
+              : [mockApprovedMember];
           onData({
-            results: [sharedMember],
+            results,
             status: 'Exhausted',
             loadMore: vi.fn().mockReturnValue(false),
           });
-          return () => {
-            // unsubscribe noop
-          };
+          return () => undefined;
         },
       );
+    sharedConvexMock.onUpdate = onUpdate;
+    sharedConvexMock.client.onUpdate = onUpdate;
     sharedConvexMock.onPaginatedUpdate_experimental = sharedLoad;
     sharedConvexMock.client.onPaginatedUpdate_experimental = sharedLoad;
 
@@ -247,21 +318,26 @@ describe('AdminMembersTableComponent', () => {
     await sharedFixture.whenStable();
 
     sharedComponent.setMemberFilter('shared');
-    expect(sharedComponent.filteredMembers().length).toBe(1);
-    expect(sharedComponent.filteredMembers()[0].trustedViaOrganizerName).toBe(
-      'Partner Community',
-    );
+    await sharedFixture.whenStable();
 
     const sharedHarness = await TestbedHarnessEnvironment.harnessForFixture(
       sharedFixture,
       AdminMembersTableHarness,
     );
+    expect(await sharedHarness.getFilterLabels()).toEqual(['OURS', 'SHARED']);
+    expect(await sharedHarness.hasTrustedCommunitySelect()).toBe(true);
+    expect(await sharedHarness.getNameAt(0)).toBe('shared-user-a');
+
     const managedViaText = await sharedHarness.getSharedManagedViaAt(0);
     expect(managedViaText).toContain('Managed via trusted community');
-    expect(managedViaText).toContain('Partner Community');
+    expect(managedViaText).toContain('Partner Community A');
     expect(await sharedHarness.isRevokeMembershipHiddenAt(0)).toBe(true);
 
-    sharedComponent.revokeMembership(sharedMember);
+    await sharedHarness.selectTrustedCommunity(trustedOrgB);
+    await sharedFixture.whenStable();
+    expect(await sharedHarness.getNameAt(0)).toBe('shared-user-b');
+
+    sharedComponent.revokeMembership(sharedMemberA);
     expect(mockDialogService.create).not.toHaveBeenCalled();
     expect(mockMembersService.revokeMembership).not.toHaveBeenCalled();
   });
@@ -870,46 +946,82 @@ describe('AdminMembersTableComponent', () => {
       trustedViaOrganizerName: 'Partner Org',
     };
 
-    const allSearchMembers = [alice, bob, charlie];
+    const directSearchMembers = [alice, bob];
+    const sharedSearchMembers = [charlie];
+    const trustedOrgId = 'trusted-org-1' as Id<'organizers'>;
+    let searchCappedResponse = false;
 
-    /** Simulates server-side search filtering in the mock. */
-    function createResponsiveSearchMock() {
+    /** Simulates server-side browse + searchMembers queries in the mock. */
+    function createResponsiveBrowseMock() {
       return vi
         .fn()
         .mockImplementation(
           (
             _query: unknown,
-            _args: unknown,
+            args: {source?: 'ours' | 'shared'},
             _options: unknown,
             onData: (data: unknown) => void,
           ) => {
-            const args = _args as {
-              organizerId: string;
-              search?: string;
-            };
-            let results = [...allSearchMembers];
-            if (args.search) {
-              const term = args.search.toLowerCase();
-              results = results.filter((m) => {
-                const name = (
-                  (m.user as {name?: string}).name ?? ''
-                ).toLowerCase();
-                const email = (
-                  (m.user as {email?: string}).email ?? ''
-                ).toLowerCase();
-                return name.includes(term) || email.includes(term);
-              });
-            }
             onData({
-              results,
+              results:
+                args.source === 'shared'
+                  ? sharedSearchMembers
+                  : directSearchMembers,
               status: 'Exhausted',
               loadMore: vi.fn().mockReturnValue(false),
             });
-            return () => {
-              // unsubscribe noop
-            };
+            return () => undefined;
           },
         );
+    }
+
+    function createResponsiveQueryMock() {
+      return vi.fn().mockImplementation(
+        (
+          queryRef: unknown,
+          args: {
+            organizerId: string;
+            search?: string;
+            source?: 'ours' | 'shared';
+            trustedOrganizerId?: string;
+          },
+          onData: (data: unknown) => void,
+        ) => {
+          if (
+            functionReferenceMatches(queryRef, api.communities.trust_links.list)
+          ) {
+            onData([
+              {
+                direction: 'outgoing',
+                trustingOrganizerId: TEST_ORGANIZER_ID,
+                trustedOrganizerId: trustedOrgId,
+                trustingOrganizerName: 'Host Community',
+                trustedOrganizerName: 'Partner Org',
+                trustedMemberCount: 1,
+              },
+            ]);
+          } else if (
+            functionReferenceMatches(queryRef, api.users.profile.searchMembers)
+          ) {
+            const pool =
+              args.source === 'shared'
+                ? sharedSearchMembers
+                : directSearchMembers;
+            const term = (args.search ?? '').toLowerCase();
+            const results = pool.filter((m) => {
+              const name = (
+                (m.user as {name?: string}).name ?? ''
+              ).toLowerCase();
+              const email = (
+                (m.user as {email?: string}).email ?? ''
+              ).toLowerCase();
+              return name.includes(term) || email.includes(term);
+            });
+            onData({results, searchCapped: searchCappedResponse});
+          }
+          return () => undefined;
+        },
+      );
     }
 
     /**
@@ -927,11 +1039,15 @@ describe('AdminMembersTableComponent', () => {
 
     beforeEach(async () => {
       vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      searchCappedResponse = false;
 
       searchConvexMock = createMockConvexClient();
-      const searchLoad = createResponsiveSearchMock();
-      searchConvexMock.onPaginatedUpdate_experimental = searchLoad;
-      searchConvexMock.client.onPaginatedUpdate_experimental = searchLoad;
+      const browseLoad = createResponsiveBrowseMock();
+      const queryLoad = createResponsiveQueryMock();
+      searchConvexMock.onPaginatedUpdate_experimental = browseLoad;
+      searchConvexMock.client.onPaginatedUpdate_experimental = browseLoad;
+      searchConvexMock.onUpdate = queryLoad;
+      searchConvexMock.client.onUpdate = queryLoad;
 
       TestBed.resetTestingModule();
       await TestBed.configureTestingModule({
@@ -963,35 +1079,53 @@ describe('AdminMembersTableComponent', () => {
       vi.useRealTimers();
     });
 
-    it('should pass search term to query after debounce', async () => {
+    it('should pass search term to searchMembers query after debounce', async () => {
       await searchAndWait('Alice');
 
-      const calls =
-        searchConvexMock.client.onPaginatedUpdate_experimental.mock.calls;
-      const lastCall = calls[calls.length - 1];
-      const args = lastCall[1] as Record<string, unknown>;
-      expect(args).toMatchObject({search: 'Alice'});
+      const searchCalls = searchConvexMock.client.onUpdate.mock.calls.filter(
+        (call) =>
+          functionReferenceMatches(call[0], api.users.profile.searchMembers),
+      );
+      expect(searchCalls.length).toBeGreaterThan(0);
+      const lastCall = searchCalls[searchCalls.length - 1];
+      expect(lastCall[1]).toMatchObject({
+        organizerId: TEST_ORGANIZER_ID,
+        search: 'Alice',
+        source: 'ours',
+      });
     });
 
-    it('should clear search and show all members again', async () => {
+    it('should clear search and show paginated members again', async () => {
       await searchAndWait('Alice');
       expect(await searchHarness.getRowCount()).toBe(1);
 
       await searchAndWait('');
-      expect(await searchHarness.getRowCount()).toBe(3);
+      expect(await searchHarness.getRowCount()).toBe(2);
     });
 
-    it('should combine with member filter', async () => {
-      // Filter to "ours" (excludes shared), then search
-      searchComponent.setMemberFilter('ours');
+    it('should scope search to the active tab (ours vs shared)', async () => {
       await searchAndWait('Bob');
-
       expect(await searchHarness.getRowCount()).toBe(1);
       expect(await searchHarness.getNameAt(0)).toBe('Bob Builder');
 
-      // Search for shared member while filter is "ours" — no results
       await searchAndWait('Charlie');
       expect(await searchHarness.getRowCount()).toBe(0);
+
+      searchComponent.setMemberFilter('shared');
+      searchFixture.detectChanges();
+      await searchFixture.whenStable();
+      expect(await searchHarness.getRowCount()).toBe(1);
+      expect(await searchHarness.getNameAt(0)).toBe('Charlie Shared');
+    });
+
+    it('shows a loud narrow-your-search notice when searchCapped is true', async () => {
+      searchCappedResponse = true;
+      await searchAndWait('a');
+
+      expect(await searchHarness.hasSearchCappedNotice()).toBe(true);
+      expect(await searchHarness.getSearchCappedNoticeText()).toMatch(
+        /fuller name or exact email/i,
+      );
     });
 
     it('should show search-specific empty state when no results match', async () => {

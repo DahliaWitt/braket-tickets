@@ -4,7 +4,6 @@ import type {DataModel, Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {addMember} from '../lib/authz';
 import {insertAdminAuditLog} from '../lib/admin_audit_log';
-import {refreshOrganizerDirectoryForMembershipChange} from '../lib/users/organizer_directory';
 import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {
   magicLinkStatusValidator,
@@ -78,10 +77,6 @@ export async function insertSeedMagicLinkRedemption(
 
   if (args.userId && link.organizerId) {
     await addMember(ctx, args.userId, link.organizerId);
-    await refreshOrganizerDirectoryForMembershipChange(ctx, {
-      organizerId: link.organizerId,
-      userId: args.userId,
-    });
     await ensureApprovedMarketingPreference(ctx.db, {
       organizerId: link.organizerId,
       userId: args.userId,

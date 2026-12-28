@@ -12,7 +12,7 @@ Source of truth:
 - `backend/convex/lib/access.ts`
 - `backend/convex/lib/authz.ts`
 - `backend/convex/users/profile.ts`
-- `backend/convex/communities/directory/users.ts`
+- `backend/convex/lib/users/community_members.ts`
 - `backend/convex/communities/profile.ts`
 - `frontend/src/app/features/invite/pages/invite/invite.component.ts`
 - `frontend/src/app/features/admin/pages/community-admin/community-admin.component.ts`
@@ -29,7 +29,7 @@ Jump to:
 - [Explain event visibility](#explain-event-visibility)
 - [Explain why a user still cannot access a trusted community](#explain-why-a-user-still-cannot-access-a-trusted-community)
 - [Troubleshoot revoked or broken community-admin links](#troubleshoot-revoked-or-broken-community-admin-links)
-- [Rebuild the organizer admin directory projection](#rebuild-the-organizer-admin-directory-projection)
+- [Inspect community member listing and search](#inspect-community-member-listing-and-search)
 - [Reproduce the issue locally](#reproduce-the-issue-locally)
 
 ## Validate an invite link
@@ -206,36 +206,15 @@ Expected UI states:
 - **Live revocation during editing:** In `/community-admin/:tab` with no pinned `?community=` param, dropping the active community falls back to the next managed community and surfaces a warning toast. In `/community-admin/settings`, switching or falling back to another community clears pending logo changes, and if `api.communities.profile.getAdmin` returns `null`, the settings page renders `SETTINGS UNAVAILABLE` and clears dirty-navigation blocking. In `/community-admin/events/new`, losing access to the draft's bound community blocks saving with an inline warning rather than silently retargeting the draft to another community.
 - **Unhandled Convex server errors:** Frontend error extraction (`frontend/src/app/core/utils/error-message.utils.ts`) strips `[CONVEX ...]` and `Called by client` framing while preserving `[Request ID: <id>] Server Error` so operators can look up the exact request ID in Convex logs and Sentry.
 
-## Rebuild the organizer admin directory projection
+## Inspect community member listing and search
 
-`api.users.profile.listWithApplications` now reads from the derived `organizer_user_directory` table instead of rescanning organizer-wide applications, magic-link redemptions, and trust links on every page load.
+`api.users.profile.listWithApplications` and `api.users.profile.searchMembers` read community membership directly from authz via scoped cursor pagination (`backend/convex/lib/users/community_members.ts`). There is no separate `organizer_user_directory` projection or background rebuild queue, so membership and trust-link changes take effect immediately on read.
 
-Use this section when:
+Expected behavior:
 
-- an organizer admin list looks stale after a deploy
-- trust-link create/remove behavior was repaired and the admin list needs parity rebuilt
-
-Use this checklist:
-
-1. Confirm the deploy that writes `organizer_user_directory` on application review, membership changes, magic-link redemption, and trust-link changes is already live.
-2. Confirm the relevant mutation path has enqueued its background reconciliation job. Trust-link changes enqueue an organizer rebuild; direct membership changes update the changed row synchronously and enqueue bounded shared-row propagation.
-3. Verify parity in the community-admin UI after the background job drains:
-   - approved applications with an active authz member edge show `approved_application`
-   - redeemed invite links with an active authz member edge show `magic_link`
-   - direct member/admin grants that are not explained by an approved application or invite link show `direct_member`
-   - shared vetting still shows `shared` plus `trustedViaOrganizerName`
-   - pending, rejected, and revoked application-only users stay out of the Members list and remain visible through the application tabs/history
-   - users with revoked application history reappear only when they regain current access through authz-backed direct, invite-link, or shared access
-   - older source-less projection rows are rechecked against current authz access before being hidden
-
-Operational notes:
-
-- The admin directory projection is read-model state only. Do not use it to reason about authorization. Access control still resolves through `backend/convex/lib/access.ts` and `backend/convex/lib/authz.ts`.
-- There is no supported manual `pnpm convex run` entrypoint for ad hoc organizer-directory rebuilds. If the projection stays stale after the background jobs should have drained, treat it as an engineering incident and inspect the queued rebuild or propagation rows before adding a one-off repair.
-- `listWithApplications` fills each page with active projection rows before returning it, so legacy application-only rows cannot make the Members list look empty while active members exist later in the projection.
-- If an organizer has more than `20` active outgoing trust links, `listWithApplications` still fails with `Too many active trust links (...)`. Treat that as a trust-link limit incident, not as projection drift.
-- Trust-link create/remove now enqueues an asynchronous organizer rebuild instead of recomputing every shared member inline. Expect brief eventual consistency in the admin list immediately after a trust-link change.
-- Direct membership changes still update the changed organizer row synchronously, but shared rows in trusting organizers are now propagated asynchronously in bounded background batches. Propagation requests are coalesced per `(trustedOrganizerId, userId)` pair to avoid duplicate scans under retries or bursts. Expect brief eventual consistency there too.
+- `OURS` paginates direct `member` assignments for the selected community and computes each row's access source (`approved_application`, `magic_link`, or `direct_member`) on read.
+- `SHARED` lists members of one selected outgoing trusted community at a time (verified against authz `trusts` relations) with `communityAccessSource: 'shared'`.
+- Searching checks exact email via `users.email` (O(1), never capped), then bounded global name and email-prefix windows verified against authz membership. Communities at or below `SMALL_COMMUNITY_EXACT_SCAN_LIMIT` fall back to an exact in-community scan; larger communities return `searchCapped: true` and show a banner asking the admin to enter a fuller name or exact email.
 
 ## Reproduce the issue locally
 

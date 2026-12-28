@@ -405,6 +405,10 @@ For CSS size regressions, check the Tailwind sources in [the app stylesheet](../
 - `Braket Tickets Root Entrypoints`: `main*.js` plus `styles*.css`, brotlied. Use this to catch regressions in the root entrypoint assets.
 - `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, scanner, payment, and export flows.
 
+To see which modules fill each chunk, run `pnpm bundle-analyze` from the repo root. It makes a production build without Doppler and writes a treemap to `frontend/reports/bundle-analysis.html`. Open the file in a browser, or run `pnpm bundle-analyze --open`. Nothing is uploaded.
+
+Use the treemap to compare modules. Angular records module sizes before final minification, so they add up to more than the emitted chunk. For real chunk sizes, use the sizes that the build prints. The build goes to `frontend/dist/analyze`, so it does not touch the deploy output in `frontend/dist/frontend`.
+
 CI uses `https://placeholder.convex.cloud` for build validation. Local `pnpm validate` uses the same fallback when both `CONVEX_URL` and `PROD_CONVEX_URL` are empty. Deploy builds require a configured URL. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
 
 ### `plan` and `e2e`

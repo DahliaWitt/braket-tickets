@@ -7,7 +7,6 @@ import {
   listDirectTrustingOrganizers,
   removeTrustLink,
 } from '../../lib/authz';
-import {enqueueOrganizerDirectoryRebuild} from '../users/organizer_directory';
 
 type CascadeDb = Pick<MutationCtx['db'], 'query' | 'patch'>;
 
@@ -61,12 +60,6 @@ export async function deleteOrganizerTrustLinks(args: {
       trustLink.trustingOrganizerId,
       trustLink.trustedOrganizerId,
     );
-    if (trustLink.trustingOrganizerId !== args.organizerId) {
-      await enqueueOrganizerDirectoryRebuild(
-        args.ctx,
-        trustLink.trustingOrganizerId,
-      );
-    }
     await insertAdminAuditLog(
       {db: args.db},
       {
