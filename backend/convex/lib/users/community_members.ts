@@ -208,10 +208,7 @@ async function loadOrderedUsers(
 async function paginateNewestMembers(
   ctx: MemberQueryCtx,
   organizerId: Id<'organizers'>,
-  paginationOpts: {
-    numItems: number;
-    cursor: string | null;
-  },
+  paginationOpts: PaginationOptions,
 ) {
   const result = await paginateOrganizerMembers(
     ctx,

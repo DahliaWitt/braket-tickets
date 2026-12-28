@@ -137,7 +137,7 @@ export function injectPinnedPaginatedQuery<
       !isLoading() && !error() && resultOf(pages().at(-1)!)?.isDone === true,
   );
   const canLoadMore = computed(
-    () => !isLoading() && hasFirstPage() && !isExhausted(),
+    () => !isSkipped() && !isLoading() && !isExhausted(),
   );
 
   const loadMore = (): boolean => {
