@@ -65,11 +65,9 @@ function buildAccount(
 function buildBalanceSettings(
   overrides: {
     payoutStatus?: Stripe.BalanceSettings.Payments.Payouts.Status;
-    payoutScheduleInterval?: Stripe.BalanceSettings.Payments.Payouts.Schedule.Interval | null;
   } = {},
 ): Stripe.BalanceSettings {
   const payoutStatus = overrides.payoutStatus ?? 'enabled';
-  const payoutScheduleInterval = overrides.payoutScheduleInterval ?? 'manual';
 
   const settings: Stripe.BalanceSettings = mockDeep<Stripe.BalanceSettings>();
   settings.object = 'balance_settings';
@@ -77,9 +75,7 @@ function buildBalanceSettings(
     debit_negative_balances: null,
     payouts: {
       minimum_balance_by_currency: null,
-      schedule: payoutScheduleInterval
-        ? {interval: payoutScheduleInterval}
-        : null,
+      schedule: {interval: 'daily'},
       statement_descriptor: null,
       status: payoutStatus,
     },

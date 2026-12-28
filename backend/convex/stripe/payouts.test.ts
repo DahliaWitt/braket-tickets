@@ -58,6 +58,14 @@ const settings = (usd: number | '', interval?: 'daily') => ({
 });
 const forAccount = (stripeAccount: string) =>
   expect.objectContaining({stripeAccount});
+const applySettings = async (
+  params: ReturnType<typeof settings>,
+  {stripeAccount}: RequestOptions,
+) => {
+  const {usd} = params.payments.payouts.minimum_balance_by_currency;
+  heldBack.set(stripeAccount, Number(usd));
+  return params;
+};
 
 describe('daily payouts with a resale minimum', () => {
   beforeEach(() => {
@@ -79,16 +87,7 @@ describe('daily payouts with a resale minimum', () => {
       },
     );
     updateSettings.mockReset();
-    updateSettings.mockImplementation(
-      async (
-        params: ReturnType<typeof settings>,
-        {stripeAccount}: RequestOptions,
-      ) => {
-        const {usd} = params.payments.payouts.minimum_balance_by_currency;
-        heldBack.set(stripeAccount, Number(usd));
-        return params;
-      },
-    );
+    updateSettings.mockImplementation(applySettings);
   });
 
   afterEach(() => {
@@ -127,6 +126,10 @@ describe('daily payouts with a resale minimum', () => {
           organizerId,
           ...event,
         }),
+      runHourlyRelease: async () => {
+        await t.mutation(internal.stripe.payouts.releaseResaleMinimums, {});
+        await finishAllScheduledFunctions(t);
+      },
       /** Opens an order as a new buyer and returns its "pay" button. */
       openCheckout: async (eventId: Id<'events'>) => {
         const userId = await t.mutation(api.testing.users.createUserDirectly, {
@@ -170,20 +173,24 @@ describe('daily payouts with a resale minimum', () => {
     await checkOut(resaleEventId);
     expect(updateSettings).toHaveBeenCalledTimes(2);
 
-    // Someone cleared it at Stripe, and our own record still says it is held.
-    heldBack.delete('acct_checkout');
-    await checkOut(resaleEventId);
-    expect(heldAtCheckout).toEqual([0, 0, 20_000, 20_000, 20_000]);
+    // Someone changed it at Stripe, and our own record still says it is held.
+    for (const changedCents of [0, 50_000]) {
+      heldBack.set('acct_checkout', changedCents);
+      await checkOut(resaleEventId);
+    }
+    expect(heldAtCheckout).toEqual([0, 0, 20_000, 20_000, 20_000, 20_000]);
   });
 
-  it('gives the $200 back once the last published resale event has ended, even if the answer to the hold was lost', async () => {
-    const {t, seedOrganizer, seedEvent, openCheckout} = setUp();
+  it('gives the $200 back once the last published resale event has ended, even if Stripe drops a request', async () => {
+    const {t, seedOrganizer, seedEvent, openCheckout, runHourlyRelease} =
+      setUp();
     const organizerId = await seedOrganizer('acct_release');
     const firstEventId = await seedEvent(organizerId, {resaleEnabled: true});
     const lastEventId = await seedEvent(organizerId, {resaleEnabled: true});
     // Neither of these needs the money.
     await seedEvent(organizerId, {resaleEnabled: false});
     await seedEvent(organizerId, {resaleEnabled: true, status: 'draft'});
+    // Stripe holds the money, but its answer is lost.
     updateSettings.mockImplementationOnce(async () => {
       heldBack.set('acct_release', 20_000);
       throw new Error('Request timed out');
@@ -197,8 +204,7 @@ describe('daily payouts with a resale minimum', () => {
         date: '2020-01-01T00:00:00.000Z',
       });
     const release = async () => {
-      await t.mutation(internal.stripe.payouts.releaseResaleMinimums, {});
-      await finishAllScheduledFunctions(t);
+      await runHourlyRelease();
       return heldBack.get('acct_release');
     };
 
@@ -206,17 +212,51 @@ describe('daily payouts with a resale minimum', () => {
     await end(firstEventId);
     expect(await release()).toBe(20_000);
     await end(lastEventId);
+    // Stripe is down until this run has used up its retries.
+    updateSettings.mockRejectedValue(new Error('Stripe is down'));
+    expect(await release()).toBe(20_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await finishAllScheduledFunctions(t);
+    updateSettings.mockImplementation(applySettings);
     expect(await release()).toBe(0);
     expect(updateSettings).toHaveBeenLastCalledWith(
       settings(''),
       forAccount('acct_release'),
     );
 
+    // Stripe holds it although our record says it was released.
+    heldBack.set('acct_release', 20_000);
     const nextEventId = await seedEvent(organizerId, {resaleEnabled: true});
     await (
       await openCheckout(nextEventId)
     )();
-    expect(heldBack.get('acct_release')).toBe(20_000);
+    expect(await release()).toBe(20_000);
+    await end(nextEventId);
+    expect(await release()).toBe(0);
+  });
+
+  it('keeps a community until Stripe has given its $200 back', async () => {
+    const {t, seedOrganizer, seedEvent, runHourlyRelease} = setUp();
+    const organizerId = await seedOrganizer('acct_deleted');
+    const eventId = await seedEvent(organizerId, {resaleEnabled: true});
+    await t.action(internal.stripe.actions.startDailyPayouts, {organizerId});
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'admin@example.com',
+      isRootAdmin: true,
+    });
+    const asAdmin = t.withIdentity({subject: adminId});
+    await asAdmin.mutation(api.events.management.remove, {id: eventId});
+    const removeCommunity = () =>
+      asAdmin.mutation(api.communities.profile.remove, {id: organizerId});
+
+    await expect(removeCommunity()).rejects.toThrow();
+    await runHourlyRelease();
+    expect(heldBack.get('acct_deleted')).toBe(0);
+    await removeCommunity();
+    expect(
+      await t.run((ctx) => ctx.db.get('organizers', organizerId)),
+    ).toBeNull();
   });
 
   it('switches every connected organizer in one call each, on the first deploy only', async () => {

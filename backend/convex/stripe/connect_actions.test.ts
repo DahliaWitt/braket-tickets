@@ -1,3 +1,4 @@
+import type Stripe from 'stripe';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {convexTest} from '../setup.testing';
 import {api} from '../_generated/api';
@@ -91,6 +92,8 @@ function v2MerchantAccount(
 }
 
 describe('stripe_actions V2 connect management', () => {
+  /** What Stripe has now. New accounts start on daily payouts. */
+  let payoutInterval: string;
   const originalStripeKey = process.env['STRIPE_SECRET_KEY'];
   const originalSiteUrl = process.env['SITE_URL'];
   const originalAllowLocalhostCors = process.env['ALLOW_LOCALHOST_CORS'];
@@ -101,12 +104,18 @@ describe('stripe_actions V2 connect management', () => {
     v2AccountsCreateMock.mockResolvedValue({id: 'acct_mock'});
     v2AccountsRetrieveMock.mockResolvedValue(v2MerchantAccount());
     v2AccountsCloseMock.mockResolvedValue({id: 'acct_mock'});
-    balanceSettingsUpdateMock.mockResolvedValue({
-      payments: {payouts: {schedule: {interval: 'manual'}, status: 'enabled'}},
-    });
-    balanceSettingsRetrieveMock.mockResolvedValue({
-      payments: {payouts: {schedule: {interval: 'manual'}, status: 'enabled'}},
-    });
+    payoutInterval = 'daily';
+    balanceSettingsUpdateMock.mockImplementation(
+      async ({payments}: Stripe.BalanceSettingsUpdateParams) => {
+        payoutInterval =
+          payments?.payouts?.schedule?.interval ?? payoutInterval;
+      },
+    );
+    balanceSettingsRetrieveMock.mockImplementation(async () => ({
+      payments: {
+        payouts: {schedule: {interval: payoutInterval}, status: 'enabled'},
+      },
+    }));
     accountSessionsCreateMock.mockResolvedValue({
       client_secret: 'seccs_test',
     });
@@ -176,7 +185,7 @@ describe('stripe_actions V2 connect management', () => {
   }
 
   describe('createConnectedAccount', () => {
-    it('creates a V2 account with the SSOT config and verifies manual payouts', async () => {
+    it('creates a V2 account with the SSOT config and leaves it on daily payouts', async () => {
       const t = convexTest();
       const {userId, organizerId} = await seedCommunityAdmin(t);
 
@@ -208,6 +217,7 @@ describe('stripe_actions V2 connect management', () => {
       expect(createParams['configuration']).toMatchObject({
         merchant: {capabilities: {card_payments: {requested: true}}},
       });
+      expect(payoutInterval).toBe('daily');
 
       const organizer = await t.run(async (ctx) => ctx.db.get(organizerId));
       expect(organizer?.stripeConnectedAccountId).toBe('acct_mock');
@@ -301,7 +311,7 @@ describe('stripe_actions V2 connect management', () => {
       );
       balanceSettingsRetrieveMock.mockResolvedValueOnce({
         payments: {
-          payouts: {schedule: {interval: 'manual'}, status: 'disabled'},
+          payouts: {schedule: {interval: 'daily'}, status: 'disabled'},
         },
       });
       const t = convexTest();

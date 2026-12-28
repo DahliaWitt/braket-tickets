@@ -89,6 +89,7 @@ describeSandbox('Stripe V2 sandbox contract tests', () => {
       userRequirementsClear: true,
       currentlyDue: [],
       onboardingStatus: 'complete',
+      holdsResaleMinimum: false,
     });
   });
 

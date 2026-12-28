@@ -4,7 +4,7 @@ import type Stripe from 'stripe';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. Same pattern as stripe/actions.ts.
 import {getStripeClient} from '../../lib/stripe_node';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
-import {STRIPE_V2_ACCOUNT_CONFIG} from './constants';
+import {STRIPE_V2_ACCOUNT_CONFIG, RESALE_MINIMUM_CENTS} from './constants';
 
 /**
  * Stripe Accounts V2 domain helpers.
@@ -238,7 +238,7 @@ export interface ConnectedAccountStatus {
    * re-implements it.
    */
   onboardingStatus: OnboardingStatus;
-  /** True when Stripe keeps part of the balance back from payouts. */
+  /** True when Stripe holds back exactly the minimum Braket sets for resale. */
   holdsResaleMinimum: boolean;
 }
 
@@ -315,8 +315,8 @@ export function mapV2AccountStatus(
     currentlyDue,
     onboardingStatus,
     holdsResaleMinimum:
-      (balanceSettings.payments.payouts?.minimum_balance_by_currency?.['usd'] ??
-        0) > 0,
+      balanceSettings.payments.payouts?.minimum_balance_by_currency?.['usd'] ===
+      RESALE_MINIMUM_CENTS,
   };
 }
 

@@ -624,7 +624,7 @@ This is the organizer's full arc, from connecting Stripe to receiving the payout
 **Who**: community admins for non-platform organizers.
 **Criticality**: revenue. Without this, the community cannot publish paid events. The platform organizer is a special case that does not need this.
 **Entry points**: `/community-admin/settings` (with `?community=<slug-or-id>` for platform admins; `/admin/communities/:id/edit` redirects here).
-**Successful outcome**: the community has a connected Stripe account with completed onboarding and verified payout settings.
+**Successful outcome**: the community has a connected Stripe account with completed onboarding.
 
 **Path**
 

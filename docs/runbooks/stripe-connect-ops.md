@@ -29,8 +29,8 @@ Source of truth:
 
 - The first checkout for a resale event sets the $200. An hourly job releases it after the last resale event ends (`stripe/payouts:releaseResaleMinimums`), and Stripe pays it out on its next daily run.
 - If Stripe refuses the setting, the sale still goes through and the log says `Could not hold back money for resale refunds`. The next checkout for a resale event tries again.
-- Every resale checkout asks Stripe whether the $200 is held and sets it if not. `stripeHoldsResaleMinimum` on the organizer only tells the hourly job that there may be something to release. If an organizer's Stripe account is closed, the release fails every hour. Set the field to `false` in Convex to stop it.
-- To stop one organizer's payouts in an emergency, set their payout schedule to manual in Stripe. Braket does not change it back, and ticket sales continue.
+- Every resale checkout asks Stripe whether the $200 is held and sets it if not. `stripeHoldsResaleMinimum` on the organizer only tells the hourly job that there may be something to release. If an organizer's Stripe account is closed, the release fails every hour and the community can't be deleted. Set the field to `false` in Convex to stop it.
+- To stop one organizer's payouts in an emergency, set their payout schedule to manual in Stripe. Ticket sales continue. Braket changes it back only if someone [repeats the daily payouts switch](./convex-backend.md) for everyone.
 - `A Stripe payout failed` in the logs means Stripe has [disabled that bank account](https://docs.stripe.com/connect/manage-connected-account-payouts). Ask the organizer to update it in **Settings → Stripe Connect**. The money stays in their Stripe balance until then. If `amountCents` is negative, it was a [bank debit for a negative balance](https://docs.stripe.com/payouts#negative-payouts) that failed, and the organizer owes that money.
 
 The sections from [Check payout eligibility](#check-payout-eligibility) down describe the old payout job. It no longer runs. They stay until the code is removed, to explain past payouts.

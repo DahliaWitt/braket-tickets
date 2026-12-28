@@ -196,6 +196,12 @@ export async function removeCommunity(
   if (events) {
     throwInvalidState('Cannot delete community with associated events');
   }
+  // Only this row tells the hourly job which account to release it on.
+  if (organizer.stripeHoldsResaleMinimum) {
+    throwInvalidState(
+      'Stripe is still holding $200 for this community. Try again in an hour.',
+    );
+  }
 
   await deleteOrganizerTrustLinks({
     ctx,
