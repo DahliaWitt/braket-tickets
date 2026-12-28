@@ -29,7 +29,7 @@ export const eventDocFields = {
   date: v.string(),
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
-  poster: v.optional(v.string()),
+  poster: v.optional(v.id('_storage')),
   ticketTiers: v.array(eventTicketTierValidator),
   totalTickets: v.number(),
   maxTicketsPerUser: v.optional(v.number()),
@@ -311,7 +311,7 @@ export const createEventArgs = {
   ticketTiers: v.array(ticketTierInputValidator),
   totalTickets: v.number(),
   status: eventStatusValidator,
-  poster: v.optional(v.string()),
+  poster: v.optional(v.id('_storage')),
   organizerId: v.id('organizers'),
   maxTicketsPerUser: v.optional(v.number()),
   visibility: eventVisibilityValueValidator,
@@ -335,7 +335,7 @@ export const updateEventArgs = {
   ticketTiers: v.optional(v.array(ticketTierInputValidator)),
   /** New location; `null` clears the stored location. */
   location: v.optional(v.nullable(v.string())),
-  poster: v.optional(v.string()),
+  poster: v.optional(v.id('_storage')),
   organizerId: v.optional(v.id('organizers')),
   ticketSalesStatus: ticketSalesStatusValidator,
   /** New max tickets per user; `null` clears the stored value. */

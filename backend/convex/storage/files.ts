@@ -3,6 +3,7 @@ import {v} from 'convex/values';
 import {internal} from '../_generated/api';
 import {internalMutation, internalQuery} from '../_generated/server';
 import {
+  findImageUpload,
   findPublishedEmailImage,
   isImageInUse,
   recordImageUpload,
@@ -66,9 +67,9 @@ export const getPublishedEmailImage = internalQuery({
  * Deletes files that were stored but never recorded, for example because an
  * upload failed halfway. The hourly cron starts it without arguments.
  *
- * Images in use are never deleted, so they pile up at the start of the table.
- * Each run therefore picks up where the last one stopped instead of rescanning
- * them.
+ * Recorded images are never deleted here, so they pile up at the start of the
+ * table. Each run therefore picks up where the last one stopped instead of
+ * rescanning them.
  */
 export const _cleanupOrphanedUploads = internalMutation({
   args: {
@@ -88,7 +89,8 @@ export const _cleanupOrphanedUploads = internalMutation({
       .take(CLEANUP_BATCH_SIZE);
 
     for (const file of files) {
-      if (!(await isImageInUse(ctx, file._id))) {
+      const upload = await findImageUpload(ctx, file._id);
+      if (upload === null && !(await isImageInUse(ctx, file._id))) {
         await ctx.storage.delete(file._id);
       }
     }

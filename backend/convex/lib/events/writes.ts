@@ -58,7 +58,7 @@ export interface CreateEventInput extends EventWriteValidationInput {
   ticketTiers: TicketTierInput[];
   totalTickets: number;
   status: EventStatus;
-  poster?: string;
+  poster?: Id<'_storage'>;
   organizerId: Id<'organizers'>;
   maxTicketsPerUser?: number;
   visibility: EventVisibility;
@@ -79,7 +79,7 @@ export interface UpdateEventInput extends Omit<
   totalTickets?: number;
   ticketTiers?: TicketTierInput[];
   location?: string | null;
-  poster?: string;
+  poster?: Id<'_storage'>;
   organizerId?: Id<'organizers'>;
   ticketSalesStatus?: TicketSalesStatus;
   maxTicketsPerUser?: number | null;
