@@ -34,7 +34,7 @@
           class="flex flex-col gap-1 p-4 text-sm md:flex-row md:items-baseline md:gap-6"
         >
           <time
-            class="shrink-0 font-mono text-2xs text-muted-foreground md:w-44"
+            class="shrink-0 font-mono text-2xs text-muted-foreground lowercase md:w-44"
             [attr.datetime]="entry.createdAt | date: 'yyyy-MM-ddTHH:mm:ssZZZZZ'"
           >
             {{ entry.createdAt | date: ADMIN_DATETIME }}
@@ -71,7 +71,7 @@
       z-button
       zType="outline"
       data-testid="load-more-button"
-      class="h-12 min-w-50 font-mono text-xs tracking-widest"
+      class="h-12 min-w-50 font-mono text-xs tracking-widest lowercase"
       [zLoading]="auditQuery.isLoadingMore()"
       (click)="loadMore()"
     >

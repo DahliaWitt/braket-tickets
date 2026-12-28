@@ -362,7 +362,7 @@ describe('TicketsComponent', () => {
       await card.clickConfirmResaleListing();
       await fixture.whenStable();
 
-      expect(await card.getStatusBadgeText()).toBe('LISTED');
+      expect(await card.getStatusBadgeText()).toBe('listed');
       expect(await card.hasListForResaleButton()).toBe(false);
       expect(await card.hasCancelListingButton()).toBe(true);
     });
@@ -564,7 +564,7 @@ describe('TicketsComponent', () => {
 
       expect(await harness.hasErrorState()).toBe(false);
       const card = await harness.getTicketCard(0);
-      expect(await card.getStatusBadgeText()).toBe('LISTED');
+      expect(await card.getStatusBadgeText()).toBe('listed');
       // Without availability, "queued, 0 listings" would be a guess.
       expect(await card.hasQueuedBanner()).toBe(false);
 

@@ -15,7 +15,7 @@ import {mergeClasses} from '@ui/utils/merge-classes';
 export type BraRuleHeadingLevel = 2 | 3 | 4 | 5 | 6;
 
 const HEADING_CLASSES =
-  'shrink-0 font-mono text-2xs font-bold tracking-widest text-foreground uppercase';
+  'shrink-0 font-mono text-2xs font-bold tracking-widest text-foreground lowercase';
 
 /** Small mono heading followed by a hairline rule to the right edge. */
 @Component({

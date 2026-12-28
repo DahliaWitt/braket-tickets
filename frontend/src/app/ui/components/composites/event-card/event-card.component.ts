@@ -109,7 +109,7 @@ export interface EventCardData {
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <p
             data-testid="event-card-date"
-            class="font-mono text-sm font-bold text-muted-foreground"
+            class="font-mono text-sm font-bold text-muted-foreground lowercase"
           >
             {{ event().date | eventDate: 'mediumDate' }},
             {{ event().date | eventDate: 'shortTime'
@@ -118,7 +118,7 @@ export interface EventCardData {
           @if (event().location) {
             <p
               data-testid="event-card-location"
-              class="rounded-full border border-border px-2 py-0.5 font-mono text-xs tracking-wider text-muted-foreground uppercase"
+              class="rounded-full border border-border px-2 py-0.5 font-mono text-xs tracking-wider text-muted-foreground lowercase"
             >
               {{ event().location }}
             </p>
@@ -134,7 +134,7 @@ export interface EventCardData {
         @if (isSoldOut()) {
           <span
             data-testid="event-card-sold-out"
-            class="mb-3 inline-block rounded-full border border-destructive px-2 py-0.5 font-mono text-xs tracking-widest text-destructive-text uppercase"
+            class="mb-3 inline-block rounded-full border border-destructive px-2 py-0.5 font-mono text-xs tracking-widest text-destructive-text lowercase"
           >
             SOLD OUT
           </span>

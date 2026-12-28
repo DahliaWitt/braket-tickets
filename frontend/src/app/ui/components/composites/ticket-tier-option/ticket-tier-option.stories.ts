@@ -114,7 +114,7 @@ export const Locked: Story = {
     template: `
       <div class="mx-auto max-w-md p-8">
         <bra-ticket-tier-option [tier]="tier" [locked]="locked">
-          <a tierOptionAction href="#" class="font-mono text-2xs tracking-widest text-secondary-text uppercase underline">apply for vetting</a>
+          <a tierOptionAction href="#" class="font-mono text-2xs tracking-widest text-secondary-text lowercase underline">apply for vetting</a>
         </bra-ticket-tier-option>
       </div>
     `,

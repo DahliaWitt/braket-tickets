@@ -33,7 +33,7 @@ export interface ContactCommunityDialogData {
           <div class="flex items-start justify-between gap-3">
             <div class="space-y-1">
               <p
-                class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Email
               </p>
@@ -79,7 +79,7 @@ export interface ContactCommunityDialogData {
           <div class="flex items-start justify-between gap-3">
             <div class="space-y-1">
               <p
-                class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Preferred contact instructions
               </p>

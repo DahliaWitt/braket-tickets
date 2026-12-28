@@ -26,7 +26,7 @@ export interface PlatformContactDialogData {
         <div class="flex items-start justify-between gap-4">
           <div class="min-w-0 space-y-1">
             <p
-              class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
             >
               Email
             </p>

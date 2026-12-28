@@ -15,7 +15,7 @@ import {ZARD_ICONS} from '../app/ui/components/primitives/icon/icons';
         >
           <z-icon [zType]="name" zSize="default" />
           <span
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
             >{{ name }}</span
           >
         </div>

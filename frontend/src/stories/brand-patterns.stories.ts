@@ -13,19 +13,19 @@ import {ZardButtonComponent} from '../app/ui/components/primitives/button/button
       <h2 class="mb-6 font-display text-2xl font-bold">The Mono Signature</h2>
       <p class="mb-4 text-sm text-muted-foreground">
         The brand's DNA:
-        <code>font-mono uppercase tracking-widest text-2xs</code>. This pattern
+        <code>font-mono lowercase tracking-widest text-2xs</code>. This pattern
         appears on 400+ elements. It IS the brand.
       </p>
       <div class="flex flex-wrap items-center gap-6">
         <span
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >Navigation Label</span
         >
-        <span class="font-mono text-2xs tracking-widest text-primary uppercase"
+        <span class="font-mono text-2xs tracking-widest text-primary lowercase"
           >Active State</span
         >
         <span
-          class="font-mono text-2xs tracking-widest text-muted-foreground/60 uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground/60 lowercase"
           >Disabled Label</span
         >
         <z-badge>Status Badge</z-badge>
@@ -56,11 +56,11 @@ import {ZardButtonComponent} from '../app/ui/components/primitives/button/button
       <div class="flex items-center gap-6">
         <div class="rounded-sm border border-border bg-accent p-6">
           <span
-            class="font-mono text-2xs tracking-widest text-accent-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-accent-foreground lowercase"
             >Amber Card</span
           >
         </div>
-        <span class="font-mono text-2xs tracking-widest text-accent uppercase"
+        <span class="font-mono text-2xs tracking-widest text-accent lowercase"
           >Amber Label</span
         >
       </div>

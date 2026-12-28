@@ -55,12 +55,12 @@ export const Actionless: Story = {
         class="flex items-center justify-between border-b border-border/60 px-4 py-3"
       >
         <span
-          class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
         >
           Members
         </span>
         <span
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           0 results
         </span>
@@ -102,7 +102,7 @@ export const TableFallback: Story = {
           class="flex items-center justify-between border-b border-border px-6 py-4 md:px-12"
         >
           <span
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             My tickets
           </span>

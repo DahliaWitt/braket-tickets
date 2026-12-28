@@ -7,10 +7,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/png" href="ball-64.png" />
 
-    <!-- Google Fonts: Syne (display), Space Mono (code/labels) -->
+    <!-- Google Fonts: Syne (display) -->
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400..800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Syne:wght@400..800&display=swap"
       rel="stylesheet"
     />
 
@@ -157,12 +157,10 @@
       }
 
       .app-boot-status {
-        font-family:
-          'Space Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-          monospace;
+        font-family: var(--font-mono, monospace);
         font-size: 0.6875rem;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
+        letter-spacing: var(--tracking-mono-label, normal);
+        text-transform: lowercase;
       }
 
       .app-boot-wordmark {

@@ -66,7 +66,7 @@ export const EventMetadataChips: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Event metadata
           </p>
           <h3 class="text-lg font-semibold">Badges work well as compact chips inside cards and lists</h3>
@@ -98,7 +98,7 @@ export const AdminStatusChips: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Admin states
           </p>
           <h3 class="text-lg font-semibold">Use badges for lightweight state, not for full status messaging</h3>
@@ -130,7 +130,7 @@ export const TagPills: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Filter and tag chips
           </p>
           <h3 class="text-lg font-semibold">Pills make filters and tags easier to scan at a glance</h3>

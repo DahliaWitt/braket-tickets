@@ -6,25 +6,16 @@ import {Meta, Typeset} from '@storybook/addon-docs/blocks';
 
 ## Font Families
 
-| Role               | Font       | CSS Class      | Usage                        |
-| ------------------ | ---------- | -------------- | ---------------------------- |
-| Display / Headings | Syne       | `font-display` | Page titles, hero text       |
-| Body               | Uncut Sans | `font-sans`    | Paragraphs, descriptions     |
-| Labels / Code      | Space Mono | `font-mono`    | Buttons, badges, data labels |
+| Role               | Font         | CSS Class      | Usage                        |
+| ------------------ | ------------ | -------------- | ---------------------------- |
+| Display / Headings | Syne         | `font-display` | Page titles, hero text       |
+| Body               | Uncut Sans   | `font-sans`    | Paragraphs, descriptions     |
+| Labels / Code      | Minimal Mono | `font-mono`    | Buttons, badges, data labels |
 
-## The Mono Signature
+## Monospace labels
 
-The brand's DNA is: **`font-mono uppercase tracking-widest text-2xs`**
-
-This pattern appears on 400+ elements across the app. It is what makes the UI feel like Braket instead of generic SaaS. Every new UI element should consider whether its labels should use this pattern.
-
-Examples of where it appears:
-
-- Badge text (`z-badge`)
-- Navigation items
-- Section headers and metadata labels
-- Status indicators
-- Form field labels
+Use `mono-label text-2xs` for lowercase labels on buttons, badges, and fields.
+Use `mono-label-tight` for less space between letters. For body text and data, `font-mono` sets the tracking. Use Regular for text and Bold for emphasis.
 
 <Typeset
   fontFamily="Syne, sans-serif"
@@ -41,7 +32,7 @@ Examples of where it appears:
 />
 
 <Typeset
-  fontFamily="Space Mono, monospace"
+  fontFamily="var(--font-mono)"
   fontSizes={[10, 12, 14]}
   fontWeight={400}
   sampleText="TICKETS · VETTING · COMMUNITY"

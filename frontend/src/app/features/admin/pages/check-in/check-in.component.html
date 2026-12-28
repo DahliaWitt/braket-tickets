@@ -68,7 +68,7 @@
           [routerLink]="exitRoute()"
           zType="ghost"
           zSize="sm"
-          class="shrink-0 font-mono uppercase"
+          class="shrink-0 font-mono lowercase"
         >
           Exit
         </z-button>
@@ -81,7 +81,7 @@
         [value]="selectedEventId() ?? ''"
         (change)="onEventSelectionChange($event)"
         aria-label="Select event"
-        class="native-select w-full border-border bg-muted/60 px-4 py-2.5 font-mono text-sm text-foreground uppercase md:w-64"
+        class="native-select w-full border-border bg-muted/60 px-4 py-2.5 font-mono text-sm text-foreground lowercase md:w-64"
       >
         <option value="">Select Event...</option>
         @for (event of events(); track event._id) {
@@ -133,7 +133,7 @@
                     ngTab
                     value="tickets"
                     id="tab-tickets"
-                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
+                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground lowercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
                   >
                     Tickets ({{
                       filteredTickets().length + filteredImported().length
@@ -144,7 +144,7 @@
                     ngTab
                     value="guests"
                     id="tab-guests"
-                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
+                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground lowercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
                   >
                     Guestlist ({{ filteredGuests().length }})
                   </button>
@@ -158,7 +158,7 @@
                     [formField]="f.filter"
                     aria-label="Filter attendees"
                     placeholder="SEARCH..."
-                    class="w-full py-3 pr-4 font-mono text-sm tracking-wider text-foreground uppercase"
+                    class="w-full py-3 pr-4 font-mono text-sm tracking-wider text-foreground lowercase"
                   />
                 </bra-input-affix>
               </div>
@@ -174,7 +174,7 @@
                     : 'mx-4 mt-4 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-destructive-text'
                 "
               >
-                <p class="font-mono text-xs font-bold uppercase">
+                <p class="font-mono text-xs font-bold lowercase">
                   {{ feedback.message }}
                 </p>
               </div>
@@ -228,7 +228,7 @@
                             }}
                           </p>
                           <span
-                            class="max-w-24 shrink-0 truncate rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-foreground uppercase"
+                            class="max-w-24 shrink-0 truncate rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-foreground lowercase"
                             data-testid="ticket-tier"
                             [attr.title]="ticketTierName(ticket)"
                             >{{ ticketTierName(ticket) }}</span
@@ -260,7 +260,7 @@
                               />
                             </svg>
                             <p
-                              class="font-mono text-2xs text-muted-foreground uppercase"
+                              class="font-mono text-2xs text-muted-foreground lowercase"
                             >
                               {{ ticket._id.slice(0, 12) }}...
                             </p>
@@ -280,7 +280,7 @@
                             [attr.aria-label]="
                               ticketCheckInLabel(ticket, rowIndex)
                             "
-                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background lowercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
                           >
                             Check-in
                           </button>
@@ -304,11 +304,11 @@
                                   <polyline points="20 6 9 17 4 12" />
                                 </svg>
                                 <span
-                                  class="font-mono text-2xs font-bold tracking-tighter uppercase"
+                                  class="font-mono text-2xs font-bold tracking-tighter lowercase"
                                   >Verified</span
                                 >
                               </div>
-                              <span class="font-mono text-2xs">{{
+                              <span class="font-mono text-2xs lowercase">{{
                                 ticketCheckedInAt(ticket) | eventDate: 'HH:mm'
                               }}</span>
                             </div>
@@ -323,7 +323,7 @@
                               [attr.aria-label]="
                                 ticketRevertLabel(ticket, rowIndex)
                               "
-                              class="min-h-[44px] rounded border border-border bg-background px-3 py-2 font-mono text-2xs font-bold tracking-widest text-foreground uppercase transition-colors hover:border-ring hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                              class="min-h-[44px] rounded border border-border bg-background px-3 py-2 font-mono text-2xs font-bold tracking-widest text-foreground lowercase transition-colors hover:border-ring hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               @if (revertingTicketId() === ticket._id) {
                                 Undoing...
@@ -334,7 +334,7 @@
                           </div>
                         } @else {
                           <span
-                            class="rounded-lg border border-border bg-muted px-3 py-1.5 font-mono text-2xs text-muted-foreground uppercase"
+                            class="rounded-lg border border-border bg-muted px-3 py-1.5 font-mono text-2xs text-muted-foreground lowercase"
                           >
                             {{ ticket.status }}
                           </span>
@@ -371,7 +371,7 @@
                       <line x1="9" x2="15" y1="17" y2="17" />
                     </svg>
                     <p
-                      class="font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
+                      class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                     >
                       No tickets found
                     </p>
@@ -393,7 +393,7 @@
                       data-testid="imported-source-counts"
                     >
                       <span
-                        class="font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
+                        class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                         >external at the door</span
                       >
                       @for (
@@ -401,7 +401,7 @@
                         track source.sourceLabel
                       ) {
                         <span
-                          class="font-mono text-2xs tracking-widest text-foreground uppercase"
+                          class="font-mono text-2xs tracking-widest text-foreground lowercase"
                           [attr.data-testid]="'imported-source-count'"
                         >
                           {{ source.sourceLabel }}
@@ -429,7 +429,7 @@
                               {{ entry.name }}
                             </p>
                             <span
-                              class="max-w-24 shrink-0 truncate rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-2xs tracking-widest text-foreground uppercase"
+                              class="max-w-24 shrink-0 truncate rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-2xs tracking-widest text-foreground lowercase"
                               data-testid="imported-source-badge"
                               [attr.title]="entry.sourceLabel"
                               >{{ entry.sourceLabel }}</span
@@ -438,14 +438,14 @@
                           <div class="flex flex-col gap-0.5">
                             @if (entry.ticketTypeLabel) {
                               <p
-                                class="truncate font-mono text-2xs text-primary uppercase"
+                                class="truncate font-mono text-2xs text-primary lowercase"
                               >
                                 {{ entry.ticketTypeLabel }}
                               </p>
                             }
                             @if (entry.externalRef) {
                               <p
-                                class="truncate font-mono text-2xs text-muted-foreground uppercase"
+                                class="truncate font-mono text-2xs text-muted-foreground lowercase"
                               >
                                 {{ entry.externalRef }}
                               </p>
@@ -462,7 +462,7 @@
                               [attr.aria-label]="
                                 importedCheckInLabel(entry, importedRow)
                               "
-                              class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                              class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background lowercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
                             >
                               Check-in
                             </button>
@@ -485,11 +485,11 @@
                                   <polyline points="20 6 9 17 4 12" />
                                 </svg>
                                 <span
-                                  class="font-mono text-2xs font-bold tracking-tighter uppercase"
+                                  class="font-mono text-2xs font-bold tracking-tighter lowercase"
                                   >Checked In</span
                                 >
                               </div>
-                              <span class="font-mono text-2xs">{{
+                              <span class="font-mono text-2xs lowercase">{{
                                 importedCheckedInAt(entry) | eventDate: 'HH:mm'
                               }}</span>
                             </div>
@@ -543,7 +543,7 @@
                             {{ guest.name }}
                           </p>
                           <span
-                            class="shrink-0 rounded-full border border-secondary/30 bg-secondary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-secondary-text uppercase"
+                            class="shrink-0 rounded-full border border-secondary/30 bg-secondary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-secondary-text lowercase"
                             >{{ guest.type }}</span
                           >
                         </div>
@@ -590,7 +590,7 @@
                             [attr.aria-label]="
                               guestCheckInLabel(guest, rowIndex)
                             "
-                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background lowercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
                           >
                             Check-in
                           </button>
@@ -613,11 +613,11 @@
                                 <polyline points="20 6 9 17 4 12" />
                               </svg>
                               <span
-                                class="font-mono text-2xs font-bold tracking-tighter uppercase"
+                                class="font-mono text-2xs font-bold tracking-tighter lowercase"
                                 >Checked In</span
                               >
                             </div>
-                            <span class="font-mono text-2xs">{{
+                            <span class="font-mono text-2xs lowercase">{{
                               guestCheckedInAt(guest) | eventDate: 'HH:mm'
                             }}</span>
                           </div>
@@ -650,7 +650,7 @@
                       <line x1="9" x2="15" y1="17" y2="17" />
                     </svg>
                     <p
-                      class="font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
+                      class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                     >
                       No guests found
                     </p>

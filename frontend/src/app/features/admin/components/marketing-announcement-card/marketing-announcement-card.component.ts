@@ -135,7 +135,7 @@ function humanizeMarketingError(
                 </p>
               </div>
               <span
-                class="font-mono text-2xs tracking-widest uppercase"
+                class="font-mono text-2xs tracking-widest lowercase"
                 [class.text-success]="status.status === 'sent'"
                 [class.text-primary]="
                   status.status === 'scheduled' || status.status === 'sending'
@@ -149,7 +149,7 @@ function humanizeMarketingError(
 
             @if (status.status === 'scheduled') {
               <p
-                class="font-mono text-xs text-muted-foreground"
+                class="font-mono text-xs text-muted-foreground lowercase"
                 data-testid="marketing-announcement-scheduled-for"
               >
                 Sends {{ status.scheduledFor | date: ADMIN_DATETIME }}
@@ -424,7 +424,7 @@ function humanizeMarketingError(
             }
           </div>
 
-          <p class="font-mono text-2xs text-muted-foreground">
+          <p class="font-mono text-2xs text-muted-foreground lowercase">
             Timezone: {{ userTimezone }}
           </p>
         }

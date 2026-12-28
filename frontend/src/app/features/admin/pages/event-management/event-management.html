@@ -94,10 +94,10 @@
           >
             {{ data.event.title }}
           </h1>
-          <p class="font-mono text-sm text-muted-foreground">
+          <p class="font-mono text-sm text-muted-foreground lowercase">
             {{ data.event.date | eventDate: 'fullDate' }}
             @if (data.event.location) {
-              <span class="text-muted-foreground">
+              <span class="text-muted-foreground normal-case">
                 • {{ data.event.location }}</span
               >
             }
@@ -233,7 +233,7 @@
       <z-card class="border-border bg-card/80">
         <div class="space-y-4">
           <p
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Ticket Tiers
           </p>
@@ -244,7 +244,7 @@
                 data-testid="ticket-tier-row"
               >
                 <span
-                  class="min-w-0 truncate font-mono text-xs text-muted-foreground uppercase"
+                  class="min-w-0 truncate font-mono text-xs text-muted-foreground lowercase"
                   data-testid="ticket-tier-name"
                   [attr.title]="tier.name"
                   >{{ tier.name }}</span
@@ -268,7 +268,7 @@
       <z-card class="border-border bg-card/80">
         <div class="space-y-4">
           <p
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Purchases
           </p>
@@ -278,7 +278,7 @@
               data-testid="purchase-count"
               >{{ management.purchases().length }}</span
             >
-            <span class="font-mono text-xs text-muted-foreground uppercase"
+            <span class="font-mono text-xs text-muted-foreground lowercase"
               >Completed</span
             >
           </div>
@@ -293,7 +293,7 @@
           <div class="flex items-center justify-between">
             <div>
               <p
-                class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Checked In
               </p>
@@ -335,7 +335,7 @@
         ngTab
         value="analytics"
         id="tab-analytics"
-        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-analytics"
       >
         Analytics
@@ -345,7 +345,7 @@
         ngTab
         value="buyers"
         id="tab-buyers"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-buyers"
       >
         Buyers
@@ -361,7 +361,7 @@
         ngTab
         value="guests"
         id="tab-guests"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-guests"
       >
         Guests
@@ -377,7 +377,7 @@
         ngTab
         value="resale"
         id="tab-resale"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-resale"
       >
         Resale
@@ -395,7 +395,7 @@
         ngTab
         value="email"
         id="tab-email"
-        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-email"
       >
         Email

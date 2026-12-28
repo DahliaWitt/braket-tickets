@@ -65,7 +65,7 @@ function formatTimestampFull(ms: number): string {
             data-testid="show-refunded-toggle"
           />
           <span
-            class="font-mono text-xs tracking-wider text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-wider text-muted-foreground lowercase"
           >
             Show refunded
           </span>
@@ -79,7 +79,7 @@ function formatTimestampFull(ms: number): string {
             zType="ghost"
             [zDisabled]="isExporting()"
             (click)="exportCsv()"
-            class="ml-auto border border-border/50 font-mono text-xs tracking-widest uppercase"
+            class="ml-auto border border-border/50 font-mono text-xs tracking-widest lowercase"
             data-testid="export-csv-button"
             aria-label="Export roster as CSV"
           >
@@ -108,39 +108,39 @@ function formatTimestampFull(ms: number): string {
           <thead>
             <tr class="border-b border-border/60 bg-muted/30">
               <th
-                class="px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                class="px-4 py-3 text-left font-mono text-xs font-medium tracking-wider text-muted-foreground lowercase"
               >
                 Name
               </th>
               @if (showEmailColumn()) {
                 <th
-                  class="hidden px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase sm:table-cell"
+                  class="hidden px-4 py-3 text-left font-mono text-xs font-medium tracking-wider text-muted-foreground lowercase sm:table-cell"
                 >
                   Email
                 </th>
               }
               <th
-                class="px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                class="px-4 py-3 text-left font-mono text-xs font-medium tracking-wider text-muted-foreground lowercase"
               >
                 Tier
               </th>
               <th
-                class="hidden px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase sm:table-cell"
+                class="hidden px-4 py-3 text-left font-mono text-xs font-medium tracking-wider text-muted-foreground lowercase sm:table-cell"
               >
                 Purchased
               </th>
               <th
-                class="px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                class="px-4 py-3 text-left font-mono text-xs font-medium tracking-wider text-muted-foreground lowercase"
               >
                 Status
               </th>
               <th
-                class="px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                class="px-4 py-3 text-left font-mono text-xs font-medium tracking-wider text-muted-foreground lowercase"
               >
                 Checked in
               </th>
               <th
-                class="hidden px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase md:table-cell"
+                class="hidden px-4 py-3 text-left font-mono text-xs font-medium tracking-wider text-muted-foreground lowercase md:table-cell"
               >
                 By
               </th>
@@ -164,7 +164,7 @@ function formatTimestampFull(ms: number): string {
               <tr>
                 <td
                   [attr.colspan]="showEmailColumn() ? 7 : 6"
-                  class="px-4 py-8 text-center font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                  class="px-4 py-8 text-center font-mono text-xs tracking-widest text-muted-foreground lowercase"
                   data-testid="roster-empty"
                 >
                   @if (searchQuery()) {
@@ -203,13 +203,13 @@ function formatTimestampFull(ms: number): string {
                   }
                   <td class="px-4 py-3">
                     <span
-                      class="font-mono text-xs tracking-wider text-primary uppercase"
+                      class="font-mono text-xs tracking-wider text-primary lowercase"
                     >
                       {{ row.tierName }}
                     </span>
                   </td>
                   <td
-                    class="hidden px-4 py-3 font-mono text-xs text-muted-foreground sm:table-cell"
+                    class="hidden px-4 py-3 font-mono text-xs text-muted-foreground lowercase sm:table-cell"
                   >
                     {{ row.purchaseDate | date: ADMIN_DATE }}
                   </td>
@@ -218,19 +218,19 @@ function formatTimestampFull(ms: number): string {
                       row.status === 'valid' || row.status === 'checked_in'
                     ) {
                       <span
-                        class="font-mono text-xs tracking-wider text-foreground uppercase"
+                        class="font-mono text-xs tracking-wider text-foreground lowercase"
                         data-testid="row-status"
                         >ACTIVE</span
                       >
                     } @else if (row.status === 'refunded') {
                       <span
-                        class="font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                        class="font-mono text-xs tracking-wider text-muted-foreground lowercase"
                         data-testid="row-status"
                         >REFUNDED</span
                       >
                     } @else {
                       <span
-                        class="font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                        class="font-mono text-xs tracking-wider text-muted-foreground lowercase"
                         data-testid="row-status"
                         >CANCELLED</span
                       >

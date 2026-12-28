@@ -55,7 +55,7 @@ interface CommunityOption {
     @if (ctx.isAdminOverride()) {
       @if (ctx.selectedCommunityName()) {
         <span
-          class="block max-w-[200px] truncate font-mono text-2xs tracking-widest text-primary uppercase sm:max-w-none"
+          class="block max-w-[200px] truncate font-mono text-2xs tracking-widest text-primary lowercase sm:max-w-none"
           data-testid="community-name"
         >
           {{ ctx.selectedCommunityName() }}
@@ -96,7 +96,7 @@ interface CommunityOption {
             zType="secondary"
             data-testid="set-default-community"
             [class]="[
-              'shrink-0 px-3 py-1.5 font-mono text-2xs tracking-widest uppercase',
+              'shrink-0 px-3 py-1.5 font-mono text-2xs tracking-widest lowercase',
               isSelectedDefault()
                 ? 'border-secondary bg-secondary text-secondary-foreground dark:bg-secondary'
                 : '',
@@ -117,7 +117,7 @@ interface CommunityOption {
       </div>
     } @else if (ctx.selectedCommunityName()) {
       <span
-        class="block max-w-[200px] truncate font-mono text-2xs tracking-widest text-primary uppercase sm:max-w-none"
+        class="block max-w-[200px] truncate font-mono text-2xs tracking-widest text-primary lowercase sm:max-w-none"
         data-testid="community-name"
       >
         {{ ctx.selectedCommunityName() }}

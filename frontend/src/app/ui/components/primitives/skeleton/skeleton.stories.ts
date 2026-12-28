@@ -188,7 +188,7 @@ export const AuditLogLoading: Story = {
   render: () => ({
     template: `
       <div class="space-y-3 rounded-xl border border-border bg-card p-4">
-        <div class="grid grid-cols-[6rem_10rem_1fr_1.4fr] gap-4 border-b border-border pb-3 text-2xs uppercase tracking-widest text-muted-foreground">
+        <div class="grid grid-cols-[6rem_10rem_1fr_1.4fr] gap-4 border-b border-border pb-3 text-2xs lowercase tracking-widest text-muted-foreground">
           <span>Time</span>
           <span>Admin</span>
           <span>Action</span>
