@@ -314,7 +314,6 @@ describe('refund confirmation emails', () => {
       refundedAmountCents: 5000,
       stripeRefundId: 're_external_1',
       ledgerRefundAmountCents: 5000,
-      stripeEventId: 'evt_external_1',
       processorFeeCents: 175,
       platformFeeCents: 250,
       connectedAccountNetCents: -4575,
@@ -347,7 +346,6 @@ describe('refund confirmation emails', () => {
       refundedAmountCents: 5000,
       stripeRefundId: 're_dup_1',
       ledgerRefundAmountCents: 5000,
-      stripeEventId: 'evt_dup_1',
     };
     await t.mutation(internal.orders.core.applyExternalRefund, webhookArgs);
     await t.mutation(internal.orders.core.applyExternalRefund, webhookArgs);
@@ -718,7 +716,6 @@ describe('refund confirmation emails', () => {
       refundedAmountCents: 5000,
       stripeRefundId,
       ledgerRefundAmountCents: 5000,
-      stripeEventId: 'evt_admin_echo',
     });
 
     expect(await getRefundEmails(t, buyerEmail)).toHaveLength(1);

@@ -5296,6 +5296,22 @@ export declare const internal: {
   };
   orders: {
     core: {
+      applyChargeRefunds: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          orderId: Id<"ticket_orders">;
+          refunds: Array<{
+            amountCents: number;
+            connectedAccountNetCents: number;
+            platformFeeCents: number;
+            preferredTicketIds: Array<string>;
+            processorFeeCents: number;
+            stripeRefundId: string;
+          }>;
+        },
+        null
+      >;
       applyExternalRefund: FunctionReference<
         "mutation",
         "internal",
@@ -5311,7 +5327,6 @@ export declare const internal: {
           processorFeeCents?: number;
           refundedAmountCents: number;
           refundedBy?: Id<"users">;
-          stripeEventId?: string;
           stripeRefundId?: string;
           ticketIdsToRefund?: Array<Id<"tickets">>;
         },
@@ -5906,6 +5921,7 @@ export declare const internal: {
           paymentIntentId: string;
           reason?: string;
           refundApplicationFee?: boolean;
+          ticketIds?: Array<Id<"tickets">>;
         },
         {
           connectedAccountNetCents?: number;

@@ -205,7 +205,7 @@ Every Stripe delivery claims a row in `stripe_webhook_events` before any side ef
 - `status = completed`: handler finished successfully. All future redeliveries short-circuit.
 - `status = failed`: either a terminal failure finalized the row, or the reaper promoted a stale pending row after the 96h poison-pill window (`REAPER_FAILURE_TIMEOUT_MS`). Failed rows are preserved for operator inspection, never auto-retried.
 
-Defense-in-depth: `order_financial_events` also dedups on `(orderId, kind, stripeEventId)` via `by_order_and_kind_and_stripeEventId`, so even a hypothetical claim-layer escape cannot double-book a ledger entry.
+Defense-in-depth: `order_financial_events` also dedups on `(orderId, kind, stripeEventId)` via `by_order_and_kind_and_stripeEventId`, so even a hypothetical claim-layer escape cannot double-book a ledger entry. Refund rows from `charge.refunded` dedup on the Stripe refund id instead, because one delivery can record several refunds.
 
 The reaper runs every 30 minutes (`reap stale Stripe webhook claims` cron → `stripe/webhooks.reapStaleStripeWebhookClaims` → `stripe/_impl/webhook_claims.reapStaleWebhookClaims`) and promotes at most 100 stale pending rows per run (`REAPER_BATCH_SIZE`).
 
@@ -263,6 +263,19 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 - Then ensure the corresponding financial event is recorded so the order history is complete
 - If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
 
+### Refunds issued in Stripe
+
+A refund made in the Stripe Dashboard or the embedded payments panel reaches the app through `charge.refunded`. The event does not list the refunds, so `handleChargeRefunded` in [webhook_dispatch.ts](../../backend/convex/stripe/_impl/webhook_dispatch.ts) reads the newest 100 from Stripe and records each one that has not failed or been canceled.
+
+- Stripe does not say which ticket a refund is for. The app cancels one valid ticket, oldest first, for each full ticket price that the order's refunded total covers. Checked-in tickets are never cancelled this way.
+- If another ticket on the order was resold with a resale fee, or its seller has not been paid yet, the refunded total stays below the full ticket prices. The app then records the refund but can leave the refunded ticket valid. Check the ticket's status after refunding such an order in Stripe.
+- A smaller refund is recorded, but every ticket stays valid. Later refunds add to it: $10 and then $15 on $25 tickets cancels one ticket.
+- To choose the ticket, refund it in the app. The app saves the ticket ids on the Stripe refund as `braketTicketIds` (up to 13), so the webhook prefers those tickets if it arrives first. In a refund of more than 13 tickets, it picks the rest itself, oldest first. Editing that metadata in Stripe cannot cancel more tickets than the refunded money covers, or a checked-in one.
+- If a refund fails or is canceled in Stripe after the app recorded it, its ticket stays cancelled and its ledger row stays. The app does not handle `refund.failed`. The ledger then counts money that Stripe gave back, so the organizer's payouts can stop with `payout trust gate mismatch` in the logs. Issuing the refund again adds a second row and does not clear that. The buyer's email for the new refund can also show too little money, or not be sent.
+- To pick up a refund the app missed, resend its `charge.refunded` event from Stripe. If the event's claim row is already `completed` or `failed`, the resend is skipped. For a `failed` row, follow [Repair Stripe webhook processing](#repair-stripe-webhook-processing) first. Any later `charge.refunded` event on the same charge also records it.
+- Stripe [resends an event](https://docs.stripe.com/webhooks#manual-retries) for 15 days from the Dashboard and 30 days from the CLI. After that, only another refund on the same charge makes the app read the missed one.
+- Stripe can hold a card refund as [pending for up to 45 days](https://docs.stripe.com/refunds) when the account's balance is too low, but it retries events for only three days. If the logs keep showing `refund missing balance_transaction`, check that refund in Stripe and resend its event once it settles.
+
 ### Recover a failed resale seller payout
 
 Resale seller payouts run via Stripe refunds against the seller's original
@@ -284,7 +297,7 @@ To reconcile and resume a failed seller payout:
      and the listing's `sellerRefundState` without issuing another refund
      (pass `connectedAccountNetCents` from the Stripe BalanceTransaction when
      reconciling a Connect order, or also replay the `charge.refunded` webhook
-     so `applyExternalRefund` enriches the ledger row):
+     so `applyChargeRefunds` enriches the ledger row):
 
 ```bash
 pnpm convex run --prod resale/listings:reconcileCompletedSellerRefund '{"listingId":"<resale_listing_id>","stripeRefundId":"<re_...>"}'
@@ -317,17 +330,16 @@ do not go through this handler and send no refund confirmation.
   - Webhooks can arrive in any order, and admin actions snapshot the
     refunded total before refunding. Every refund's money is still
     confirmed once, with its own amount.
-  - Two partial refunds produce two money emails. When the later refund's
-    webhook arrives first, its email also reports every ticket its
-    cumulative total cancels; the earlier refund's email then reports only
-    its money.
+  - Two partial refunds produce two money emails, each with the tickets that
+    refund cancelled. One `charge.refunded` delivery can record several
+    refunds: those already on the ledger go first, then the new ones, oldest
+    first.
   - Webhook redeliveries, action retries, and an admin refund's own webhook
     echo record no new ledger row, so they send nothing unless they cancel
     tickets. This holds for as long as Stripe redelivers.
   - An application that cancels tickets without recording new money (a
-    force refund whose echo landed first, or an echo whose cumulative total
-    covers a refund the ledger has not seen yet) sends an extra ticket-only
-    email.
+    force refund whose echo landed first, or a recorded refund whose own ticket
+    another refund had already cancelled) sends an extra ticket-only email.
     It uses the cancellation subject and heading described below for free
     orders, and its copy says the cancellation sent no additional money. It
     does not claim an earlier refund was confirmed, because that email may
