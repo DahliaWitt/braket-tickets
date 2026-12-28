@@ -9,6 +9,7 @@ import {
 } from '@/core/utils/auth-error-codes';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {AUTH_CLIENT} from './auth-client.token';
+import {buildAuthCallbackUrl} from './auth-navigation';
 import {BrowserPlatformService} from './browser-platform.service';
 
 /**
@@ -30,11 +31,15 @@ export class PasswordService {
    * Sends a password reset email to the specified address.
    * Server returns success even for non-existent emails to prevent enumeration.
    */
-  async requestPasswordReset(email: string): Promise<void> {
+  async requestPasswordReset(email: string, returnUrl?: string): Promise<void> {
     const {error} = await this.authClient
       .requestPasswordReset({
         email,
-        redirectTo: this.browser.absoluteUrl('/confirm/password-reset'),
+        redirectTo: buildAuthCallbackUrl(
+          '/confirm/password-reset',
+          {returnUrl},
+          this.browser.absoluteUrl('/'),
+        ),
       })
       .catch(throwAuthRequestError);
 
@@ -140,11 +145,18 @@ export class PasswordService {
    * misclassified as OAuth callbacks and forwarded to the social sign-in error
    * page, which shows the wrong error context.
    */
-  async requestVerificationEmail(email: string): Promise<void> {
+  async requestVerificationEmail(
+    email: string,
+    returnUrl?: string,
+  ): Promise<void> {
     const {error} = await this.authClient
       .sendVerificationEmail({
         email,
-        callbackURL: this.browser.absoluteUrl('/confirm/verification'),
+        callbackURL: buildAuthCallbackUrl(
+          '/confirm/verification',
+          {returnUrl},
+          this.browser.absoluteUrl('/'),
+        ),
       })
       .catch(throwAuthRequestError);
 

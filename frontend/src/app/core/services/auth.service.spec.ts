@@ -386,6 +386,37 @@ describe('AuthService', () => {
       );
     });
 
+    it.each(['/\\evil.example', '/\t/evil.example'])(
+      'goes home instead of leaving the app for returnUrl %j',
+      async (returnUrl) => {
+        const mockSession = {
+          user: {id: '123', email: 'test@example.com', name: 'Test User'},
+          session: {id: 'session-123'},
+        };
+        vi.mocked(authClient.signIn.email).mockResolvedValue({
+          data: mockSession,
+          error: null,
+        });
+        vi.mocked(authClient.getSession).mockResolvedValue({
+          data: mockSession,
+          error: null,
+        });
+
+        await service.loginWithPassword(
+          'test@example.com',
+          'password',
+          returnUrl,
+        );
+
+        expect(authClient.signIn.email).toHaveBeenCalledWith({
+          email: 'test@example.com',
+          password: 'password',
+          callbackURL: `${window.location.origin}/`,
+        });
+        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/');
+      },
+    );
+
     it('should throw error on failure', async () => {
       vi.mocked(authClient.signIn.email).mockResolvedValue({
         data: null,

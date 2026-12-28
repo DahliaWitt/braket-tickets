@@ -75,7 +75,7 @@ If the secrets are present and the buttons still do not render, investigate the 
 
 Use this checklist:
 
-1. Confirm that the reset email links back to `/confirm/password-reset`.
+1. Confirm that the reset email leads to `/confirm/password-reset`. If the user started at an event, check that the confirmation page and its login link both carry the event path in `returnUrl`, including `buy=true` for checkout. The login link should omit the reset token.
 2. Switch to [Email Delivery](./email-delivery.md) if the email never arrives.
 3. Do not treat a success response from `requestPasswordReset()` as proof that the account exists.
 4. If the confirmation page fails, check whether the client mapped the backend error to `Password reset link has expired. Please request a new one.`
@@ -306,8 +306,9 @@ Use this checklist:
 
 1. Confirm that the verification link lands on one of the supported routes in [Confirm the callback routes](#confirm-the-callback-routes).
 2. Confirm that the link carries the expected one-time token when the flow requires it.
-3. Confirm that `BETTER_AUTH_SECRET`, `AUTH_BASE_URL`, and `CONVEX_SITE_URL` are correct in the target environment.
-4. Switch to [Email Delivery](./email-delivery.md) if the verification email itself never arrives.
+3. For both signup and resend, check that `/confirm/verification` retains the original internal `returnUrl`. If verification fails, the link back to login should retain only `returnUrl`.
+4. Confirm that `BETTER_AUTH_SECRET`, `AUTH_BASE_URL`, and `CONVEX_SITE_URL` are correct in the target environment.
+5. Switch to [Email Delivery](./email-delivery.md) if the verification email itself never arrives.
 
 ## Fix provider linking or unlinking
 

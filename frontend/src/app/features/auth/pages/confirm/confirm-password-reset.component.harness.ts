@@ -1,17 +1,21 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class ConfirmPasswordResetComponentHarness extends ComponentHarness {
   static hostSelector = 'app-confirm-password-reset';
 
   private getPasswordInput = this.locatorForOptional('input#password');
-  private getPasswordConfirmInput = this.locatorForOptional('input#passwordConfirm');
+  private getPasswordConfirmInput = this.locatorForOptional(
+    'input#passwordConfirm',
+  );
   private getSubmitButton = this.locatorForOptional('#submit-button');
   private getSuccessIcon = this.locatorForOptional('#success-icon');
   private getErrorIcon = this.locatorForOptional('#error-icon');
   private getErrorMessage = this.locatorForOptional('#error-message');
   private getFormError = this.locatorForOptional('#form-error');
   private getPasswordError = this.locatorForOptional('#password-error');
-  private getPasswordConfirmError = this.locatorForOptional('#passwordConfirm-error');
+  private getPasswordConfirmError = this.locatorForOptional(
+    '#passwordConfirm-error',
+  );
   private getLoginLink = this.locatorForOptional('#login-link');
 
   async setPassword(value: string): Promise<void> {
@@ -67,9 +71,9 @@ export class ConfirmPasswordResetComponentHarness extends ComponentHarness {
     return el ? el.text() : null;
   }
 
-  async hasLoginLink(): Promise<boolean> {
+  async getLoginLinkHref(): Promise<string | null> {
     const link = await this.getLoginLink();
-    return link !== null;
+    return link ? link.getAttribute('href') : null;
   }
 
   async clickLoginLink(): Promise<void> {

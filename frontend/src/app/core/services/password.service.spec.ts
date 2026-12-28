@@ -101,13 +101,11 @@ describe('PasswordService', () => {
         error: null,
       });
 
-      await service.requestPasswordReset('user@example.com');
+      await service.requestPasswordReset('user@example.com', '/events/abc');
 
       expect(authClient.requestPasswordReset).toHaveBeenCalledWith({
         email: 'user@example.com',
-        redirectTo: expect.stringContaining(
-          '/confirm/password-reset',
-        ) as unknown,
+        redirectTo: `${window.location.origin}/confirm/password-reset?returnUrl=%2Fevents%2Fabc`,
       });
     });
   });
@@ -191,16 +189,14 @@ describe('PasswordService', () => {
         error: null,
       });
 
-      await service.requestVerificationEmail('user@example.com');
+      await service.requestVerificationEmail('user@example.com', '/events/abc');
 
       // Must match the signup flow's callback so Better Auth's `/verify-email`
       // redirect lands on the verification-outcome page, not `/login` (where an
       // error redirect would be misrouted to the social sign-in error page).
       expect(authClient.sendVerificationEmail).toHaveBeenCalledWith({
         email: 'user@example.com',
-        callbackURL: expect.stringContaining(
-          '/confirm/verification',
-        ) as unknown,
+        callbackURL: `${window.location.origin}/confirm/verification?returnUrl=%2Fevents%2Fabc`,
       });
     });
   });

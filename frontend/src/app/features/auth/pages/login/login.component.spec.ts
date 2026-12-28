@@ -227,6 +227,7 @@ describe('LoginComponent', () => {
 
       expect(authServiceMock.requestVerificationEmail).toHaveBeenCalledWith(
         'test@example.com',
+        '/',
       );
     });
 
@@ -238,6 +239,7 @@ describe('LoginComponent', () => {
 
       expect(authServiceMock.requestVerificationEmail).toHaveBeenCalledWith(
         'fallback@example.com',
+        '/',
       );
     });
 
@@ -667,6 +669,7 @@ describe('LoginComponent', () => {
 
       expect(authServiceMock.requestPasswordReset).toHaveBeenCalledWith(
         'reset@example.com',
+        '/',
       );
       expect(await harness.getResetSuccessText()).toMatch(/reset email sent/i);
     });
