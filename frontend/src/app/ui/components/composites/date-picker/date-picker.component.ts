@@ -1,24 +1,21 @@
 import {DatePipe} from '@angular/common';
 import {
-  afterNextRender,
   booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
   forwardRef,
   inject,
-  Injector,
   input,
   model,
   output,
-  signal,
   viewChild,
   ViewEncapsulation,
   ElementRef,
-  type TemplateRef,
 } from '@angular/core';
 import {NG_VALUE_ACCESSOR, type ControlValueAccessor} from '@angular/forms';
 
+import {BrnPopover, BrnPopoverImports} from '@spartan-ng/brain/popover';
 import type {ClassValue} from 'clsx';
 
 import {ControlValueAccessorBase} from '@ui/utils/control-value-accessor.base';
@@ -30,10 +27,7 @@ import {
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {BraCalendarComponent} from '@ui/components/composites/calendar/calendar.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
-import {
-  ZardPopoverComponent,
-  ZardPopoverDirective,
-} from '@ui/components/primitives/popover/popover.component';
+import {ZardPopoverComponent} from '@ui/components/primitives/popover/popover.component';
 
 import {mergeClasses} from '@ui/utils/merge-classes';
 
@@ -52,7 +46,7 @@ const HEIGHT_BY_SIZE: Record<
     ZardButtonComponent,
     BraCalendarComponent,
     ZardPopoverComponent,
-    ZardPopoverDirective,
+    BrnPopoverImports,
     ZardIconComponent,
   ],
   template: `
@@ -60,7 +54,13 @@ const HEIGHT_BY_SIZE: Record<
       The host is display:block (see host classes), so this wrapper can be a
       plain block. It is the containing block for the absolute clear button.
     -->
-    <span class="relative block w-full">
+    <span
+      class="relative block w-full"
+      brnPopover
+      align="start"
+      sideOffset="8"
+      [role]="null"
+    >
       <button
         z-button
         type="button"
@@ -69,14 +69,7 @@ const HEIGHT_BY_SIZE: Record<
         [zSize]="zSize() ?? 'default'"
         [disabled]="disabled()"
         [class]="buttonClasses()"
-        zPopover
-        #popoverDirective="zPopover"
-        [zContent]="calendarTemplate"
-        [zVisible]="isOpen()"
-        zTrigger="click"
-        (zVisibleChange)="onPopoverVisibilityChange($event)"
-        [attr.aria-expanded]="isOpen()"
-        [attr.aria-haspopup]="true"
+        brnPopoverTrigger
         [attr.aria-label]="ariaLabel()"
         [attr.aria-invalid]="ariaInvalid() ? 'true' : null"
         [attr.aria-describedby]="ariaDescribedBy() || null"
@@ -103,17 +96,16 @@ const HEIGHT_BY_SIZE: Record<
           class="absolute top-1/2 right-3 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           [attr.aria-label]="clearLabel()"
           (click)="onClearClick()"
-          (keydown.escape)="onClearEscape($event)"
         >
           <z-icon zType="x" aria-hidden="true" />
         </button>
       }
-    </span>
-
-    <ng-template #calendarTemplate>
-      <z-popover [class]="popoverClasses()">
+      <z-popover
+        *brnPopoverContent
+        class="p-0"
+        [attr.aria-label]="label() ?? placeholder()"
+      >
         <bra-calendar
-          #calendar
           class="border-0"
           [value]="value()"
           [minDate]="minDate()"
@@ -122,7 +114,7 @@ const HEIGHT_BY_SIZE: Record<
           (dateChange)="onDateChange($event)"
         />
       </z-popover>
-    </ng-template>
+    </span>
   `,
   providers: [
     DatePipe,
@@ -144,13 +136,7 @@ export class BraDatePickerComponent
   implements ControlValueAccessor
 {
   private readonly datePipe = inject(DatePipe);
-  private readonly injector = inject(Injector);
-
-  readonly calendarTemplate =
-    viewChild.required<TemplateRef<unknown>>('calendarTemplate');
-  readonly popoverDirective =
-    viewChild.required<ZardPopoverDirective>('popoverDirective');
-  readonly calendar = viewChild.required<BraCalendarComponent>('calendar');
+  private readonly popover = viewChild.required(BrnPopover);
   private readonly triggerButton = viewChild.required<
     unknown,
     ElementRef<HTMLButtonElement>
@@ -193,7 +179,6 @@ export class BraDatePickerComponent
   readonly ariaDescribedBy = input<string | null>(null);
 
   readonly dateChange = output<Date | null>();
-  readonly isOpen = signal(false);
 
   protected readonly classes = computed(() =>
     mergeClasses(
@@ -234,10 +219,6 @@ export class BraDatePickerComponent
     );
   });
 
-  protected readonly popoverClasses = computed(() =>
-    mergeClasses('w-auto p-0'),
-  );
-
   protected readonly displayText = computed(() => {
     const date = this.value();
     if (!date) {
@@ -269,7 +250,7 @@ export class BraDatePickerComponent
     this.onTouched();
     this.dateChange.emit(singleDate);
 
-    this.popoverDirective().hide();
+    this.popover().close();
   }
 
   protected onClearClick(): void {
@@ -280,31 +261,6 @@ export class BraDatePickerComponent
     // The clear button removes itself from the DOM; without an explicit
     // handoff, keyboard/screen-reader focus falls back to <body>.
     this.triggerButton().nativeElement.focus();
-  }
-
-  protected onClearEscape(event: Event): void {
-    if (!this.isOpen()) return;
-    event.preventDefault();
-    this.popoverDirective().hide();
-    this.triggerButton().nativeElement.focus();
-  }
-
-  protected onPopoverVisibilityChange(visible: boolean): void {
-    const wasOpen = this.isOpen();
-    this.isOpen.set(visible);
-
-    if (visible && !wasOpen) {
-      // The calendar lives in the popover, so wait for it to render.
-      afterNextRender(
-        () => {
-          // The popover may have closed again before this render.
-          if (this.isOpen()) this.calendar().resetNavigation();
-        },
-        {
-          injector: this.injector,
-        },
-      );
-    }
   }
 
   private formatDate(date: Date, format: string): string {

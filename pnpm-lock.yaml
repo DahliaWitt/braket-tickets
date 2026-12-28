@@ -476,6 +476,9 @@ importers:
       '@sentry/angular':
         specifier: ^11.24.0
         version: 11.27.0(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@angular/router@22.3.4(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@angular/platform-browser@22.3.4(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)))(rxjs@7.8.2))(rxjs@7.8.2)
+      '@spartan-ng/brain':
+        specifier: 1.11.3
+        version: 1.11.3(bf4937c1ff1f269cbe7ecc60d896b282)
       '@stripe/connect-js':
         specifier: ^3.4.6
         version: 3.5.1
@@ -3451,6 +3454,21 @@ packages:
   '@snuggery/snuggery@0.16.0':
     resolution: {integrity: sha512-KAJGkekkc3fzBxLAo+k5od69mnwTA0uBQ0f3XyDhW4S30w7dC3BNHJ7TCze1huFjMg4qKyn8WOin/KRPS59aTQ==}
     hasBin: true
+
+  '@spartan-ng/brain@1.11.3':
+    resolution: {integrity: sha512-7gAYDmPgbHS6b9Gv1uue8dA+y/pL22T5L9FOV0SbFRdzVbiYGqfcNBt/jlfkKJ6T1x8ZnWBJvamz0AfuS7KfOw==}
+    peerDependencies:
+      '@angular/cdk': '>=21.0.0 <23.0.0'
+      '@angular/common': '>=21.0.0 <23.0.0'
+      '@angular/core': '>=21.0.0 <23.0.0'
+      '@angular/forms': '>=21.0.0 <23.0.0'
+      luxon: '>=3.0.0'
+      rxjs: '>=6.6.0'
+      tailwindcss: '>=4.0.0'
+      tw-animate-css: '>=1.0.0'
+    peerDependenciesMeta:
+      luxon:
+        optional: true
 
   '@speed-highlight/core@1.2.24':
     resolution: {integrity: sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw==}
@@ -9812,6 +9830,19 @@ snapshots:
       typanion: 3.14.0
     transitivePeerDependencies:
       - chokidar
+
+  '@spartan-ng/brain@1.11.3(bf4937c1ff1f269cbe7ecc60d896b282)':
+    dependencies:
+      '@angular/cdk': 22.3.4(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@angular/forms@22.3.4(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@angular/platform-browser@22.3.4(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)))(rxjs@7.8.2))(@angular/platform-browser@22.3.4(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)))(rxjs@7.8.2)
+      '@angular/common': 22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@angular/core': 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
+      '@angular/forms': 22.3.4(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(@angular/platform-browser@22.3.4(@angular/common@22.3.4(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)))(rxjs@7.8.2)
+      rxjs: 7.8.2
+      tailwindcss: 4.3.5
+      tslib: 2.9.1
+      tw-animate-css: 1.5.0
+    optionalDependencies:
+      luxon: 3.7.2
 
   '@speed-highlight/core@1.2.24': {}
 

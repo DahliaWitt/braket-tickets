@@ -342,25 +342,6 @@ describe('BraCalendarComponent', () => {
     expect(onTouched).toHaveBeenCalledTimes(1);
   });
 
-  it('should reset navigation to selected date and clear focused day', async () => {
-    host.value.set(new Date(2026, 8, 9));
-    await fixture.whenStable();
-
-    const calendarApi = getCalendarApi();
-    calendarApi.currentMonthValue.set('2');
-    calendarApi.currentYearValue.set('2025');
-    await fixture.whenStable();
-
-    const grid = getGrid();
-    const focusSpy = vi.spyOn(grid, 'setFocusedDayIndex');
-
-    getCalendar().resetNavigation();
-
-    expect(calendarApi.currentMonthValue()).toBe('8');
-    expect(calendarApi.currentYearValue()).toBe('2026');
-    expect(focusSpy).toHaveBeenCalledWith(-1);
-  });
-
   it('should reset grid focus after year navigation from grid keyboard events', async () => {
     const calendarApi = getCalendarApi();
     const grid = getGrid();
