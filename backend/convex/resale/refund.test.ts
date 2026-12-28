@@ -148,20 +148,24 @@ async function seedPaidOrder(
 }
 
 describe('refunds on an order with a resold ticket', () => {
-  it('keeps the resale fee when the other ticket is refunded', async () => {
-    const t = convexTest();
-    const {ticketIds, asAdmin, resell, payOutSeller} = await seedPaidOrder(t, {
-      amount: 5_000,
-      quantity: 2,
-    });
-    const payout = await payOutSeller(await resell(ticketIds[0]!));
-    expect(payout).toEqual({paid: 2_250, feeKept: 250});
+  it.each(['ticket', 'order'] as const)(
+    'keeps the resale fee when the rest is refunded by %s',
+    async (refundBy) => {
+      const t = convexTest();
+      const {orderId, ticketIds, asAdmin, resell, payOutSeller} =
+        await seedPaidOrder(t, {amount: 5_000, quantity: 2});
+      const payout = await payOutSeller(await resell(ticketIds[0]!));
+      expect(payout).toEqual({paid: 2_250, feeKept: 250});
 
-    const refund = await asAdmin.action(api.payments.refunds.refundTicket, {
-      ticketId: ticketIds[1]!,
-    });
-    expect(refund.refundedAmount).toBe(2_500);
-  });
+      const refund =
+        refundBy === 'ticket'
+          ? await asAdmin.action(api.payments.refunds.refundTicket, {
+              ticketId: ticketIds[1]!,
+            })
+          : await asAdmin.action(api.payments.refunds.refund, {orderId});
+      expect(refund.refundedAmount).toBe(2_500);
+    },
+  );
 
   it('refunds one ticket, not the whole order, while the seller payout is pending', async () => {
     const t = convexTest();
