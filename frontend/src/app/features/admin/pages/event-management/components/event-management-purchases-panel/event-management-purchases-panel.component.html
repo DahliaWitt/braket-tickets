@@ -92,14 +92,10 @@
             </td>
             <td class="px-6 py-4">
               <span
-                class="inline-block max-w-40 truncate rounded border px-2 py-0.5 align-middle font-mono text-2xs tracking-widest lowercase"
+                class="inline-block max-w-48 truncate align-middle font-mono text-xs lowercase"
                 [attr.title]="purchase.tierName"
-                [class.bg-muted]="purchase.status === 'completed'"
-                [class.text-muted-foreground]="purchase.status === 'completed'"
-                [class.border-border]="purchase.status === 'completed'"
-                [class.bg-destructive/10]="purchase.status === 'refunded'"
+                [class.text-foreground]="purchase.status === 'completed'"
                 [class.text-destructive-text]="purchase.status === 'refunded'"
-                [class.border-destructive/30]="purchase.status === 'refunded'"
                 data-testid="purchase-status"
                 [attr.data-purchase-id]="purchase.id"
               >

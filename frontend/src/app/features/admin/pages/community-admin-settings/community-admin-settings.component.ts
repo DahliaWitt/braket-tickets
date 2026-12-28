@@ -55,7 +55,6 @@ import {ZardSelectComponent} from '@ui/components/primitives/select/select.compo
 import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
-import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {logger} from '@/utils/logger';
@@ -131,7 +130,6 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
     StripeConnectEmbedComponent,
     VettingQuestionsEditorComponent,
     BraSegmentedControlComponent,
-    BraStatusBadgeComponent,
   ],
   templateUrl: './community-admin-settings.component.html',
   host: {

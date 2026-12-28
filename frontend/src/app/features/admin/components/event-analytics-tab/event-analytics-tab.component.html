@@ -147,35 +147,22 @@
   <!-- Ticket Sales Controls -->
   <z-card class="border-border bg-card/80">
     <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <p class="mono-label text-xs text-muted-foreground">
-          Ticket Sales Control
-        </p>
-        <div class="flex items-center gap-2">
-          @if (!canControlTicketSales() && ticketSalesUnavailableLabel()) {
-            <span
-              class="rounded-full border border-muted-foreground/30 bg-muted/40 px-2 py-0.5 font-mono text-2xs text-muted-foreground lowercase"
-              data-testid="ticket-sales-unavailable-label"
-              >{{ ticketSalesUnavailableLabel() }}</span
-            >
-          } @else if (ticketSalesStatus() === 'active') {
-            <span
-              class="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-2xs text-success lowercase"
-              >Active</span
-            >
-          } @else if (ticketSalesStatus() === 'paused') {
-            <span
-              class="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 font-mono text-2xs text-warning lowercase"
-              >Paused</span
-            >
-          } @else if (ticketSalesStatus() === 'ended') {
-            <span
-              class="rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-mono text-2xs text-destructive-text lowercase"
-              >Ended</span
-            >
-          }
-        </div>
-      </div>
+      <p class="mono-label text-sm text-foreground">
+        Ticket sales:
+        @if (!canControlTicketSales() && ticketSalesUnavailableLabel()) {
+          <span
+            class="text-muted-foreground"
+            data-testid="ticket-sales-unavailable-label"
+            >{{ ticketSalesUnavailableLabel() }}</span
+          >
+        } @else if (ticketSalesStatus() === 'active') {
+          <span class="font-bold text-success">on</span>
+        } @else if (ticketSalesStatus() === 'paused') {
+          <span class="font-bold text-warning">paused</span>
+        } @else if (ticketSalesStatus() === 'ended') {
+          <span class="font-bold text-destructive-text">ended</span>
+        }
+      </p>
 
       <p class="font-mono text-xs text-muted-foreground">
         Control whether users can purchase tickets for this event.
@@ -352,7 +339,7 @@
                   {{ tier.tierName }}
                 </span>
                 <span
-                  class="shrink-0 rounded-full bg-muted/60 px-2 py-0.5 font-mono text-2xs text-muted-foreground"
+                  class="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
                 >
                   {{ tier.count }}
                   {{ tier.count === 1 ? 'ticket' : 'tickets' }}
