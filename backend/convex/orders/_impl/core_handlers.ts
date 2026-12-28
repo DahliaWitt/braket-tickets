@@ -183,7 +183,6 @@ type ApplyExternalRefundArgs = {
   ledgerRefundAmountCents?: number;
   ticketIdsToRefund?: Id<'tickets'>[];
   refundedBy?: Id<'users'>;
-  lostProcessingFeeCents?: number;
   processorFeeCents?: number;
   platformFeeCents?: number;
   connectedAccountNetCents?: number;
@@ -1233,69 +1232,6 @@ export async function recordFinancialEventHandler(
   args: RecordFinancialEventArgs,
 ) {
   await appendFinancialEvent(ctx.db, args);
-  return null;
-}
-
-type ApplyChargeRefundsArgs = {
-  orderId: Id<'ticket_orders'>;
-  refunds: {
-    stripeRefundId: string;
-    amountCents: number;
-    processorFeeCents?: number;
-    platformFeeCents?: number;
-    connectedAccountNetCents?: number;
-    /**
-     * Braket asked for this refund and has already applied it to its own
-     * tickets. It only counts toward the total.
-     */
-    alreadyApplied?: boolean;
-  }[];
-};
-
-/**
- * Records every refund on a charge. The ledger keeps one row per refund id, so
- * known refunds add nothing. Tickets are counted from the given refunds,
- * because the ledger also keeps refunds that failed or were canceled later.
- *
- * Known refunds go first, then the oldest, so the running total credits each
- * new refund, and its email, with its own tickets. One transaction keeps that
- * order true: the app cannot record its own refund partway through.
- */
-export async function applyChargeRefundsHandler(
-  ctx: MutationCtx,
-  args: ApplyChargeRefundsArgs,
-) {
-  let refundedAmountCents = 0;
-  const recordedRefundIds = new Set<string | undefined>();
-  for await (const {stripeRefundId, ticketIds, amountCents = 0} of ctx.db
-    .query('order_financial_events')
-    .withIndex('by_order_and_kind', (q) =>
-      q.eq('orderId', args.orderId).eq('kind', 'payment_refunded'),
-    )) {
-    recordedRefundIds.add(stripeRefundId);
-    // Paid by hand after a refund failed, so Stripe's list leaves it out. Rows
-    // from before `ticketIds` existed may be Stripe refunds without their id.
-    if (!stripeRefundId && ticketIds) refundedAmountCents += amountCents;
-  }
-  const recordedThenOldestFirst = [...args.refunds].sort(
-    (a, b) =>
-      Number(recordedRefundIds.has(b.stripeRefundId)) -
-      Number(recordedRefundIds.has(a.stripeRefundId)),
-  );
-
-  for (const refund of recordedThenOldestFirst) {
-    refundedAmountCents += refund.amountCents;
-    if (refund.alreadyApplied) continue;
-    await applyExternalRefundHandler(ctx, {
-      orderId: args.orderId,
-      refundedAmountCents,
-      stripeRefundId: refund.stripeRefundId,
-      ledgerRefundAmountCents: refund.amountCents,
-      processorFeeCents: refund.processorFeeCents,
-      platformFeeCents: refund.platformFeeCents,
-      connectedAccountNetCents: refund.connectedAccountNetCents,
-    });
-  }
   return null;
 }
 

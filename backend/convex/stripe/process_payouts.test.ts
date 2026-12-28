@@ -616,6 +616,7 @@ describe('processScheduledPayouts — Connect account branch', () => {
 
     const refund = {
       stripeRefundId: 're_unpaid',
+      createdAtSeconds: Math.floor(Date.now() / 1000),
       amountCents: 2500,
       requestId: requestId!,
     };
@@ -636,6 +637,7 @@ describe('processScheduledPayouts — Connect account branch', () => {
         {
           stripeRefundId: 're_paid',
           status: 'succeeded',
+          createdAtSeconds: Math.floor(Date.now() / 1000),
           amountCents: 2500,
           connectedAccountNetCents: -2400,
         },

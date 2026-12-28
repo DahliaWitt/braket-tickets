@@ -20,7 +20,7 @@ import {stripePool} from '../../lib/resilience';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {getTicketShareCents} from '../payments/refund_queries';
 import {
-  findOpenSellerRefundRequest,
+  findSellerRefundRequest,
   insertRefundRequest,
   listOrderRefundRequests,
   replaceFailedRefundRequest,
@@ -66,8 +66,8 @@ export async function ensureSellerRefundRequestState(
   ctx: Pick<MutationCtx, 'db'>,
   args: SellerRefundDebt,
 ): Promise<Id<'refund_requests'>> {
-  const open = await findOpenSellerRefundRequest(ctx.db, args.listingId);
-  if (open) return open._id;
+  const existing = await findSellerRefundRequest(ctx.db, args.listingId);
+  if (existing) return existing._id;
 
   const listing = await ctx.db.get('resale_listings', args.listingId);
   if (!listing) throwNotFound('Resale listing');
@@ -133,10 +133,10 @@ export async function retryFailedSellerRefundState(
     );
   }
 
-  const open = await findOpenSellerRefundRequest(ctx.db, listing._id);
+  const existing = await findSellerRefundRequest(ctx.db, listing._id);
   const requestId =
-    open?.status === 'failed'
-      ? await replaceFailedRefundRequest(ctx.db, open)
+    existing?.status === 'failed'
+      ? await replaceFailedRefundRequest(ctx.db, existing)
       : await ensureSellerRefundRequestState(ctx, {
           sellerOrderId: sellerTicket.orderId,
           listingId: listing._id,

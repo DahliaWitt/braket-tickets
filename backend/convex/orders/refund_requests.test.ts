@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {loadOrderFinancial} from '../lib/orders/financial_reporting';
-import {convexTest} from '../setup.testing';
+import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 
 const {refundsCreate, refundsList} = vi.hoisted(() => ({
   refundsCreate: vi.fn(),
@@ -27,10 +27,13 @@ const CHARGE_ID = 'ch_refund_requests';
 type RefundStatus = 'pending' | 'succeeded' | 'failed';
 interface FakeRefund {
   id: string;
+  created: number;
   payment_intent: string;
   amount: number;
   status: RefundStatus;
   metadata: Record<string, string>;
+  /** Stripe has not attached the fee details yet. */
+  lacksFees?: boolean;
 }
 interface CreateParams {
   payment_intent: string;
@@ -71,7 +74,7 @@ function createFakeStripe() {
     ...refund,
     metadata: {...refund.metadata},
     balance_transaction:
-      refund.status === 'pending'
+      refund.status === 'pending' || refund.lacksFees
         ? null
         : {amount: -refund.amount, net: -refund.amount, fee_details: []},
     ...(refund.status === 'failed'
@@ -90,6 +93,7 @@ function createFakeStripe() {
   ) => {
     const added: FakeRefund = {
       id: `re_${refunds.length + 1}`,
+      created: Math.floor(Date.now() / 1000),
       payment_intent: PAYMENT_INTENT_ID,
       metadata: {},
       ...refund,
@@ -431,13 +435,14 @@ describe('refund requests', () => {
   it.each(['answer lost', 'request lost'] as const)(
     'pays once when the connection to Stripe drops with the %s',
     async (connection) => {
-      const {ticketIds, readState, readRequests, refundTicket, submit} =
-        await seedPaidOrder();
+      const {t, ticketIds, readState, refundTicket} = await seedPaidOrder();
       stripe.behaviour.connection = connection;
       // Not the oldest ticket, which is what a refund without a request cancels.
       const click = refundTicket(ticketIds[1]!);
+      let isAnswered = false;
+      void click.finally(() => (isAnswered = true));
       // Skips the waits between attempts.
-      await vi.advanceTimersByTimeAsync(60_000);
+      while (!isAnswered) await vi.advanceTimersByTimeAsync(100);
 
       expect(await click).toMatchObject({status: 'pending'});
       expect(await readState()).toEqual({
@@ -448,8 +453,9 @@ describe('refund requests', () => {
 
       const callsBefore = stripe.createCalls().length;
       stripe.behaviour.connection = 'up';
-      const [request] = await readRequests();
-      await submit(request!._id);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await t.mutation(internal.orders.refund_requests.sweep, {});
+      await finishAllScheduledFunctions(t);
 
       // Only a refund Stripe never made is asked for again, with the same key.
       const calls = stripe.createCalls();
@@ -467,17 +473,54 @@ describe('refund requests', () => {
     },
   );
 
-  it('does not pay again for a ticket whose refund only Stripe knows about', async () => {
-    const {ticketIds, readState, refundTicket} = await seedPaidOrder();
-    stripe.addRefund({amount: 2500, status: 'succeeded'});
+  it('still sends an admin refund that never reached Stripe after a dashboard refund of the same amount', async () => {
+    const {t, ticketIds, readState, refundTicket, stripeReports} =
+      await seedPaidOrder();
+    stripe.behaviour.connection = 'request lost';
+    const click = refundTicket(ticketIds[1]!);
+    let isAnswered = false;
+    void click.finally(() => (isAnswered = true));
+    while (!isAnswered) await vi.advanceTimersByTimeAsync(100);
+    stripe.behaviour.connection = 'up';
 
-    await Promise.allSettled([refundTicket(ticketIds[0]!)]);
-    expect(stripe.createCalls()).toEqual([]);
+    await stripeReports(
+      stripe.addRefund({amount: 2500, status: 'succeeded'}),
+      'succeeded',
+    );
+    expect((await readState()).tickets).toEqual(['refunded', 'valid']);
+
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await t.mutation(internal.orders.refund_requests.sweep, {});
+    await finishAllScheduledFunctions(t);
     expect(await readState()).toEqual({
+      tickets: ['refunded', 'refunded'],
+      soldCount: 0,
+      netRefundedCents: 5000,
+    });
+  });
+
+  it('does not pay again for a ticket whose refund only Stripe knows about', async () => {
+    const {ticketIds, readState, refundTicket, stripeReports} =
+      await seedPaidOrder();
+    const paidOnce = {
       tickets: ['refunded', 'valid'],
       soldCount: 1,
       netRefundedCents: 2500,
+    };
+    const dashboardRefund = stripe.addRefund({
+      amount: 2500,
+      status: 'succeeded',
+      lacksFees: true,
     });
+
+    await Promise.allSettled([refundTicket(ticketIds[0]!)]);
+    expect(stripe.createCalls()).toEqual([]);
+    expect(await readState()).toEqual(paidOnce);
+
+    dashboardRefund.lacksFees = false;
+    await stripeReports(dashboardRefund, 'pending');
+    await stripeReports(dashboardRefund, 'succeeded');
+    expect(await readState()).toEqual(paidOnce);
   });
 
   it('owes the money again when a paid refund fails, and pays it under a new key', async () => {
@@ -489,17 +532,22 @@ describe('refund requests', () => {
       readRequests,
       refundTicket,
       stripeReports,
-    } = await seedPaidOrder();
+    } = await seedPaidOrder({quantity: 3});
     expect(await refundTicket(ticketIds[0]!)).toMatchObject({
       status: 'succeeded',
       refundedAmount: 2500,
     });
     const refund = stripe.refunds[0]!;
     const [firstKey] = stripe.createCalls()[0]!;
+    // Pays for the second ticket, and is in every later answer from Stripe.
+    await stripeReports(
+      stripe.addRefund({amount: 2500, status: 'succeeded'}),
+      'succeeded',
+    );
     const owedAgain = {
-      tickets: ['refunded', 'valid'],
+      tickets: ['refunded', 'refunded', 'valid'],
       soldCount: 1,
-      netRefundedCents: 0,
+      netRefundedCents: 2500,
     };
 
     await stripeReports(refund, 'failed');
@@ -530,9 +578,9 @@ describe('refund requests', () => {
     expect(newCalls.map(([key]) => key)).not.toContain(firstKey);
     expect(newCalls.reduce((sum, [, amount]) => sum + amount, 0)).toBe(5000);
     expect(await readState()).toEqual({
-      tickets: ['refunded', 'refunded'],
+      tickets: ['refunded', 'refunded', 'refunded'],
       soldCount: 0,
-      netRefundedCents: 5000,
+      netRefundedCents: 7500,
     });
   });
 
@@ -578,7 +626,11 @@ describe('refund requests', () => {
     },
   );
 
-  it.each(['dashboard refund', 'operator retry'] as const)(
+  it.each([
+    'dashboard refund',
+    'operator retry',
+    'operator retry after an unreported dashboard refund',
+  ] as const)(
     'cancels no other ticket when a failed refund is made good by %s',
     async (replacement) => {
       const {
@@ -593,9 +645,10 @@ describe('refund requests', () => {
       await refundTicket(ticketIds[0]!);
       await stripeReports(stripe.refunds[0]!, 'failed');
 
-      if (replacement === 'dashboard refund') {
+      if (replacement !== 'operator retry') {
         stripe.addRefund({amount: 2500, status: 'succeeded'});
-      } else {
+      }
+      if (replacement !== 'dashboard refund') {
         const [failed] = await readRequests();
         const requestId = await t.mutation(
           internal.orders.refund_requests.retryFailed,
@@ -752,19 +805,29 @@ describe('refund requests', () => {
     },
   );
 
-  it.each(['pending', 'failed'] as const)(
-    'cancels no ticket for nothing while a dashboard refund of the whole order is %s',
-    async (status) => {
-      const {ticketIds, readState, refundTicket, stripeReports} =
-        await seedPaidOrder();
-      const dashboardRefund = stripe.addRefund({
-        amount: 5000,
-        status: 'pending',
-      });
+  it.each([
+    {refunded: 'one ticket', amount: 5000, status: 'failed'},
+    {refunded: 'all unused tickets', amount: 2500, status: 'pending'},
+  ] as const)(
+    'refuses to refund $refunded with money a $status dashboard refund has claimed',
+    async ({refunded, amount, status}) => {
+      const {
+        asAdmin,
+        orderId,
+        ticketIds,
+        readState,
+        refundTicket,
+        stripeReports,
+      } = await seedPaidOrder();
+      const dashboardRefund = stripe.addRefund({amount, status: 'pending'});
       await stripeReports(dashboardRefund, 'pending');
       await stripeReports(dashboardRefund, status);
 
-      await expect(refundTicket(ticketIds[0]!)).rejects.toThrow();
+      await expect(
+        refunded === 'one ticket'
+          ? refundTicket(ticketIds[0]!)
+          : asAdmin.action(api.payments.refunds.refund, {orderId}),
+      ).rejects.toThrow();
       expect(await readState()).toEqual({
         tickets: ['valid', 'valid'],
         soldCount: 2,
@@ -888,21 +951,40 @@ describe('refund requests', () => {
     expect((await readState()).netRefundedCents).toBe(10000);
   });
 
-  it('pays a resale seller even when an older refund on the order was the same amount', async () => {
-    const {stripeReports, sellFirstTicketOnResale, submit} =
-      await seedPaidOrder({quantity: 4});
-    // Less than a ticket, so nothing on record says what it was for.
-    await stripeReports(
-      stripe.addRefund({amount: 2250, status: 'succeeded'}),
-      'succeeded',
-    );
-    vi.setSystemTime(Date.now() + 60_000);
-    const {sellerRefundId, readSale} = await sellFirstTicketOnResale();
+  it.each([
+    {
+      older: 'Braket recorded before the sale',
+      status: 'succeeded',
+      secondsBefore: 60,
+    },
+    {
+      older: 'Braket first sees after the sale',
+      status: 'succeeded',
+      secondsBefore: 60,
+    },
+    // Stripe's clock only has seconds, so the time alone can't rule this out.
+    {
+      older: 'Stripe failed just before the sale',
+      status: 'failed',
+      secondsBefore: 0,
+    },
+  ] as const)(
+    'pays a resale seller despite an older refund of the same amount that $older',
+    async ({older, status, secondsBefore}) => {
+      const {stripeReports, sellFirstTicketOnResale, submit} =
+        await seedPaidOrder({quantity: 4});
+      // Less than a ticket, so nothing on record says what it was for.
+      const olderRefund = stripe.addRefund({amount: 2250, status});
+      if (older === 'Braket recorded before the sale')
+        await stripeReports(olderRefund, status);
+      vi.setSystemTime(Date.now() + secondsBefore * 1000);
+      const {sellerRefundId, readSale} = await sellFirstTicketOnResale();
 
-    await submit(sellerRefundId);
-    expect(stripe.createCalls()).toEqual([[expect.any(String), 2250]]);
-    expect(await readSale()).toMatchObject({sellerRefundState: 'completed'});
-  });
+      await submit(sellerRefundId);
+      expect(stripe.createCalls()).toEqual([[expect.any(String), 2250]]);
+      expect(await readSale()).toMatchObject({sellerRefundState: 'completed'});
+    },
+  );
 
   it.each(['failed', 'paid the seller'] as const)(
     'pays a resale seller once when a job the old code started %s during the deploy',
@@ -930,23 +1012,25 @@ describe('refund requests', () => {
         );
       }
 
+      const job = {
+        sellerOrderId: orderId,
+        listingId,
+        eventId: order.eventId,
+        refundAmountCents: 2250,
+        lostProcessingFeeCents: 80,
+        idempotencyKey: `braket-rsrfd-${orderId}-${listingId}`,
+      };
       await t.mutation(internal.resale.listings.onSellerRefundComplete, {
         workId: 'old-job',
-        context: {
-          sellerOrderId: orderId,
-          listingId,
-          eventId: order.eventId,
-          refundAmountCents: 2250,
-          lostProcessingFeeCents: 80,
-          idempotencyKey: `braket-rsrfd-${orderId}-${listingId}`,
-          retryCount: 0,
-        },
+        context: {...job, retryCount: 0},
         result:
           oldJob === 'failed'
             ? {kind: 'failed', error: 'socket hang up'}
             : {kind: 'success', returnValue: {stripeRefundId: 're_1'}},
       });
       for (const request of await readRequests()) await submit(request._id);
+      // The same job can run again after the seller was paid.
+      await t.action(internal.resale.listings.processSellerRefund, job);
 
       expect(stripe.refunds.map((refund) => refund.amount)).toEqual([2250]);
       const listing = await t.run((ctx) =>

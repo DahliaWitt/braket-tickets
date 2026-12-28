@@ -72,6 +72,8 @@ export const stripeRefundSnapshotValidator = v.object({
   stripeRefundId: v.string(),
   status: literals('pending', 'succeeded', 'failed'),
   amountCents: v.number(),
+  /** When Stripe made it. Stripe's clock only has seconds. */
+  createdAtSeconds: v.number(),
   failureReason: v.optional(v.string()),
   // From Stripe metadata, which anyone with dashboard access can edit.
   requestId: v.optional(v.string()),

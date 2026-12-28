@@ -366,6 +366,7 @@ export const applyExternalRefund = internalMutation({
     ledgerRefundAmountCents: v.optional(v.number()),
     ticketIdsToRefund: v.optional(v.array(v.id('tickets'))),
     refundedBy: v.optional(v.id('users')),
+    // Never read. Refunds started by the previous release still send it.
     lostProcessingFeeCents: v.optional(v.number()),
     processorFeeCents: v.optional(v.number()),
     platformFeeCents: v.optional(v.number()),

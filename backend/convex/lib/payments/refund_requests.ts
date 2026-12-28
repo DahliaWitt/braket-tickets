@@ -180,8 +180,8 @@ export async function replaceFailedRefundRequest(
   });
 }
 
-/** The one unpaid refund for a sold listing, if it is recorded. */
-export async function findOpenSellerRefundRequest(
+/** The refund a sold listing owes its seller, paid or not, if recorded. */
+export async function findSellerRefundRequest(
   db: ReadDb,
   listingId: Id<'resale_listings'>,
 ): Promise<Doc<'refund_requests'> | null> {
@@ -191,5 +191,5 @@ export async function findOpenSellerRefundRequest(
     .query('refund_requests')
     .withIndex('by_listingId', (q) => q.eq('listingId', listingId))
     .collect();
-  return requests.find(isOpenRefundRequest) ?? null;
+  return requests.find((request) => request.status !== 'closed') ?? null;
 }

@@ -87,13 +87,6 @@ export class PaymentService {
     return this.convex.action(api.tickets.actions.getMyTicketPdf, {ticketId});
   }
 
-  async refundTicket(ticketId: string): Promise<boolean> {
-    const result = await this.convex.action(api.payments.refunds.refundTicket, {
-      ticketId: ticketId as Id<'tickets'>,
-    });
-    return result.success;
-  }
-
   async claimFreeTicket(
     eventId: string,
     quantity: number,
