@@ -458,12 +458,6 @@ async function advanceAnnouncementSend(
     const laneOrganizerId = isDirectLane
       ? args.organizerId
       : trustedOrganizerIds[laneIndex - 1]!;
-    // Scale trusted-lane page size by trusted link count so attribution
-    // lookups stay bounded within a single Convex mutation even at 20 links.
-    const costPerMember = isDirectLane
-      ? 1
-      : Math.max(1, trustedOrganizerIds.length);
-    const numItems = Math.max(1, Math.floor(remainingBudget / costPerMember));
 
     const page = await resolveAnnouncementAudiencePage(ctx, {
       hostOrganizerId: args.organizerId,
@@ -471,10 +465,10 @@ async function advanceAnnouncementSend(
       lane: isDirectLane ? 'direct' : 'trusted',
       trustedOrganizerIds,
       cursor,
-      numItems,
+      numItems: remainingBudget,
     });
 
-    remainingBudget -= page.scannedMembers * costPerMember;
+    remainingBudget -= page.scannedMembers;
     for (const recipient of page.recipients) {
       if (seenEmailsInBatch.has(recipient.email)) continue;
       seenEmailsInBatch.add(recipient.email);
