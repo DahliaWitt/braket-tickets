@@ -97,6 +97,7 @@ export function calculateResaleSellerSettlement(
   resaleFeePct: number | undefined,
   caps?: {
     remainingRefundableCents?: number;
+    ticketShareCents?: number;
   },
 ): {
   sellerPaidAmount: number;
@@ -114,14 +115,13 @@ export function calculateResaleSellerSettlement(
   }
 
   const sellerQuantity = Math.max(sellerOrder.quantity, 1);
-  const rawSellerPaid = calculatePerTicketRefundAmount(
-    sellerOrder.amountCents,
-    sellerQuantity,
-  );
+  const rawSellerPaid =
+    caps?.ticketShareCents ??
+    calculatePerTicketRefundAmount(sellerOrder.amountCents, sellerQuantity);
   // The seller gets back what they paid, whatever the resale buyer pays: on a
   // range or repriced tier the organizer covers the difference. The only cap
-  // is the unrefunded balance left on the seller's order, which stops
-  // multi-ticket rounding from refunding more than was captured.
+  // is the unrefunded balance left on the seller's order, because Stripe may
+  // already have sent back money that no ticket accounts for.
   const sellerPaidAmount = Math.max(
     0,
     Math.min(rawSellerPaid, caps?.remainingRefundableCents ?? rawSellerPaid),

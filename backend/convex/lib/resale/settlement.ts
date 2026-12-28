@@ -19,6 +19,7 @@ import {resaleSoldTemplate} from '../../email/templates';
 import {stripePool} from '../../lib/resilience';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {executeStoredProcessorRefund} from '../payments/refund_processing';
+import {getTicketShareCents} from '../payments/refund_queries';
 import {generateStripeIdempotencyKey} from '../payments/refunds';
 import {appendFinancialEvent} from '../orders/financial_events';
 import {loadOrderFinancial} from '../orders/financial_reporting';
@@ -580,6 +581,7 @@ export type PreflightedResale = {
   event: Doc<'events'>;
   sellerOrder: Doc<'ticket_orders'> | null;
   sellerFinancial: Awaited<ReturnType<typeof loadOrderFinancial>>;
+  sellerTicketShareCents: number | undefined;
 };
 
 /**
@@ -601,6 +603,7 @@ export type DeriveSettlementInput = {
     '_id' | 'amountCents' | 'quantity' | 'stripePaymentIntentId'
   > | null;
   sellerFinancial: Awaited<ReturnType<typeof loadOrderFinancial>>;
+  sellerTicketShareCents: number | undefined;
 };
 
 /**
@@ -728,8 +731,19 @@ async function preflightResaleFinalization(
   const sellerFinancial = sellerOrder
     ? await loadOrderFinancial(ctx.db, sellerOrder._id)
     : null;
+  const sellerTicketShareCents = sellerOrder
+    ? await getTicketShareCents(ctx, sellerOrder, sellerTicket._id)
+    : undefined;
 
-  return {order, listing, sellerTicket, event, sellerOrder, sellerFinancial};
+  return {
+    order,
+    listing,
+    sellerTicket,
+    event,
+    sellerOrder,
+    sellerFinancial,
+    sellerTicketShareCents,
+  };
 }
 
 /**
@@ -764,7 +778,7 @@ export function deriveResaleSettlement(
     sellerOrder,
     sellerFinancial?.originalProcessorFeeCents,
     event.resaleFeePct,
-    {remainingRefundableCents},
+    {remainingRefundableCents, ticketShareCents: pre.sellerTicketShareCents},
   );
 
   // `loadOrderFinancial` already returns null unless the seller order is

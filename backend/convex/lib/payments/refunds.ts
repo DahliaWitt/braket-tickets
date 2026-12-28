@@ -98,16 +98,21 @@ export function estimateRefundedAmountForTicketCount(args: {
   );
 }
 
-export function calculateRefundableAmountFromTicketCount(args: {
-  totalAmount: number;
-  refundableTicketCount: number;
-  totalTicketCount: number;
-}): number {
-  return estimateRefundedAmountForTicketCount({
-    totalAmount: args.totalAmount,
-    refundedTicketCount: args.refundableTicketCount,
-    totalTicketCount: args.totalTicketCount,
-  });
+/**
+ * What one ticket is worth, by its position in the order. The shares add up to
+ * the order total, whichever tickets are refunded or resold first.
+ */
+export function calculateTicketShareCents(
+  order: {amountCents: number; quantity: number},
+  ticketIndex: number,
+): number {
+  const totalForFirst = (count: number) =>
+    estimateRefundedAmountForTicketCount({
+      totalAmount: order.amountCents,
+      refundedTicketCount: count,
+      totalTicketCount: order.quantity,
+    });
+  return totalForFirst(ticketIndex + 1) - totalForFirst(ticketIndex);
 }
 
 export function calculateRetainedPlatformFeeCents(
