@@ -1,6 +1,7 @@
 export const MAX_EVENT_TITLE_LENGTH = 200;
 export const MAX_TICKET_REMINDER_SUBJECT_LENGTH = 200;
 export const MAX_TICKET_REMINDER_MESSAGE_LENGTH = 5000;
+export const MAX_ANSWER_STRING_LENGTH = 10_000;
 
 /**
  * Maximum UTF-8 byte length of a serialized ProseMirror-JSON rich email body

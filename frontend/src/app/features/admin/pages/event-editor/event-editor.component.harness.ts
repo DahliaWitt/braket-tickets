@@ -432,8 +432,10 @@ export class EventEditorHarness extends ComponentHarness {
   }
 
   async isLoading() {
-    const loader = await this.locatorForOptional('.animate-spin')();
-    return !!loader;
+    const loader = await this.locatorForOptional(
+      '[data-testid="editor-loading"]',
+    )();
+    return loader !== null;
   }
 
   async getErrorText() {

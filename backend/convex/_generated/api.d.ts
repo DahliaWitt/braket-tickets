@@ -3292,6 +3292,12 @@ export declare const api: {
         },
         Id<"magic_link_redemption_log">
       >;
+      seedRedemptionWithoutOrganizer: FunctionReference<
+        "mutation",
+        "public",
+        { magicLinkId: Id<"magic_links">; userId: Id<"users"> },
+        Id<"magic_link_redemption_log">
+      >;
     };
     marketing: {
       seedAddressMarketingPreference: FunctionReference<
@@ -5128,6 +5134,20 @@ export declare const internal: {
       },
       any
     >;
+    backfillMagicLinkRedemptionOrganizers: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillMagicLinkTokenDigests: FunctionReference<
       "mutation",
       "internal",
@@ -5156,6 +5176,20 @@ export declare const internal: {
       },
       any
     >;
+    backfillMarketingEmailShardedStats: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillUserMarketingUnsubscribeTokenDigests: FunctionReference<
       "mutation",
       "internal",
@@ -5171,6 +5205,20 @@ export declare const internal: {
       any
     >;
     clearLegacyUserEmailChangeTokens: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    repairMagicLinkDirectoryLabels: FunctionReference<
       "mutation",
       "internal",
       {

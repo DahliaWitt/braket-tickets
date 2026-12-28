@@ -132,13 +132,9 @@ export interface AddGuestDialogResult {
 })
 export class AddGuestDialogComponent {
   private readonly dialogRef =
-    inject<
-      BraDialogRef<
-        AddGuestDialogComponent,
-        AddGuestDialogResult,
-        AddGuestDialogData
-      >
-    >(BraDialogRef);
+    inject<BraDialogRef<AddGuestDialogComponent, AddGuestDialogResult>>(
+      BraDialogRef,
+    );
   private readonly data = inject<AddGuestDialogData>(BRA_MODAL_DATA);
 
   // `data` is injected once and never mutates, so edit-mode is a static value.

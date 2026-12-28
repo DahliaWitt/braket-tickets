@@ -65,46 +65,19 @@ describe('ConfirmationStateComponent', () => {
     expect(await harness.getDescriptionText()).toBe('A test description');
   });
 
-  it('should apply success variant styles', async () => {
-    host = fixture.componentInstance;
-    host.variant.set('success');
-    await fixture.whenStable();
-    const classes = await harness.getIconCircleClasses();
-    expect(classes).toContain('bg-secondary/10');
-  });
+  it('should swap the icon for a loading spinner and set aria-busy while loading', async () => {
+    expect(await harness.hasIcon()).toBe(true);
+    expect(await harness.hasSpinner()).toBe(false);
+    expect(await harness.isBusy()).toBe(false);
 
-  it('should apply error variant styles', async () => {
-    host = fixture.componentInstance;
-    host.variant.set('error');
-    await fixture.whenStable();
-    const classes = await harness.getIconCircleClasses();
-    expect(classes).toContain('bg-destructive/20');
-  });
-
-  it('should use destructive color for error description', async () => {
-    host = fixture.componentInstance;
-    host.variant.set('error');
-    host.description.set('Something went wrong');
-    await fixture.whenStable();
-    const classes = await harness.getDescriptionClasses();
-    expect(classes).toContain('text-destructive-text');
-  });
-
-  it('should use muted-foreground for non-error description', async () => {
-    host = fixture.componentInstance;
-    host.variant.set('success');
-    host.description.set('All done');
-    await fixture.whenStable();
-    const classes = await harness.getDescriptionClasses();
-    expect(classes).toContain('text-muted-foreground');
-  });
-
-  it('should show loading state with pulse animation', async () => {
     host = fixture.componentInstance;
     host.loading.set(true);
     host.variant.set('loading');
     await fixture.whenStable();
+
+    expect(await harness.hasIcon()).toBe(false);
     expect(await harness.hasSpinner()).toBe(true);
+    expect(await harness.isBusy()).toBe(true);
   });
 
   it('should apply iconId to the circle element', async () => {

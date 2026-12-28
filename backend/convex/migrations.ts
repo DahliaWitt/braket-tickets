@@ -4,6 +4,9 @@ import type {DataModel} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
 import {normalizeEmailOrNull} from './lib/validation';
 import {getEventCheckInCount} from './lib/events/check_in_counter';
+import {reconcileShardedMarketingEmailStats} from './lib/marketing_emails/stats_counter';
+import {summarizeMarketingDeliveryStats} from './lib/marketing_emails/tracking';
+import {hasOrganizerMagicLinkRedemption} from './lib/users/organizer_directory';
 import {resolveEventTicketTiers} from './lib/events/ticket_tiers';
 import {validateTicketTiers} from '@shared/domain/ticket-tier';
 import {calculateTicketTierCounts} from './lib/orders/inventory_reconciliation';
@@ -266,12 +269,65 @@ export const backfillEventCheckedInCount = migrations.define({
 });
 
 /**
+ * Reconciles `@convex-dev/sharded-counter` for `eventMarketingEmails` against
+ * the durable `marketingEmailDeliveries` ledger. One campaign per transaction;
+ * idempotent and safe to re-run with `{reset: true}` as a drift repair task.
+ */
+export const backfillMarketingEmailShardedStats = migrations.define({
+  table: 'eventMarketingEmails',
+  batchSize: 1,
+  migrateOne: async (ctx, email) => {
+    const exactStats = await summarizeMarketingDeliveryStats(ctx.db, email._id);
+    await reconcileShardedMarketingEmailStats(ctx, email._id, exactStats);
+    return {};
+  },
+});
+
+/**
+ * Copies each redeemed link's community onto its redemption row, so the member
+ * list can look attribution up by user and community. Rows whose link no longer
+ * exists stay unset.
+ */
+export const backfillMagicLinkRedemptionOrganizers = migrations.define({
+  table: 'magic_link_redemption_log',
+  migrateOne: async (ctx, redemption) => {
+    if (redemption.organizerId !== undefined) return {};
+    const link = await ctx.db.get('magic_links', redemption.magicLinkId);
+    return link ? {organizerId: link.organizerId} : {};
+  },
+});
+
+/**
+ * Corrects member-list rows saved as `direct_member` for people who redeemed
+ * one of the community's magic links. Saved labels are not recomputed on read.
+ * Run after `backfillMagicLinkRedemptionOrganizers` so each check is a single
+ * indexed lookup.
+ */
+export const repairMagicLinkDirectoryLabels = migrations.define({
+  table: 'organizer_user_directory',
+  migrateOne: async (ctx, entry) => {
+    if (entry.communityAccessSource !== 'direct_member') return {};
+    const redeemedMagicLink = await hasOrganizerMagicLinkRedemption(
+      ctx,
+      entry.organizerId,
+      entry.userId,
+    );
+    return redeemedMagicLink
+      ? {communityAccessSource: 'magic_link' as const}
+      : {};
+  },
+});
+
+/**
  * Safe, idempotent migrations run automatically after `pnpm convex deploy`
  * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
  * tracks completion per migration, so subsequent deploys skip finished entries.
  */
 export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillEventCheckedInCount,
+  internal.migrations.backfillMarketingEmailShardedStats,
+  internal.migrations.backfillMagicLinkRedemptionOrganizers,
+  internal.migrations.repairMagicLinkDirectoryLabels,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */

@@ -16,6 +16,23 @@ function nonBlankOrNull(value: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/**
+ * Returns the structured object payload from a `ConvexError`, or `null` when
+ * `error` is not a `ConvexError` or its `data` is not a record.
+ *
+ * Production Convex redacts `error.message` to "Server Error", so client code
+ * inspects fields such as `code` or `fieldName` from this payload.
+ */
+export function getConvexErrorData(
+  error: unknown,
+): Record<string, unknown> | null {
+  if (!(error instanceof ConvexError)) {
+    return null;
+  }
+
+  return isRecord(error.data) ? error.data : null;
+}
+
 export function extractConvexErrorMessage(error: unknown): string | null {
   if (!(error instanceof ConvexError)) {
     return null;

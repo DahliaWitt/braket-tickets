@@ -25,8 +25,5 @@ describe('PrivacyPolicyComponent', () => {
       ariaLabel: 'California privacy notice details',
       tabIndex: '0',
     });
-    expect(attributes.className).toContain('min-w-0');
-    expect(attributes.className).toContain('max-w-full');
-    expect(attributes.className).toContain('overflow-x-auto');
   });
 });

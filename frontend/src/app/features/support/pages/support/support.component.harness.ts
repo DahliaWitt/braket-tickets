@@ -14,8 +14,6 @@ export class SupportComponentHarness extends ComponentHarness {
   );
   private getMainHeading = this.locatorForOptional('h1');
   private getAllH2s = this.locatorForAll('h2');
-  private getFadeInContainer = this.locatorForOptional('.fade-in');
-  private getCardSections = this.locatorForAll('.border-border');
 
   /** Whether the "EMAIL SUPPORT" button is present. */
   async isEmailSupportButtonVisible(): Promise<boolean> {
@@ -47,14 +45,6 @@ export class SupportComponentHarness extends ComponentHarness {
 
   async getH2Count(): Promise<number> {
     return (await this.getAllH2s()).length;
-  }
-
-  async hasFadeInContainer(): Promise<boolean> {
-    return (await this.getFadeInContainer()) !== null;
-  }
-
-  async getCardSectionCount(): Promise<number> {
-    return (await this.getCardSections()).length;
   }
 
   async getHostText(): Promise<string> {

@@ -1,29 +1,14 @@
-import {ConvexError} from 'convex/values';
+import {getConvexErrorData} from '@/core/utils/error-message.utils';
 
 // LINT.IfChange
 /** Must match MANAGEMENT_DATA_TOO_LARGE_CODE in backend/convex/lib/management_limits.ts */
 export const MANAGEMENT_DATA_TOO_LARGE_CODE = 'MANAGEMENT_DATA_TOO_LARGE';
 // LINT.ThenChange("../../../../../../backend/convex/lib/management_limits.ts")
 
-function getStructuredConvexErrorData(
-  error: unknown,
-): Record<string, unknown> | null {
-  if (!(error instanceof ConvexError)) {
-    return null;
-  }
-
-  const data: unknown = Reflect.get(error, 'data');
-  if (typeof data !== 'object' || data === null) {
-    return null;
-  }
-
-  return data as Record<string, unknown>;
-}
-
 export function getManagementDataTooLargeMessage(
   error: unknown,
 ): string | null {
-  const data = getStructuredConvexErrorData(error);
+  const data = getConvexErrorData(error);
   if (!data || data['code'] !== MANAGEMENT_DATA_TOO_LARGE_CODE) {
     return null;
   }
@@ -41,7 +26,7 @@ const MANAGEMENT_ACCESS_DENIED_MESSAGE =
 export function getManagementAccessDeniedMessage(
   error: unknown,
 ): string | null {
-  const data = getStructuredConvexErrorData(error);
+  const data = getConvexErrorData(error);
   return data?.['code'] === 'FORBIDDEN'
     ? MANAGEMENT_ACCESS_DENIED_MESSAGE
     : null;

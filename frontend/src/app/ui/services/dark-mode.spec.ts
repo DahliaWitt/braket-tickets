@@ -224,18 +224,28 @@ describe('BraDarkMode', () => {
       );
     });
 
-    it('should apply dark class when toggling to dark', () => {
-      service = setupService({storedTheme: EDarkModes.LIGHT});
-      vi.clearAllMocks();
-
-      service.toggleTheme(EDarkModes.DARK);
+    it('applies dark and returns to system light when storage is blocked', () => {
+      service = setupService({systemPrefersDark: false});
+      vi.mocked(localStorage.getItem).mockImplementation(() => {
+        throw new Error('Read blocked');
+      });
+      vi.mocked(localStorage.setItem).mockImplementation(() => {
+        throw new Error('Write blocked');
+      });
 
       const html = mockDocument.documentElement;
-      expect(html.classList.toggle).toHaveBeenCalledWith('dark', true);
-      expect(html.setAttribute).toHaveBeenCalledWith(
+      service.toggleTheme(EDarkModes.DARK);
+      expect(service.themeMode()).toBe(EDarkModes.DARK);
+      expect(html.style.colorScheme).toBe(EDarkModes.DARK);
+      expect(html.classList.toggle).toHaveBeenLastCalledWith('dark', true);
+      expect(html.setAttribute).toHaveBeenLastCalledWith(
         'data-theme',
         EDarkModes.DARK,
       );
+
+      service.toggleTheme(EDarkModes.SYSTEM);
+      expect(service.themeMode()).toBe(EDarkModes.LIGHT);
+      expect(html.style.colorScheme).toBe(EDarkModes.LIGHT);
     });
 
     it('should remove dark class when toggling to light', () => {
@@ -253,11 +263,15 @@ describe('BraDarkMode', () => {
     });
 
     it('should add system listener when toggling to system', () => {
-      service = setupService({storedTheme: EDarkModes.DARK});
-      vi.clearAllMocks();
+      service = setupService({storedTheme: EDarkModes.LIGHT});
+      mockMediaQueryList.matches = true;
 
       service.toggleTheme(EDarkModes.SYSTEM);
 
+      expect(service.themeMode()).toBe(EDarkModes.DARK);
+      expect(mockDocument.documentElement.style.colorScheme).toBe(
+        EDarkModes.DARK,
+      );
       expect(mockMediaQueryList.addEventListener).toHaveBeenCalledWith(
         'change',
         expect.any(Function),
@@ -288,7 +302,6 @@ describe('BraDarkMode', () => {
 
     it('should return LIGHT from themeMode when not in browser', () => {
       service = setupService({isBrowser: false});
-      // SSR defaults to light (isDarkMode returns false)
       expect(service.themeMode()).toBe(EDarkModes.LIGHT);
     });
   });

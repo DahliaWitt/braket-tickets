@@ -9,9 +9,6 @@ export class BroadcastEmailTabComponentHarness extends ComponentHarness {
   );
   private getMessageEditor = this.locatorFor(RichTextEditorHarness);
   private getSendButton = this.locatorFor('[data-testid="send-broadcast"]');
-  private getComposeCard = this.locatorFor(
-    '[data-testid="broadcast-email-card"]',
-  );
   private getRecipientCountEl = this.locatorForOptional(
     '[data-testid="broadcast-recipient-count"]',
   );
@@ -158,23 +155,5 @@ export class BroadcastEmailTabComponentHarness extends ComponentHarness {
     } catch {
       return false;
     }
-  }
-
-  async usesEmailCardSpacingContract(): Promise<boolean> {
-    const host = await this.host();
-    const composeCard = await this.getComposeCard();
-    const historyCard = await this.getHistoryCard();
-    const spacingClasses = ['py-0', '[&>[data-slot=card-content]]:p-6'];
-
-    return (
-      (await host.hasClass('block')) &&
-      (
-        await Promise.all(
-          [composeCard, historyCard].flatMap((card) =>
-            spacingClasses.map((className) => card.hasClass(className)),
-          ),
-        )
-      ).every(Boolean)
-    );
   }
 }

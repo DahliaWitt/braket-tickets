@@ -4,10 +4,8 @@ import {
   computed,
   inject,
 } from '@angular/core';
-import {toast} from 'ngx-sonner';
-
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
-import {logger} from '@/utils/logger';
+import {copyWithToast} from '@/utils/clipboard';
 import {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
 import {BRA_MODAL_DATA} from '@ui/components/composites/dialog/dialog.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -98,12 +96,10 @@ export class PlatformContactDialogComponent {
   }
 
   async copyEmail(): Promise<void> {
-    try {
-      await this.browser.writeClipboardText(this.data.email);
-      toast.success('email copied');
-    } catch (error) {
-      logger.error('Failed to copy email', error);
-      toast.error("couldn't copy email, try again");
-    }
+    await copyWithToast(this.browser, this.data.email, {
+      successMessage: 'email copied',
+      errorMessage: "couldn't copy email, try again",
+      logMessage: 'Failed to copy email',
+    });
   }
 }
