@@ -70,31 +70,33 @@ export const ticketDocValidator = v.object({
 });
 
 /**
- * Ticket fields returned to clients, plus the guest email joined at read time.
- * Lists each field on purpose: a new column stays private until it is added
- * here.
+ * Ticket columns returned to clients. Lists each one on purpose: a new column
+ * stays private until it is added here.
  */
+export const publicTicketKeys = [
+  'userId',
+  'eventId',
+  'orderId',
+  'guestSessionId',
+  'guestEmailLower',
+  'status',
+  'tier',
+  'qrCode',
+  'checkedInAt',
+  'checkedInBy',
+  'rosterAttendeeName',
+  'rosterAttendeeNameLower',
+  'rosterEmail',
+  'rosterEmailLower',
+  'rosterCheckedInByName',
+  'rosterStatus',
+  'rosterIsActive',
+  'rosterSortKey',
+] satisfies (keyof typeof ticketFields)[];
+
+/** Public ticket shape, plus the guest email joined at read time. */
 export const publicTicketFields = {
   ...systemFields('tickets'),
-  ...pick(ticketFields, [
-    'userId',
-    'eventId',
-    'orderId',
-    'guestSessionId',
-    'guestEmailLower',
-    'status',
-    'tier',
-    'qrCode',
-    'checkedInAt',
-    'checkedInBy',
-    'rosterAttendeeName',
-    'rosterAttendeeNameLower',
-    'rosterEmail',
-    'rosterEmailLower',
-    'rosterCheckedInByName',
-    'rosterStatus',
-    'rosterIsActive',
-    'rosterSortKey',
-  ]),
+  ...pick(ticketFields, publicTicketKeys),
   guestEmail: v.optional(v.string()),
 };
