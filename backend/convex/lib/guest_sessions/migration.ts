@@ -10,6 +10,8 @@ import {
   loadAllTicketsByGuestSession,
   magicLinkRedemptionsByGuestSessionQuery,
 } from '../../lib/indexed_loaders';
+import {batchGetDocuments} from '../batch_utils';
+import {recomputeOrganizerDirectoryRow} from '../users/organizer_directory';
 import {carryOverAddressMarketingPreferenceToUser} from '../marketing_emails/preferences';
 
 type SessionMigrationArgs = {
@@ -76,6 +78,24 @@ export async function migrateOneGuestSessionToUser(
       }),
     ),
   );
+
+  // The user now owns these redemptions, which can change their label in the
+  // member list. Conversion grants no membership, so only the user's own
+  // row in each community needs a refresh.
+  const redeemedLinks = await batchGetDocuments(
+    ctx,
+    'magic_links',
+    unmigratedRedemptions.map((redemption) => redemption.magicLinkId),
+  );
+  const redeemedOrganizerIds = new Set(
+    [...redeemedLinks.values()].map((link) => link.organizerId),
+  );
+  for (const organizerId of redeemedOrganizerIds) {
+    await recomputeOrganizerDirectoryRow(ctx, {
+      organizerId,
+      userId: args.userId,
+    });
+  }
 
   // Carry over address-level marketing signals without ever re-subscribing a
   // user. An address row defaults to optedIn:true on first send, so a blind
