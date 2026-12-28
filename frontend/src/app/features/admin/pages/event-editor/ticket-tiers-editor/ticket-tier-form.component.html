@@ -2,7 +2,7 @@
 <div class="space-y-2">
   <label
     [for]="ids().name"
-    class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+    class="block font-mono text-2xs tracking-wider text-muted-foreground lowercase"
     >tier name</label
   >
   <input
@@ -22,7 +22,7 @@
     <p
       [id]="ids().error"
       data-testid="ticket-tier-error"
-      class="text-xs text-destructive-text uppercase"
+      class="text-xs text-destructive-text lowercase"
     >
       {{ message }}
     </p>
@@ -47,7 +47,7 @@
     <div class="min-w-0 space-y-2 sm:col-span-2">
       <label
         [for]="ids().price"
-        class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+        class="block font-mono text-2xs tracking-wider text-muted-foreground lowercase"
         >price<span class="sr-only"> in dollars</span></label
       >
       <bra-input-affix leading="$">
@@ -69,7 +69,7 @@
         <p
           [id]="ids().error"
           data-testid="ticket-tier-error"
-          class="text-xs text-destructive-text uppercase"
+          class="text-xs text-destructive-text lowercase"
         >
           {{ message }}
         </p>
@@ -79,7 +79,7 @@
     <div class="min-w-0 space-y-2">
       <label
         [for]="ids().min"
-        class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+        class="block font-mono text-2xs tracking-wider text-muted-foreground lowercase"
         >minimum<span class="sr-only"> in dollars</span></label
       >
       <bra-input-affix leading="$">
@@ -101,7 +101,7 @@
     <div class="min-w-0 space-y-2">
       <label
         [for]="ids().default"
-        class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+        class="block font-mono text-2xs tracking-wider text-muted-foreground lowercase"
         >default<span class="sr-only">
           in dollars, where checkout starts, optional</span
         ></label
@@ -125,7 +125,7 @@
     <div class="min-w-0 space-y-2">
       <label
         [for]="ids().max"
-        class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+        class="block font-mono text-2xs tracking-wider text-muted-foreground lowercase"
         >maximum<span class="sr-only"> in dollars, optional</span></label
       >
       <bra-input-affix leading="$">
@@ -148,7 +148,7 @@
   <div class="min-w-0 space-y-2">
     <label
       [for]="ids().limit"
-      class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+      class="block font-mono text-2xs tracking-wider text-muted-foreground lowercase"
       >tier limit</label
     >
     <input
@@ -170,7 +170,7 @@
   <p
     [id]="ids().error"
     data-testid="ticket-tier-error"
-    class="mt-2 text-xs text-destructive-text uppercase"
+    class="mt-2 text-xs text-destructive-text lowercase"
   >
     {{ message }}
   </p>
@@ -197,7 +197,7 @@
     @if (tier().pricingKind === 'range') {
       <div class="flex items-baseline justify-between gap-4">
         <span
-          class="font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-wider text-muted-foreground lowercase"
           aria-hidden="true"
           >buyers pay</span
         >
@@ -213,7 +213,7 @@
             <span
               [id]="ids().error"
               data-testid="ticket-tier-error"
-              class="uppercase"
+              class="lowercase"
               >{{ message }}</span
             >
           } @else {
@@ -225,7 +225,7 @@
     @if (take(); as amount) {
       <div class="flex items-baseline justify-between gap-4">
         <span
-          class="font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-wider text-muted-foreground lowercase"
           aria-hidden="true"
           >you get</span
         >
@@ -349,7 +349,7 @@
     <p
       [id]="ids().error"
       data-testid="ticket-tier-error"
-      class="mt-2 text-xs text-destructive-text uppercase"
+      class="mt-2 text-xs text-destructive-text lowercase"
     >
       {{ message }}
     </p>
@@ -361,7 +361,7 @@
       <div class="flex items-baseline justify-between gap-4">
         <label
           [for]="ids().details"
-          class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+          class="block font-mono text-2xs tracking-wider text-muted-foreground lowercase"
           >details, shown once a buyer picks this tier</label
         >
         <span
@@ -393,7 +393,7 @@
         <p
           [id]="ids().error"
           data-testid="ticket-tier-error"
-          class="text-xs text-destructive-text uppercase"
+          class="text-xs text-destructive-text lowercase"
         >
           {{ message }}
         </p>
@@ -447,7 +447,7 @@
     type="button"
     data-testid="ticket-tier-done"
     (click)="done.emit()"
-    class="bg-foreground font-mono text-xs tracking-widest text-background uppercase hover:bg-foreground/90"
+    class="bg-foreground font-mono text-xs tracking-widest text-background lowercase hover:bg-foreground/90"
   >
     [ done ]
   </button>

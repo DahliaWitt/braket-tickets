@@ -145,7 +145,7 @@ const STORY_PURCHASES: EventManagementPurchase[] = [
       <div class="mx-auto max-w-5xl space-y-4">
         <div class="space-y-1">
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             Event management
           </p>
@@ -190,7 +190,7 @@ class DialogGuestWorkflowStoryComponent {
       <div class="mx-auto max-w-6xl space-y-4">
         <div class="space-y-1">
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             Event management
           </p>

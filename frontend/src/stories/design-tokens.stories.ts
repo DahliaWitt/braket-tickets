@@ -28,7 +28,7 @@ interface TokenGroup {
                 [style.background-color]="'hsl(' + token.value + ')'"
               ></div>
               <span
-                class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+                class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
               >
                 {{ token.name }}
               </span>

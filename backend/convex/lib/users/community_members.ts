@@ -1,3 +1,4 @@
+import type {PaginationOptions} from 'convex/server';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {getLatestApplicationForOrganizer} from '../applications/read_models';
@@ -199,13 +200,37 @@ async function loadOrderedUsers(
   return users;
 }
 
+/**
+ * Pages newest members first. Authz reports `isDone: false` whenever it fills a
+ * page exactly, so this looks one member ahead. Without that, a community whose
+ * size is a multiple of the page size offers a "load more" that loads nothing.
+ */
+async function paginateNewestMembers(
+  ctx: MemberQueryCtx,
+  organizerId: Id<'organizers'>,
+  paginationOpts: PaginationOptions,
+) {
+  const result = await paginateOrganizerMembers(
+    ctx,
+    organizerId,
+    paginationOpts,
+    'desc',
+  );
+  if (result.isDone) return result;
+
+  const next = await paginateOrganizerMembers(
+    ctx,
+    organizerId,
+    {cursor: result.continueCursor, numItems: 1},
+    'desc',
+  );
+  return {...result, isDone: next.isDone && next.page.length === 0};
+}
+
 export async function loadDirectCommunityMemberPage(
   ctx: MemberQueryCtx,
   organizerId: Id<'organizers'>,
-  paginationOpts: {
-    numItems: number;
-    cursor: string | null;
-  },
+  paginationOpts: PaginationOptions,
 ): Promise<UserApplicationPage> {
   if (paginationOpts.numItems <= 0) {
     return {
@@ -215,12 +240,7 @@ export async function loadDirectCommunityMemberPage(
     };
   }
 
-  const result = await paginateOrganizerMembers(
-    ctx,
-    organizerId,
-    paginationOpts,
-    'desc',
-  );
+  const result = await paginateNewestMembers(ctx, organizerId, paginationOpts);
   const users = await loadOrderedUsers(
     ctx,
     result.page.map((entry) => entry.userId),
@@ -238,10 +258,7 @@ export async function loadSharedCommunityMemberPage(
   ctx: MemberQueryCtx,
   organizerId: Id<'organizers'>,
   trustedOrganizerId: Id<'organizers'>,
-  paginationOpts: {
-    numItems: number;
-    cursor: string | null;
-  },
+  paginationOpts: PaginationOptions,
 ): Promise<UserApplicationPage> {
   if (paginationOpts.numItems <= 0) {
     return {
@@ -259,11 +276,10 @@ export async function loadSharedCommunityMemberPage(
     return EMPTY_USER_APPLICATION_PAGE;
   }
 
-  const result = await paginateOrganizerMembers(
+  const result = await paginateNewestMembers(
     ctx,
     trustedOrganizerId,
     paginationOpts,
-    'desc',
   );
   const users = await loadOrderedUsers(
     ctx,

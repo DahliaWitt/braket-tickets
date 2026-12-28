@@ -303,7 +303,7 @@ export class CommunityAdminHarness extends ComponentHarness {
     '[data-testid="magic-link-past-card"]',
   );
 
-  /** Clicks the Active or Past filter pill. */
+  /** Clicks the Current or Past filter. */
   async setMagicLinksFilter(filter: 'active' | 'past'): Promise<void> {
     const el =
       filter === 'active'

@@ -94,10 +94,10 @@
           >
             {{ data.event.title }}
           </h1>
-          <p class="font-mono text-sm text-muted-foreground">
+          <p class="font-mono text-sm text-muted-foreground lowercase">
             {{ data.event.date | eventDate: 'fullDate' }}
             @if (data.event.location) {
-              <span class="text-muted-foreground">
+              <span class="text-muted-foreground normal-case">
                 • {{ data.event.location }}</span
               >
             }
@@ -233,32 +233,48 @@
       <z-card class="border-border bg-card/80">
         <div class="space-y-4">
           <p
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Ticket Tiers
           </p>
-          <div class="grid grid-cols-1 gap-3 text-sm">
+          <div class="space-y-3">
             @for (tier of data.tierBreakdown; track tier.tierId) {
-              <div
-                class="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-                data-testid="ticket-tier-row"
-              >
-                <span
-                  class="min-w-0 truncate font-mono text-xs text-muted-foreground uppercase"
-                  data-testid="ticket-tier-name"
-                  [attr.title]="tier.name"
-                  >{{ tier.name }}</span
-                >
-                <span
-                  class="shrink-0 font-display text-lg text-foreground"
-                  data-testid="ticket-tier-sold"
-                  >{{ tier.ticketCount }}
-                  @if (tier.limit !== undefined) {
-                    <span class="text-muted-foreground">
-                      / {{ tier.limit }}</span
+              <div data-testid="ticket-tier-row">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span
+                    class="min-w-0 truncate font-mono text-xs text-foreground lowercase"
+                    data-testid="ticket-tier-name"
+                    [attr.title]="tier.name"
+                    >{{ tier.name }}</span
+                  >
+                  <span
+                    class="shrink-0 font-display text-lg leading-none text-foreground tabular-nums"
+                    data-testid="ticket-tier-sold"
+                    >{{ tier.ticketCount }}
+                    @if (tier.limit !== undefined) {
+                      <span class="text-muted-foreground">
+                        / {{ tier.limit }}</span
+                      >
+                    }
+                  </span>
+                </div>
+                @if (tierTicketTotal() > 0) {
+                  <div class="mt-1.5 flex items-center gap-2">
+                    <div class="h-1 flex-1 bg-muted" aria-hidden="true">
+                      <div
+                        class="h-full bg-primary"
+                        [style.width.%]="
+                          (tier.ticketCount / tierTicketTotal()) * 100
+                        "
+                      ></div>
+                    </div>
+                    <span
+                      class="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums"
+                      >{{ tier.ticketCount / tierTicketTotal() | percent }} of
+                      sales</span
                     >
-                  }
-                </span>
+                  </div>
+                }
               </div>
             }
           </div>
@@ -268,7 +284,7 @@
       <z-card class="border-border bg-card/80">
         <div class="space-y-4">
           <p
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Purchases
           </p>
@@ -278,7 +294,7 @@
               data-testid="purchase-count"
               >{{ management.purchases().length }}</span
             >
-            <span class="font-mono text-xs text-muted-foreground uppercase"
+            <span class="font-mono text-xs text-muted-foreground lowercase"
               >Completed</span
             >
           </div>
@@ -293,7 +309,7 @@
           <div class="flex items-center justify-between">
             <div>
               <p
-                class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Checked In
               </p>
@@ -305,7 +321,7 @@
               </p>
             </div>
             <div
-              class="rounded-full border border-primary/30 bg-primary/30 px-3 py-1 font-mono text-sm text-foreground"
+              class="self-end font-display text-3xl font-bold text-primary tabular-nums"
               data-testid="check-in-percentage"
             >
               {{ management.checkInPercentage() }}%
@@ -335,7 +351,7 @@
         ngTab
         value="analytics"
         id="tab-analytics"
-        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-analytics"
       >
         Analytics
@@ -345,12 +361,12 @@
         ngTab
         value="buyers"
         id="tab-buyers"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-buyers"
       >
         Buyers
         <span
-          class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+          class="font-bold text-primary tabular-nums"
           data-testid="tab-buyers-count"
         >
           {{ management.purchases().length }}
@@ -361,12 +377,12 @@
         ngTab
         value="guests"
         id="tab-guests"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-guests"
       >
         Guests
         <span
-          class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+          class="font-bold text-primary tabular-nums"
           data-testid="tab-guests-count"
         >
           {{ management.guests().length }}
@@ -377,13 +393,13 @@
         ngTab
         value="resale"
         id="tab-resale"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-resale"
       >
         Resale
         @if (0 < resaleListingCount()) {
           <span
-            class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+            class="font-bold text-primary tabular-nums"
             data-testid="tab-resale-count"
           >
             {{ resaleListingCount() }}
@@ -395,7 +411,7 @@
         ngTab
         value="email"
         id="tab-email"
-        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-email"
       >
         Email

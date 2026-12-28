@@ -53,7 +53,7 @@ export const accordionTitleVariants = cva('min-w-0', {
   variants: {
     zVariant: {
       section:
-        'font-mono text-xs tracking-widest uppercase sm:w-28 sm:shrink-0',
+        'font-mono text-xs tracking-widest lowercase sm:w-28 sm:shrink-0',
       row: 'truncate font-display text-sm font-semibold',
     },
     open: {

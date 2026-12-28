@@ -809,7 +809,7 @@ describe('Users and direct community member listing', () => {
     )) as Id<'organizers'>;
 
     const memberIds: Id<'users'>[] = [];
-    for (let index = 0; index < 5; index += 1) {
+    for (let index = 0; index < 6; index += 1) {
       const userId = (await t.mutation(api.testing.users.createUserDirectly, {
         name: `Paged Member ${index}`,
         email: `paged-member-${index}@example.com`,
@@ -845,7 +845,8 @@ describe('Users and direct community member listing', () => {
     expect(firstPage.isDone).toBe(false);
     expect(secondPage.page).toHaveLength(2);
     expect(secondPage.isDone).toBe(false);
-    expect(thirdPage.page).toHaveLength(1);
+    // The list ends on a full page, so there is nothing more to load.
+    expect(thirdPage.page).toHaveLength(2);
     expect(thirdPage.isDone).toBe(true);
     expect(
       new Set(
@@ -854,6 +855,30 @@ describe('Users and direct community member listing', () => {
         ),
       ),
     ).toEqual(new Set(memberIds));
+
+    // Members change while both pages are open. A page fetched again with its
+    // end fixed must still stop where the next page starts.
+    const joinedLater = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Joined Later', email: 'joined-later@example.com'},
+    )) as Id<'users'>;
+    await addOrganizerMember(t, joinedLater, organizerId);
+    const pinnedFirstPage = await asAdmin.query(
+      api.users.profile.listWithApplications,
+      {
+        paginationOpts: {
+          numItems: 2,
+          cursor: null,
+          endCursor: firstPage.continueCursor,
+        },
+        organizerId,
+      },
+    );
+    expect(pinnedFirstPage.page.map((row) => row.user._id)).toEqual([
+      joinedLater,
+      ...firstPage.page.map((row) => row.user._id),
+    ]);
+    expect(pinnedFirstPage.continueCursor).toBe(firstPage.continueCursor);
   });
 
   it('lists a revoked-application user after they regain direct access via magic link', async () => {

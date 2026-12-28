@@ -2238,7 +2238,6 @@ describe('CommunityAdminSettingsComponent', () => {
       await harness.clickPlatformOrganizerToggle();
       await fixture.whenStable();
       expect(await harness.isPlatformOrganizerEnabled()).toBe(true);
-      expect(await harness.isPlatformOrganizerBadgeVisible()).toBe(true);
       expect(await harness.getPlatformOrganizerErrorText()).toBeNull();
     });
 

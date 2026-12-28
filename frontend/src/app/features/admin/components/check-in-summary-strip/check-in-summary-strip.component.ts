@@ -67,7 +67,7 @@ function formatHour(timestampMs: number): string {
           >{{ rateDisplay() }}</span
         >
         <span
-          class="mt-1 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="mt-1 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           CHECKED IN
         </span>
@@ -83,12 +83,12 @@ function formatHour(timestampMs: number): string {
             >{{ summary()?.checkedIn ?? 0 }}</span
           >
           <span
-            class="mt-0.5 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="mt-0.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             of {{ summary()?.totalActive ?? 0 }}
           </span>
           <span
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
             >SCANNED</span
           >
         </div>
@@ -111,7 +111,7 @@ function formatHour(timestampMs: number): string {
             >
           }
           <span
-            class="mt-0.5 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="mt-0.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             LAST SCAN
           </span>
@@ -122,7 +122,7 @@ function formatHour(timestampMs: number): string {
           <div class="flex flex-col items-center justify-center px-5 py-2">
             @if (postMortem()?.peakHourStartsAt) {
               <span
-                class="font-mono text-sm text-foreground tabular-nums"
+                class="font-mono text-sm text-foreground lowercase tabular-nums"
                 data-testid="checkin-peak-hour"
                 aria-label="Peak check-in hour"
                 >{{ formatHour(postMortem()!.peakHourStartsAt!) }}</span
@@ -139,7 +139,7 @@ function formatHour(timestampMs: number): string {
               >
             }
             <span
-              class="mt-0.5 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+              class="mt-0.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
             >
               PEAK HOUR
             </span>

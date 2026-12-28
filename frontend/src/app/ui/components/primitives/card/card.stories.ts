@@ -1,7 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/angular-vite';
 import {argsToTemplate} from '@storybook/angular-vite';
 
-import {ZardBadgeComponent} from '@ui/components/primitives/badge/badge.component';
+import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from './card.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -65,22 +65,22 @@ export const AdminSection: Story = {
       >
         <div class="grid gap-3 sm:grid-cols-3">
           <div class="rounded-lg border border-border/60 bg-muted/40 p-4">
-            <p class="text-2xs font-mono uppercase tracking-widest text-muted-foreground">Sold</p>
+            <p class="text-2xs font-mono lowercase tracking-widest text-muted-foreground">Sold</p>
             <p class="mt-2 font-display text-2xl text-foreground">72</p>
           </div>
           <div class="rounded-lg border border-border/60 bg-muted/40 p-4">
-            <p class="text-2xs font-mono uppercase tracking-widest text-muted-foreground">Checked in</p>
+            <p class="text-2xs font-mono lowercase tracking-widest text-muted-foreground">Checked in</p>
             <p class="mt-2 font-display text-2xl text-success">55</p>
           </div>
           <div class="rounded-lg border border-border/60 bg-muted/40 p-4">
-            <p class="text-2xs font-mono uppercase tracking-widest text-muted-foreground">Pending</p>
+            <p class="text-2xs font-mono lowercase tracking-widest text-muted-foreground">Pending</p>
             <p class="mt-2 font-display text-2xl text-warning">17</p>
           </div>
         </div>
 
         <div class="mt-6 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-2xs font-mono uppercase tracking-widest text-muted-foreground">
+            <span class="text-2xs font-mono lowercase tracking-widest text-muted-foreground">
               Capacity
             </span>
             <span class="text-2xs font-mono text-muted-foreground">72 / 100</span>
@@ -89,7 +89,7 @@ export const AdminSection: Story = {
         </div>
 
         <div card-footer class="w-full pt-2">
-          <p class="text-xs font-mono uppercase tracking-widest text-muted-foreground">
+          <p class="text-xs font-mono lowercase tracking-widest text-muted-foreground">
             Updated 5 minutes ago
           </p>
         </div>
@@ -121,12 +121,12 @@ export const ProductCallout: Story = {
         <div class="space-y-4">
           <div class="flex items-end justify-between gap-4">
             <div class="space-y-1">
-              <p class="text-2xs font-mono uppercase tracking-widest text-muted-foreground">
+              <p class="text-2xs font-mono lowercase tracking-widest text-muted-foreground">
                 General admission
               </p>
               <p class="font-display text-3xl text-foreground">$35</p>
             </div>
-            <z-badge zType="secondary" zShape="pill">Members only</z-badge>
+            <bra-status-badge status="secondary">Members only</bra-status-badge>
           </div>
           <p class="text-sm text-muted-foreground">
             This mirrors the product-facing cards used in tickets and checkout, where the card
@@ -147,7 +147,7 @@ export const ProductCallout: Story = {
     `,
     moduleMetadata: {
       imports: [
-        ZardBadgeComponent,
+        BraStatusBadgeComponent,
         ZardButtonComponent,
         ZardCardComponent,
         ZardIconComponent,
@@ -176,15 +176,12 @@ export const ContentOnly: Story = {
           <p class="text-sm text-muted-foreground">
             The vetting application is under review and no action is available yet.
           </p>
-          <div class="flex flex-wrap gap-2">
-            <z-badge zType="secondary" zShape="pill">Under review</z-badge>
-            <z-badge zType="outline">Awaiting approval</z-badge>
-          </div>
+          <bra-status-badge status="warning">Awaiting approval</bra-status-badge>
         </div>
       </z-card>
     `,
     moduleMetadata: {
-      imports: [ZardBadgeComponent, ZardCardComponent],
+      imports: [BraStatusBadgeComponent, ZardCardComponent],
     },
   }),
   parameters: {

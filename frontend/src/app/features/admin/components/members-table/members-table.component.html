@@ -7,7 +7,7 @@
     [attr.aria-pressed]="memberFilter() === 'ours'"
     (click)="setMemberFilter('ours')"
     data-testid="filter-ours"
-    [class]="'font-mono text-xs tracking-widest'"
+    [class]="'font-mono text-xs tracking-widest lowercase'"
   >
     OURS
   </button>
@@ -19,7 +19,7 @@
     (click)="setMemberFilter('shared')"
     data-testid="filter-shared"
     [class]="
-      'font-mono text-xs tracking-widest' +
+      'font-mono text-xs tracking-widest lowercase' +
       (memberFilter() === 'shared'
         ? ' border-none bg-primary text-primary-foreground hover:bg-primary/90'
         : '')
@@ -149,7 +149,7 @@
                     {{ member.user['email'] || 'No email' }}
                   </div>
                   <div
-                    class="mt-1 max-w-[200px] truncate font-mono text-2xs tracking-wider text-muted-foreground uppercase select-all"
+                    class="mt-1 max-w-[200px] truncate font-mono text-2xs tracking-wider text-muted-foreground lowercase select-all"
                   >
                     ID: {{ member.user._id }}
                   </div>
@@ -167,20 +167,21 @@
               <div class="space-y-3 text-sm">
                 <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2">
                   <span
-                    class="font-mono text-xs text-muted-foreground uppercase"
+                    class="font-mono text-xs text-muted-foreground lowercase"
                     >Joined:</span
                   >
-                  <span class="font-mono text-xs text-muted-foreground">{{
-                    member.user._creationTime | date: ADMIN_DATE
-                  }}</span>
+                  <span
+                    class="font-mono text-xs text-muted-foreground lowercase"
+                    >{{ member.user._creationTime | date: ADMIN_DATE }}</span
+                  >
 
                   <span
-                    class="font-mono text-xs text-muted-foreground uppercase"
+                    class="font-mono text-xs text-muted-foreground lowercase"
                     >Status:</span
                   >
                   <span
                     data-testid="member-status"
-                    class="flex flex-col gap-0.5 font-mono text-xs"
+                    class="flex flex-col gap-0.5 font-mono text-xs tracking-wider lowercase"
                   >
                     @if (hasCommunityAccess(member)) {
                       <span class="text-success">{{
@@ -209,7 +210,7 @@
                           member.application['status'] === 'revoked'
                         "
                       >
-                        {{ member.application['status'] | uppercase }}
+                        {{ member.application['status'] }}
                       </span>
                     } @else {
                       <span class="text-muted-foreground">NO APPLICATION</span>
@@ -223,7 +224,7 @@
                 @if (isSharedAccess(member)) {
                   <div
                     data-testid="shared-managed-via"
-                    class="rounded-sm border border-primary/20 bg-primary/5 px-3 py-2 font-mono text-2xs leading-relaxed tracking-widest text-muted-foreground uppercase"
+                    class="rounded-sm border border-primary/20 bg-primary/5 px-3 py-2 font-mono text-2xs leading-relaxed tracking-widest text-muted-foreground lowercase"
                   >
                     Managed via trusted community
                     @if (member.trustedViaOrganizerName) {
@@ -340,7 +341,9 @@
                 >
                   {{ member.user['name'] || 'Unknown' }}
                 </div>
-                <div class="truncate font-mono text-xs text-muted-foreground">
+                <div
+                  class="truncate font-mono text-xs font-normal text-muted-foreground"
+                >
                   {{ member.user['email'] || 'No email' }}
                 </div>
                 @if (member.isCommunityAdmin) {
@@ -361,11 +364,13 @@
           >
             <div>
               <div
-                class="mb-1 font-mono text-2xs text-muted-foreground uppercase"
+                class="mb-1 font-mono text-2xs text-muted-foreground lowercase"
               >
                 Status
               </div>
-              <div class="flex flex-col gap-0.5 font-mono text-foreground/80">
+              <div
+                class="flex flex-col gap-0.5 font-mono tracking-wider text-foreground/80 lowercase"
+              >
                 @if (hasCommunityAccess(member)) {
                   <span class="text-success">{{
                     getMemberStatusLabel(member)
@@ -393,7 +398,7 @@
                       member.application['status'] === 'revoked'
                     "
                   >
-                    {{ member.application['status'] | uppercase }}
+                    {{ member.application['status'] }}
                   </span>
                 } @else {
                   <span class="text-muted-foreground">NO APPLICATION</span>
@@ -408,7 +413,7 @@
             @if (isSharedAccess(member)) {
               <div
                 data-testid="shared-managed-via"
-                class="w-full rounded-sm border border-primary/20 bg-primary/5 px-3 py-2 font-mono text-2xs leading-relaxed tracking-widest text-muted-foreground uppercase"
+                class="w-full rounded-sm border border-primary/20 bg-primary/5 px-3 py-2 font-mono text-2xs leading-relaxed tracking-widest text-muted-foreground lowercase"
               >
                 Managed via trusted community
                 @if (member.trustedViaOrganizerName) {
@@ -490,7 +495,7 @@
       zType="outline"
       [zLoading]="isLoadingMore()"
       (click)="loadMore()"
-      class="h-12 min-w-[200px] font-mono text-xs tracking-widest"
+      class="h-12 min-w-[200px] font-mono text-xs tracking-widest lowercase"
     >
       @if (isLoadingMore()) {
         LOADING...

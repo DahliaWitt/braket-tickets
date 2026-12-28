@@ -46,6 +46,51 @@ function setOrganizerInput(
   fix.componentRef.setInput('organizerId', organizerId);
 }
 
+type OnUpdate = (
+  query: unknown,
+  args: unknown,
+  onData: (data: unknown) => void,
+  onError?: (error: Error) => void,
+) => () => void;
+
+/**
+ * Answers the member list with one complete page and hands every other query to
+ * `otherQueries`. Emits on a microtask like the real client: `injectQueries`
+ * ignores anything sent before `onUpdate` returns.
+ */
+function serveMembers(
+  convexMock: MockConvexClient,
+  membersFor: (args: {
+    source?: string;
+    trustedOrganizerId?: string;
+  }) => MemberWithApplication[],
+  otherQueries: OnUpdate = () => () => undefined,
+): void {
+  const onUpdate = vi.fn<OnUpdate>((query, args, onData, onError) => {
+    if (
+      !functionReferenceMatches(query, api.users.profile.listWithApplications)
+    ) {
+      return otherQueries(query, args, onData, onError);
+    }
+    queueMicrotask(() =>
+      onData({
+        page: membersFor(args as {source?: string}),
+        isDone: true,
+        continueCursor: '[]',
+      }),
+    );
+    return () => undefined;
+  });
+  convexMock.onUpdate = onUpdate;
+  convexMock.client.onUpdate = onUpdate;
+}
+
+function memberListCalls(convexMock: MockConvexClient) {
+  return convexMock.client.onUpdate.mock.calls.filter(([query]) =>
+    functionReferenceMatches(query, api.users.profile.listWithApplications),
+  );
+}
+
 type MockMembersService = Pick<MembersService, 'revokeMembership'>;
 type MockApplicationsService = Pick<
   ApplicationsService,
@@ -138,24 +183,8 @@ describe('AdminMembersTableComponent', () => {
       create: vi.fn(),
     };
 
-    const defaultLoadMore = vi.fn().mockReturnValue(false);
-    const membersLoad = vi
-      .fn()
-      .mockImplementation(
-        (_query, _args, _options, onData: (data: unknown) => void) => {
-          onData({
-            results: [mockMember, mockApprovedMember],
-            status: 'Exhausted',
-            loadMore: defaultLoadMore,
-          });
-          return () => {
-            // unsubscribe noop
-          };
-        },
-      );
     mockConvexClient = createMockConvexClient();
-    mockConvexClient.client.onPaginatedUpdate_experimental = membersLoad;
-    mockConvexClient.onPaginatedUpdate_experimental = membersLoad;
+    serveMembers(mockConvexClient, () => [mockMember, mockApprovedMember]);
 
     await TestBed.configureTestingModule({
       imports: [AdminMembersTableComponent],
@@ -175,10 +204,7 @@ describe('AdminMembersTableComponent', () => {
   });
 
   it('requests ours source by default', async () => {
-    const calls =
-      mockConvexClient.client.onPaginatedUpdate_experimental.mock.calls;
-    const lastCall = calls[calls.length - 1];
-    expect(lastCall[1]).toMatchObject({
+    expect(memberListCalls(mockConvexClient).at(-1)?.[1]).toMatchObject({
       organizerId: TEST_ORGANIZER_ID,
       source: 'ours',
     });
@@ -266,33 +292,16 @@ describe('AdminMembersTableComponent', () => {
         return () => undefined;
       },
     );
-    const sharedLoad = vi
-      .fn()
-      .mockImplementation(
-        (
-          _query: unknown,
-          args: {source?: string; trustedOrganizerId?: string},
-          _options: unknown,
-          onData: (data: unknown) => void,
-        ) => {
-          const results =
-            args.source === 'shared'
-              ? args.trustedOrganizerId === trustedOrgB
-                ? [sharedMemberB]
-                : [sharedMemberA]
-              : [mockApprovedMember];
-          onData({
-            results,
-            status: 'Exhausted',
-            loadMore: vi.fn().mockReturnValue(false),
-          });
-          return () => undefined;
-        },
-      );
-    sharedConvexMock.onUpdate = onUpdate;
-    sharedConvexMock.client.onUpdate = onUpdate;
-    sharedConvexMock.onPaginatedUpdate_experimental = sharedLoad;
-    sharedConvexMock.client.onPaginatedUpdate_experimental = sharedLoad;
+    serveMembers(
+      sharedConvexMock,
+      (args) => {
+        if (args.source !== 'shared') return [mockApprovedMember];
+        return args.trustedOrganizerId === trustedOrgB
+          ? [sharedMemberB]
+          : [sharedMemberA];
+      },
+      onUpdate,
+    );
 
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
@@ -353,46 +362,53 @@ describe('AdminMembersTableComponent', () => {
     fixture.componentRef.setInput('organizerId', 'org42');
     await fixture.whenStable();
 
-    const calls =
-      mockConvexClient.client.onPaginatedUpdate_experimental.mock.calls;
-    // The most recent call should include organizerId in args (args are resolved before being passed)
-    const lastCall = calls[calls.length - 1];
-    const resolvedArgs = lastCall[1] as Record<string, unknown>;
-    expect(resolvedArgs).toMatchObject({organizerId: 'org42'});
+    expect(memberListCalls(mockConvexClient).at(-1)?.[1]).toMatchObject({
+      organizerId: 'org42',
+    });
   });
 
   describe('loadMore error handling', () => {
-    it('should show error toast when loadMore fails', async () => {
-      let onErrorCallback: ((error: Error) => unknown) | undefined;
-      const loadMoreSpy = vi.fn().mockImplementation(() => {
-        onErrorCallback?.(new Error('Network error'));
-        return true;
-      });
-
+    it('shows one error toast when loadMore fails, then loads the page on retry', async () => {
       const paginationConvexMock: MockConvexClient = createMockConvexClient();
-      paginationConvexMock.client.onPaginatedUpdate_experimental = vi
-        .fn()
-        .mockImplementation(
-          (
-            _query,
-            _args,
-            _options,
-            onData: (data: unknown) => void,
-            onError: (error: Error) => unknown,
-          ) => {
-            onErrorCallback = onError;
-            onData({
-              results: [mockMember],
-              status: 'CanLoadMore',
-              loadMore: loadMoreSpy,
-            });
-            return () => {
-              // unsubscribe noop
-            };
-          },
-        );
-      paginationConvexMock.onPaginatedUpdate_experimental =
-        paginationConvexMock.client.onPaginatedUpdate_experimental;
+      let isOffline = false;
+      const onUpdate = vi.fn<OnUpdate>((query, args, onData, onError) => {
+        if (
+          functionReferenceMatches(
+            query,
+            api.users.profile.listWithApplications,
+          )
+        ) {
+          const {cursor} = (args as {paginationOpts: {cursor: string | null}})
+            .paginationOpts;
+          queueMicrotask(() => {
+            if (isOffline) {
+              onError?.(new Error('Network error'));
+              return;
+            }
+            onData(
+              cursor === null
+                ? {
+                    page: [mockApprovedMember],
+                    isDone: false,
+                    continueCursor: 'after-first',
+                  }
+                : {
+                    page: [
+                      {
+                        ...mockApprovedMember,
+                        user: {...mockApprovedMember.user, _id: 'u3'},
+                      },
+                    ],
+                    isDone: true,
+                    continueCursor: '[]',
+                  },
+            );
+          });
+        }
+        return () => undefined;
+      });
+      paginationConvexMock.onUpdate = onUpdate;
+      paginationConvexMock.client.onUpdate = onUpdate;
 
       // Create a new component with pagination-enabled initial load
       const paginationMock = {
@@ -420,13 +436,19 @@ describe('AdminMembersTableComponent', () => {
       // Wait for initial load (isDone: false, has cursor)
       await paginationFixture.whenStable();
 
-      // Now loadMore should trigger the mocked pagination error callback
+      isOffline = true;
       paginationComponent.loadMore();
+      await paginationFixture.whenStable();
 
-      expect(loadMoreSpy).toHaveBeenCalledWith(20);
-      expect(toastErrorSpy).toHaveBeenCalledWith(
+      expect(toastErrorSpy).toHaveBeenCalledExactlyOnceWith(
         expect.stringMatching(/failed to load more/i),
       );
+      expect(paginationComponent.members()).toHaveLength(1);
+
+      isOffline = false;
+      paginationComponent.loadMore();
+      await paginationFixture.whenStable();
+      expect(paginationComponent.members()).toHaveLength(2);
     });
   });
 
@@ -651,27 +673,7 @@ describe('AdminMembersTableComponent', () => {
     it('empty state: shows "NO MEMBERS FOUND" and zero rows when no members are returned', async () => {
       // Reconfigure convex to return empty results
       const emptyConvexMock = createMockConvexClient();
-      const emptyLoad = vi
-        .fn()
-        .mockImplementation(
-          (
-            _query: unknown,
-            _args: unknown,
-            _options: unknown,
-            onData: (data: unknown) => void,
-          ) => {
-            onData({
-              results: [],
-              status: 'Exhausted',
-              loadMore: vi.fn().mockReturnValue(false),
-            });
-            return () => {
-              // unsubscribe noop
-            };
-          },
-        );
-      emptyConvexMock.onPaginatedUpdate_experimental = emptyLoad;
-      emptyConvexMock.client.onPaginatedUpdate_experimental = emptyLoad;
+      serveMembers(emptyConvexMock, () => []);
 
       TestBed.resetTestingModule();
       await TestBed.configureTestingModule({
@@ -701,27 +703,10 @@ describe('AdminMembersTableComponent', () => {
 
     it('rejected applicant: row is excluded from member-management rows', async () => {
       const rejectedConvexMock = createMockConvexClient();
-      const rejectedLoad = vi
-        .fn()
-        .mockImplementation(
-          (
-            _query: unknown,
-            _args: unknown,
-            _options: unknown,
-            onData: (data: unknown) => void,
-          ) => {
-            onData({
-              results: [mockApprovedMember, mockRejectedMember],
-              status: 'Exhausted',
-              loadMore: vi.fn().mockReturnValue(false),
-            });
-            return () => {
-              // unsubscribe noop
-            };
-          },
-        );
-      rejectedConvexMock.onPaginatedUpdate_experimental = rejectedLoad;
-      rejectedConvexMock.client.onPaginatedUpdate_experimental = rejectedLoad;
+      serveMembers(rejectedConvexMock, () => [
+        mockApprovedMember,
+        mockRejectedMember,
+      ]);
 
       TestBed.resetTestingModule();
       await TestBed.configureTestingModule({
@@ -781,27 +766,7 @@ describe('AdminMembersTableComponent', () => {
       };
 
       const selfConvexMock = createMockConvexClient();
-      const selfLoad = vi
-        .fn()
-        .mockImplementation(
-          (
-            _query: unknown,
-            _args: unknown,
-            _options: unknown,
-            onData: (data: unknown) => void,
-          ) => {
-            onData({
-              results: [selfMember, otherMember],
-              status: 'Exhausted',
-              loadMore: vi.fn().mockReturnValue(false),
-            });
-            return () => {
-              // unsubscribe noop
-            };
-          },
-        );
-      selfConvexMock.onPaginatedUpdate_experimental = selfLoad;
-      selfConvexMock.client.onPaginatedUpdate_experimental = selfLoad;
+      serveMembers(selfConvexMock, () => [selfMember, otherMember]);
 
       TestBed.resetTestingModule();
       await TestBed.configureTestingModule({
@@ -848,27 +813,7 @@ describe('AdminMembersTableComponent', () => {
       };
 
       const noEmailConvexMock = createMockConvexClient();
-      const noEmailLoad = vi
-        .fn()
-        .mockImplementation(
-          (
-            _query: unknown,
-            _args: unknown,
-            _options: unknown,
-            onData: (data: unknown) => void,
-          ) => {
-            onData({
-              results: [noEmailMember],
-              status: 'Exhausted',
-              loadMore: vi.fn().mockReturnValue(false),
-            });
-            return () => {
-              // unsubscribe noop
-            };
-          },
-        );
-      noEmailConvexMock.onPaginatedUpdate_experimental = noEmailLoad;
-      noEmailConvexMock.client.onPaginatedUpdate_experimental = noEmailLoad;
+      serveMembers(noEmailConvexMock, () => [noEmailMember]);
 
       TestBed.resetTestingModule();
       await TestBed.configureTestingModule({
@@ -943,30 +888,7 @@ describe('AdminMembersTableComponent', () => {
     const trustedOrgId = 'trusted-org-1' as Id<'organizers'>;
     let searchCappedResponse = false;
 
-    /** Simulates server-side browse + searchMembers queries in the mock. */
-    function createResponsiveBrowseMock() {
-      return vi
-        .fn()
-        .mockImplementation(
-          (
-            _query: unknown,
-            args: {source?: 'ours' | 'shared'},
-            _options: unknown,
-            onData: (data: unknown) => void,
-          ) => {
-            onData({
-              results:
-                args.source === 'shared'
-                  ? sharedSearchMembers
-                  : directSearchMembers,
-              status: 'Exhausted',
-              loadMore: vi.fn().mockReturnValue(false),
-            });
-            return () => undefined;
-          },
-        );
-    }
-
+    /** Simulates the trust link and searchMembers queries in the mock. */
     function createResponsiveQueryMock() {
       return vi.fn().mockImplementation(
         (
@@ -1034,12 +956,12 @@ describe('AdminMembersTableComponent', () => {
       searchCappedResponse = false;
 
       searchConvexMock = createMockConvexClient();
-      const browseLoad = createResponsiveBrowseMock();
-      const queryLoad = createResponsiveQueryMock();
-      searchConvexMock.onPaginatedUpdate_experimental = browseLoad;
-      searchConvexMock.client.onPaginatedUpdate_experimental = browseLoad;
-      searchConvexMock.onUpdate = queryLoad;
-      searchConvexMock.client.onUpdate = queryLoad;
+      serveMembers(
+        searchConvexMock,
+        ({source}) =>
+          source === 'shared' ? sharedSearchMembers : directSearchMembers,
+        createResponsiveQueryMock(),
+      );
 
       TestBed.resetTestingModule();
       await TestBed.configureTestingModule({

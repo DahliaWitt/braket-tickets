@@ -149,7 +149,7 @@ function isPublishedEvent(value: unknown): value is PublishedEvent {
               class="w-full rounded border border-border px-3 py-2 font-mono text-sm text-foreground"
               data-testid="schedule-time"
             />
-            <p class="font-mono text-xs text-muted-foreground">
+            <p class="font-mono text-xs text-muted-foreground lowercase">
               Timezone: {{ userTimezone }}
             </p>
           </div>

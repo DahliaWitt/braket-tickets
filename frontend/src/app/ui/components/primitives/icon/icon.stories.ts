@@ -2,7 +2,7 @@ import type {Meta, StoryObj} from '@storybook/angular-vite';
 import {argsToTemplate} from '@storybook/angular-vite';
 
 import {ZardAlertComponent} from '../alert/alert.component';
-import {ZardBadgeComponent} from '../badge/badge.component';
+import {BraStatusBadgeComponent} from '../status-badge/status-badge.component';
 import {ZardButtonComponent} from '../button/button.component';
 
 import {ZardIconComponent} from './icon.component';
@@ -106,7 +106,7 @@ export const IconButtons: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Button composition
           </p>
           <h3 class="text-lg font-semibold">Pair icons with labels, or make the label the aria name</h3>
@@ -144,10 +144,10 @@ export const StatusIcons: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Status messaging
           </p>
-          <h3 class="text-lg font-semibold">Icons support alerts and chips when the label carries the meaning</h3>
+          <h3 class="text-lg font-semibold">Icons support alerts and status text when the label carries the meaning</h3>
         </div>
 
         <div class="grid gap-3 sm:grid-cols-2">
@@ -159,28 +159,28 @@ export const StatusIcons: Story = {
           />
 
           <div class="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-4">
-            <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
-              Event badge
+            <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
+              Event details
             </p>
-            <div class="flex flex-wrap gap-2">
-              <z-badge zType="success" zShape="pill">
+            <div class="flex flex-wrap gap-4">
+              <bra-status-badge status="success">
                 <span class="inline-flex items-center gap-1.5">
                   <z-icon zType="circle-check" zSize="sm" />
                   Verified
                 </span>
-              </z-badge>
-              <z-badge zType="outline" zShape="pill">
+              </bra-status-badge>
+              <bra-status-badge status="muted">
                 <span class="inline-flex items-center gap-1.5">
                   <z-icon zType="map-pin" zSize="sm" />
                   Brooklyn
                 </span>
-              </z-badge>
+              </bra-status-badge>
             </div>
           </div>
         </div>
       </div>
     `,
-    moduleMetadata: {imports: [ZardAlertComponent, ZardBadgeComponent]},
+    moduleMetadata: {imports: [ZardAlertComponent, BraStatusBadgeComponent]},
   }),
   parameters: {
     docs: {
@@ -197,7 +197,7 @@ export const AppIconGallery: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             App icon set
           </p>
           <h3 class="text-lg font-semibold">Common icons used across Braket</h3>

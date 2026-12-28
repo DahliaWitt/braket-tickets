@@ -18,7 +18,7 @@ const labelVariants = cva('', {
     variant: {
       default: formLabelVariants(),
       compact: 'mono-label text-2xs text-muted-foreground',
-      reset: 'font-mono text-xs tracking-wider text-muted-foreground uppercase',
+      reset: 'font-mono text-xs tracking-wider text-muted-foreground lowercase',
     },
   },
 });

@@ -518,7 +518,7 @@ describe('CommunityDirectoryComponent', () => {
 
       expect(await harness.getCommunityCards()).toHaveLength(2);
       expect(await harness.getApplyButtons()).toHaveLength(0);
-      expect(await harness.getRelationshipErrorBadges()).toHaveLength(2);
+      expect(await harness.getRelationshipErrors()).toHaveLength(1);
       expect(await harness.getStatusBadge('status-access')).toBeNull();
       expect(await harness.getStatusBadge('status-pending')).toBeNull();
       expect(await harness.getStatusBadge('status-rejected')).toBeNull();

@@ -117,7 +117,7 @@ export class AdminMembersTableHarness extends ComponentHarness {
   /** Returns true if the REVOKE MEMBERSHIP button is absent for the row at the given index. */
   async isRevokeMembershipHiddenAt(index: number): Promise<boolean> {
     const labels = await this.getActionLabelsAt(index);
-    return !labels.some((l) => l.includes('REVOKE MEMBERSHIP'));
+    return !labels.some((l) => /revoke membership/i.test(l));
   }
 
   // Search input

@@ -10,7 +10,7 @@
     >
       <div>
         <p
-          class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
         >
           Broadcast Email
         </p>
@@ -30,7 +30,7 @@
         <div class="space-y-1 md:col-span-2">
           <label
             for="broadcast-subject"
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Subject
           </label>
@@ -51,7 +51,7 @@
         <div class="space-y-1 md:col-span-2">
           <span
             id="broadcast-message-label"
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Message
           </span>
@@ -187,7 +187,7 @@
   >
     <div class="space-y-4">
       <p
-        class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+        class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
       >
         Send History
       </p>
@@ -238,7 +238,7 @@
                   </p>
                 </div>
                 <time
-                  class="font-mono text-2xs whitespace-nowrap text-muted-foreground"
+                  class="font-mono text-2xs whitespace-nowrap text-muted-foreground lowercase"
                   [attr.datetime]="entry.sentAt"
                 >
                   {{ entry.sentAt | date: 'short' }}

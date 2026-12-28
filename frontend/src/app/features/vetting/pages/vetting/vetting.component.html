@@ -135,7 +135,7 @@
         </p>
         <a
           routerLink="/"
-          class="font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+          class="font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
         >
           ← Back to Home
         </a>
@@ -175,7 +175,7 @@
         </p>
         <a
           routerLink="/"
-          class="font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+          class="font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
         >
           ← Back to Home
         </a>
@@ -214,7 +214,7 @@
         </p>
         <a
           routerLink="/"
-          class="font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+          class="font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
         >
           ← Back to Home
         </a>
@@ -297,7 +297,7 @@
           </p>
           <a
             routerLink="/"
-            class="font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+            class="font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
           >
             ← Back to Home
           </a>
@@ -305,7 +305,7 @@
       } @else {
         <a
           routerLink="/"
-          class="mb-8 inline-block font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+          class="mb-8 inline-block font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
         >
           ← Back to Home
         </a>
@@ -348,7 +348,7 @@
                 [attr.aria-required]="q.required"
               >
                 <legend
-                  class="mb-2 block text-sm tracking-widest text-foreground uppercase"
+                  class="mb-2 block text-sm tracking-widest text-foreground lowercase"
                 >
                   <span data-testid="vetting-question-label">{{
                     q.label
@@ -485,7 +485,7 @@
 
                 @if (field && invalid && field().getError('required')) {
                   <p
-                    class="pt-1 text-xs text-destructive-text uppercase"
+                    class="pt-1 text-xs text-destructive-text lowercase"
                     [id]="q.id + '-required-error'"
                   >
                     This field is required
@@ -493,7 +493,7 @@
                 }
                 @if (field && invalid && field().getError('minLength')) {
                   <p
-                    class="pt-1 text-xs text-destructive-text uppercase"
+                    class="pt-1 text-xs text-destructive-text lowercase"
                     [id]="q.id + '-minlength-error'"
                   >
                     Tell us a bit more (min {{ q.minLength }} chars)
@@ -501,7 +501,7 @@
                 }
                 @if (field && invalid && field().getError('maxLength')) {
                   <p
-                    class="pt-1 text-xs text-destructive-text uppercase"
+                    class="pt-1 text-xs text-destructive-text lowercase"
                     [id]="q.id + '-maxlength-error'"
                   >
                     Answer must be
@@ -511,7 +511,7 @@
                 }
                 @if (serverFieldErrors()[q.id]; as serverError) {
                   <p
-                    class="pt-1 text-xs text-destructive-text uppercase"
+                    class="pt-1 text-xs text-destructive-text lowercase"
                     [id]="q.id + '-server-error'"
                   >
                     {{ serverError }}
@@ -555,7 +555,7 @@
               </div>
               @if (isFieldInvalid(vettingForm.conduct)) {
                 <p
-                  class="mt-2 ml-8 text-xs text-destructive-text uppercase"
+                  class="mt-2 ml-8 text-xs text-destructive-text lowercase"
                   id="{{ conductId }}-error"
                   data-testid="conduct-error"
                 >
@@ -567,7 +567,7 @@
 
           @if (errorMsg()) {
             <div
-              class="border border-destructive/50 bg-destructive/10 p-4 text-sm tracking-widest text-destructive-text uppercase"
+              class="border border-destructive/50 bg-destructive/10 p-4 text-sm tracking-widest text-destructive-text lowercase"
               id="form-error"
               role="alert"
               aria-live="assertive"
@@ -590,7 +590,7 @@
                 !formInitialized() ||
                 vettingForm().invalid()
               "
-              class="transition-smooth focus-ring w-full rounded-none border-2 border-foreground px-10 py-4 text-xl tracking-widest uppercase hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
+              class="transition-smooth focus-ring w-full rounded-none border-2 border-foreground px-10 py-4 text-xl tracking-widest lowercase hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
               [attr.aria-label]="
                 isSubmitting()
                   ? 'Submitting application...'

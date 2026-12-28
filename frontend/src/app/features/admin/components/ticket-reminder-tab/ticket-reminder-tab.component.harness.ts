@@ -18,6 +18,13 @@ export class TicketReminderTabHarness extends ComponentHarness {
     '[data-testid="ticket-reminder-audience-error"]',
   );
 
+  private readonly getLatestReminder = this.locatorForOptional(
+    '[data-testid="ticket-reminder-latest"]',
+  );
+  private readonly getSendToMissedButton = this.locatorForOptional(
+    '[data-testid="ticket-reminder-send-to-missed"]',
+  );
+
   async getRecipientCountText(): Promise<string> {
     const element = await this.getRecipientCount();
     return (await element.text()).trim();
@@ -27,6 +34,19 @@ export class TicketReminderTabHarness extends ComponentHarness {
     const element = await this.getAudienceError();
     if (!element) return null;
     return (await element.text()).trim();
+  }
+
+  /** Status of the newest reminder, or null when none has been sent. */
+  async getLatestReminderText(): Promise<string | null> {
+    const element = await this.getLatestReminder();
+    if (!element) return null;
+    return (await element.text()).replace(/\s+/g, ' ').trim();
+  }
+
+  async clickSendToMissed(): Promise<void> {
+    const button = await this.getSendToMissedButton();
+    if (!button) throw new Error('Send to missed button not found');
+    await button.click();
   }
 
   async isSendDisabled(): Promise<boolean> {

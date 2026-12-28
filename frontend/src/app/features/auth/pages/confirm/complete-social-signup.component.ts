@@ -39,7 +39,7 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
             [queryParams]="{returnUrl: resolveReturnUrl()}"
             z-button
             zType="ghost"
-            class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Back to Login
           </a>

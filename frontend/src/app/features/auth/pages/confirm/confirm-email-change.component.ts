@@ -68,7 +68,7 @@ type ConfirmState = 'loading' | 'pending' | 'success' | 'error';
               routerLink="/account"
               z-button
               zType="ghost"
-              class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase"
             >
               Back to Account
             </a>
@@ -88,7 +88,7 @@ type ConfirmState = 'loading' | 'pending' | 'success' | 'error';
                 routerLink="/account"
                 z-button
                 zType="ghost"
-                class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Back to Account
               </a>

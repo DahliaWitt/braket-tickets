@@ -11,7 +11,7 @@ import {logger} from '@/utils/logger';
   imports: [RouterLink],
   template: `
     <footer
-      class="flex flex-col items-center gap-3 border-t border-border bg-background px-6 py-8 font-mono text-xs tracking-widest text-muted-foreground uppercase md:px-12 md:py-6"
+      class="flex flex-col items-center gap-3 border-t border-border bg-background px-6 py-8 font-mono text-xs tracking-widest text-muted-foreground lowercase md:px-12 md:py-6"
     >
       <nav
         aria-label="Footer"
@@ -40,7 +40,7 @@ import {logger} from '@/utils/logger';
         <button
           type="button"
           (click)="openFeedback()"
-          class="cursor-pointer rounded-sm py-1 text-foreground uppercase hover:underline hover:decoration-2 hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          class="cursor-pointer rounded-sm py-1 text-foreground lowercase hover:underline hover:decoration-2 hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
         >
           Feedback
         </button>

@@ -23,7 +23,7 @@ import {BraDialogService} from '@ui/components/composites/dialog/dialog.service'
       class="cursor-pointer border-none bg-transparent p-0 {{
         inline()
           ? 'text-primary underline hover:text-foreground'
-          : 'group inline-flex min-h-6 items-center gap-1.5 font-mono text-2xs tracking-widest text-muted-foreground uppercase transition-colors hover:text-secondary'
+          : 'group inline-flex min-h-6 items-center gap-1.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase transition-colors hover:text-secondary'
       }}"
     >
       @if (inline()) {

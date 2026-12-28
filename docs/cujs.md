@@ -812,30 +812,30 @@ Publishing an event requires the parent community to be published. Publishing th
 - Backend: [events/broadcasts.ts](backend/convex/events/broadcasts.ts) (`getAudience`, `send`, `listHistory`)
 - Email: `eventBroadcastTemplate` in [email/templates.ts](backend/convex/email/templates.ts)
 
-### 6.8 Send a pre-event reminder to ticket holders
+### 6.8 Remind members who haven't bought a ticket
 
 **Who**: community admins.
-**Criticality**: ops. Reduces no-shows and surfaces last-minute logistics.
-**Entry points**: event management page, ticket reminder tab.
-**Successful outcome**: ticket holders receive a reminder email tied to the event details (when, where, anything organizers chose to add).
+**Criticality**: revenue. Reaches approved members who have not bought yet.
+**Entry points**: event management page, buyers tab.
+**Successful outcome**: every approved applicant without a ticket who has not opted out gets one email with a link to buy.
 
 **Path**
 
-1. Admin opens the ticket reminder tab.
-2. Audience preview shows current ticket holders.
-3. Admin enters a subject and composes a rich message with supported formatting, links, and owned inline images.
-4. The editor validates links and waits for inline-image uploads before enabling send.
-5. Admin sends. Recipients receive a reminder email distinct from a broadcast.
+1. Admin opens the buyers tab. The reminder card shows how many people qualify.
+2. Admin enters a subject and composes a rich message with supported formatting, links, and owned inline images.
+3. The editor validates links and waits for inline-image uploads before enabling send.
+4. Admin confirms. The card shows how many people have been emailed while the send runs, then the final count.
 
 **Failure modes**
 
-- Sent too late to matter: not enforced.
 - Unsafe links, unsupported rich content, or an unfinished image upload: send is blocked with validation feedback.
+- Same subject again within 24 hours: nothing is sent and the draft stays.
+- Part of the send fails: everyone else is still emailed, and the card shows how many people haven't had it, with a button to send to them. Nobody is emailed twice.
 
 **Code anchors**
 
 - Component: [ticket-reminder-tab](frontend/src/app/features/admin/components/ticket-reminder-tab/)
-- Backend: [events/reminders.ts](backend/convex/events/reminders.ts) (`getTicketReminderAudience`, `sendTicketPurchaseReminder`)
+- Backend: [events/reminders.ts](backend/convex/events/reminders.ts) (`getTicketReminderAudience`, `getLatestTicketReminder`, `sendTicketPurchaseReminder`, `retryTicketPurchaseReminder`)
 
 ### Deferred product work: event cancellation UI
 

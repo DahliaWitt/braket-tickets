@@ -17,7 +17,7 @@ import {ThemeToggleComponent} from './theme-toggle.component';
     <div class="space-y-3 rounded-xl border border-border bg-card p-6">
       <div class="space-y-1">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           Open menu state
         </p>

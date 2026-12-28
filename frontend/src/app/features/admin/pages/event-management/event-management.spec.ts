@@ -365,6 +365,7 @@ describe('EventManagement', () => {
     reminderAudienceData = {
       segment: 'approved_no_ticket',
       recipientCount: 4,
+      missedCount: 0,
       missingOrganizer: false,
     };
     reminderAudienceError = null;
@@ -382,7 +383,7 @@ describe('EventManagement', () => {
         .mockResolvedValue('data:application/pdf;base64,abc123'),
       sendTicketPurchaseReminder: vi.fn().mockResolvedValue({
         segment: 'approved_no_ticket',
-        recipientCount: 4,
+        outcome: 'started',
       }),
       updateResaleSettings: vi.fn().mockResolvedValue(undefined),
     };
@@ -462,16 +463,6 @@ describe('EventManagement', () => {
             return;
           }
           if (
-            functionReferenceMatches(
-              queryFn,
-              api.events.reminders.getTicketReminderAudience,
-            )
-          ) {
-            if (reminderAudienceError) onError(reminderAudienceError);
-            else onData(reminderAudienceData);
-            return;
-          }
-          if (
             functionReferenceMatches(queryFn, api.events.broadcasts.getAudience)
           ) {
             if (reminderAudienceError) onError(reminderAudienceError);
@@ -515,6 +506,16 @@ describe('EventManagement', () => {
           trustLinkedCount: 0,
           totalCount: marketingRecipientCount.count,
         });
+      }
+      if (
+        functionReferenceMatches(
+          actionFn,
+          api.events.reminders.getTicketReminderAudience,
+        )
+      ) {
+        return reminderAudienceError
+          ? Promise.reject(reminderAudienceError)
+          : Promise.resolve(reminderAudienceData);
       }
       return Promise.resolve(undefined);
     });
@@ -1018,10 +1019,8 @@ describe('EventManagement', () => {
   });
 
   it('should show reminder audience error when preview loading fails', async () => {
-    // The reminder audience is a live subscription created at mount, so the
-    // error must exist before the component subscribes — the old
-    // reloadToken-driven refetch path no longer exists. Mount a fresh
-    // component instead of mutating the shared fixture.
+    // The reminder audience loads at mount, so the error must exist first.
+    // Mount a fresh component instead of mutating the shared fixture.
     reminderAudienceError = new Error('preview failed');
 
     const errorFixture = TestBed.createComponent(EventManagement);
