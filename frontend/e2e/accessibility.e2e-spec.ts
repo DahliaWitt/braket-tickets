@@ -4,6 +4,7 @@ import {
   uniqueName,
   type ConvexHelper,
 } from './helpers/test-setup';
+import {waitForFiniteAnimationsToSettle} from './audit/audit-checks';
 import type {Page, Locator} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {api} from '@convex/_generated/api';
@@ -34,6 +35,8 @@ async function scanColorContrast(
     );
   }
   await expect(readyLocator).toBeVisible({timeout: options.timeout ?? 15000});
+  // Text that is still fading in has too little contrast.
+  await waitForFiniteAnimationsToSettle(page, route);
   const scan = await new AxeBuilder({page})
     .withRules(['color-contrast'])
     .analyze();
@@ -123,6 +126,7 @@ test.describe('Accessibility Audit', () => {
     await expect(page.getByRole('heading', {level: 1})).toBeVisible({
       timeout: 60000,
     });
+    await waitForFiniteAnimationsToSettle(page, '/');
 
     const accessibilityScanResults = await new AxeBuilder({page})
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -174,6 +178,7 @@ test.describe('Accessibility Audit', () => {
     await expect(page.getByRole('heading', {name: eventTitle})).toBeVisible({
       timeout: 60000,
     });
+    await waitForFiniteAnimationsToSettle(page, '/events/:id');
 
     const accessibilityScanResults = await new AxeBuilder({page})
       .withTags(['wcag2a', 'wcag2aa'])
