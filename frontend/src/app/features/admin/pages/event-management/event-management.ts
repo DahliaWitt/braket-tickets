@@ -20,10 +20,7 @@ import {
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
 import {EventManagementDataService} from '@/features/admin/services/event-management-data.service';
 import {ZardAlertComponent} from '@ui/components/primitives/alert/alert.component';
-import {
-  ZardTabListDirective,
-  ZardTabTriggerDirective,
-} from '@ui/components/primitives/tabs/tabs.component';
+import {ZardTabs} from '@ui/components/primitives/tabs/tabs.directive';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardProgressBarComponent} from '@ui/components/primitives/progress-bar/progress-bar.component';
@@ -53,7 +50,6 @@ const EVENT_MANAGEMENT_TABS = [
   'resale',
   'email',
 ] as const;
-type EventManagementTab = (typeof EVENT_MANAGEMENT_TABS)[number];
 
 export type PayoutStatusResult =
   | {state: 'pre-event'}
@@ -111,8 +107,7 @@ export function computePayoutStatus(
   selector: 'app-event-management',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    ZardTabListDirective,
-    ZardTabTriggerDirective,
+    ...ZardTabs,
     RouterLink,
     EventDatePipe,
     ZardAlertComponent,
@@ -217,14 +212,14 @@ export class EventManagement {
    * Active tab, read from `?tab=` so it survives a refresh. Writable because
    * the tab bar needs the new selection before the navigation finishes.
    */
-  readonly activeTab = linkedSignal<EventManagementTab>(() => {
+  readonly activeTab = linkedSignal<string | undefined>(() => {
     const requested = this.queryParamMap().get('tab');
     return (
       EVENT_MANAGEMENT_TABS.find((tab) => tab === requested) ?? 'analytics'
     );
   });
 
-  protected selectTab(tab: EventManagementTab): void {
+  protected selectTab(tab: string | undefined): void {
     this.activeTab.set(tab);
     void this.router.navigate([], {
       relativeTo: this.route,
