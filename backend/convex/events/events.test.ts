@@ -222,7 +222,7 @@ describe('Event management data', () => {
       uploaderUserId: otherAdminId,
     });
     const asAdmin = t.withIdentity({subject: adminId});
-    const createWithPoster = (poster: string) =>
+    const createWithPoster = (poster: Id<'_storage'>) =>
       asAdmin.mutation(api.events.management.create, {
         title: 'Poster Event',
         date: '2026-11-20T20:00:00.000Z',

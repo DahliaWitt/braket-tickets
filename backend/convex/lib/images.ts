@@ -26,7 +26,7 @@ export async function recordImageUpload(
   });
 }
 
-async function findImageUpload(
+export async function findImageUpload(
   ctx: Pick<QueryCtx, 'db'>,
   storageId: Id<'_storage'>,
 ): Promise<Doc<'confirmedUploads'> | null> {
@@ -36,15 +36,11 @@ async function findImageUpload(
     .first();
 }
 
-/** `image` can be any client-supplied string; malformed ids return false. */
 async function isImageUploadedBy(
   ctx: Pick<QueryCtx, 'db'>,
-  image: string,
+  storageId: Id<'_storage'>,
   userId: Id<'users'>,
 ): Promise<boolean> {
-  const storageId = ctx.db.system.normalizeId('_storage', image);
-  if (storageId === null) return false;
-
   const upload = await ctx.db
     .query('confirmedUploads')
     .withIndex('by_storageId_and_uploaderUserId', (q) =>
@@ -54,13 +50,19 @@ async function isImageUploadedBy(
   return upload !== null;
 }
 
+/** `images` come from an email body, so malformed ids return false. */
 export async function areImagesUploadedBy(
   ctx: Pick<QueryCtx, 'db'>,
   images: readonly string[],
   userId: Id<'users'>,
 ): Promise<boolean> {
   const checks = await Promise.all(
-    [...new Set(images)].map((image) => isImageUploadedBy(ctx, image, userId)),
+    [...new Set(images)].map(async (image) => {
+      const storageId = ctx.db.system.normalizeId('_storage', image);
+      return (
+        storageId !== null && (await isImageUploadedBy(ctx, storageId, userId))
+      );
+    }),
   );
   return checks.every(Boolean);
 }
@@ -68,11 +70,11 @@ export async function areImagesUploadedBy(
 /** Stops users from attaching images that someone else uploaded. */
 export async function requireImageUploadedBy(
   ctx: Pick<QueryCtx, 'db'>,
-  image: string,
+  storageId: Id<'_storage'>,
   userId: Id<'users'>,
   fieldName: string,
 ): Promise<void> {
-  if (!(await isImageUploadedBy(ctx, image, userId))) {
+  if (!(await isImageUploadedBy(ctx, storageId, userId))) {
     throwAppError(
       'UPLOAD_NOT_CONFIRMED',
       `${fieldName}: file was not validated by the current user. Upload it again.`,
@@ -83,28 +85,23 @@ export async function requireImageUploadedBy(
 
 export interface ImageUrlContext {
   storage: {
-    getUrl: (id: string) => Promise<string | null>;
+    getUrl: (storageId: Id<'_storage'>) => Promise<string | null>;
   };
 }
 
-/** Event posters may hold an external URL instead of a storage id. */
 export async function getImageUrl(
   ctx: ImageUrlContext,
-  image: string | null | undefined,
+  storageId: Id<'_storage'> | null | undefined,
 ): Promise<string | null> {
-  if (!image) return null;
-  if (image.startsWith('http://') || image.startsWith('https://')) return image;
-  return await ctx.storage.getUrl(image);
+  return storageId ? await ctx.storage.getUrl(storageId) : null;
 }
 
 /** Resolves many images at once, looking up each distinct image only once. */
 export async function getImageUrls(
   ctx: ImageUrlContext,
-  images: ReadonlyArray<string | null | undefined>,
-): Promise<Map<string, string | null>> {
-  const distinctImages = [...new Set(images)].filter(
-    (image) => typeof image === 'string',
-  );
+  images: ReadonlyArray<Id<'_storage'> | null | undefined>,
+): Promise<Map<Id<'_storage'>, string | null>> {
+  const distinctImages = [...new Set(images)].filter((image) => image != null);
   return new Map(
     await Promise.all(
       distinctImages.map(
@@ -129,15 +126,23 @@ export async function findPublishedEmailImage(
     .first();
 }
 
-/** Whether a stored file has an owner or appears in a sent email. */
+/** Whether an event, a community or a sent email uses an image. */
 export async function isImageInUse(
   ctx: Pick<QueryCtx, 'db'>,
   storageId: Id<'_storage'>,
 ): Promise<boolean> {
-  const upload = await findImageUpload(ctx, storageId);
-  return (
-    upload !== null || (await findPublishedEmailImage(ctx, storageId)) !== null
-  );
+  const uses = await Promise.all([
+    ctx.db
+      .query('events')
+      .withIndex('by_poster', (q) => q.eq('poster', storageId))
+      .first(),
+    ctx.db
+      .query('organizers')
+      .withIndex('by_logoStorageId', (q) => q.eq('logoStorageId', storageId))
+      .first(),
+    findPublishedEmailImage(ctx, storageId),
+  ]);
+  return uses.some((use) => use !== null);
 }
 
 /**
@@ -163,16 +168,14 @@ export async function publishEmailImages(
 }
 
 /**
- * Deletes an image its event or community no longer uses, unless a sent email
- * still links to it. External URLs are ignored.
+ * Deletes an image unless something still uses it. Call it after removing the
+ * image from its event or community, in the same mutation.
  */
 export async function releaseImage(
   ctx: Pick<MutationCtx, 'db' | 'storage'>,
-  image: string,
+  storageId: Id<'_storage'>,
 ): Promise<void> {
-  const storageId = ctx.db.system.normalizeId('_storage', image);
-  if (storageId === null) return;
-  if ((await findPublishedEmailImage(ctx, storageId)) !== null) return;
+  if (await isImageInUse(ctx, storageId)) return;
 
   const upload = await findImageUpload(ctx, storageId);
   if (upload !== null) {
