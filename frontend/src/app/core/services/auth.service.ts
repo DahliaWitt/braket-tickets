@@ -38,6 +38,7 @@ import {
   isRetryableAuthBackendError,
 } from '@/core/utils/auth.utils';
 import {isNavigationTerminalEvent} from '@/core/utils/navigation';
+import {clearVettingDrafts} from '@/core/utils/vetting-drafts';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
@@ -355,6 +356,7 @@ export class AuthService implements ConvexAuthProvider {
       },
       onLogout: () => {
         this.clearLocalAuthState({broadcast: false});
+        clearVettingDrafts();
         void this.router.navigate(['/'], {replaceUrl: true});
       },
     });
@@ -606,6 +608,7 @@ export class AuthService implements ConvexAuthProvider {
     this.isSyncingUser.set(false);
     this.authSyncFailed.set(false);
     this.session.set(session);
+    if (session) clearVettingDrafts(session.user.id);
     // A fresh session transition is new information: drop any prior give-up
     // latch so guards wait for this session's own profile query (or an explicit
     // sync failure) instead of inheriting a stale timeout decision.
@@ -1269,6 +1272,7 @@ export class AuthService implements ConvexAuthProvider {
     logger.info('[logout] Starting logout...');
     // Clear local state first so zoneless UI reacts immediately.
     this.clearLocalAuthState();
+    clearVettingDrafts();
 
     // Fire-and-forget remote signout so slow/invalid sessions can't block UI.
     void this.signOutRemotely();
