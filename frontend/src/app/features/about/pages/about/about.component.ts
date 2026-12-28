@@ -113,6 +113,12 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
               page.
             </p>
           </div>
+          <p
+            class="mt-16 font-mono text-xs text-muted-foreground"
+            data-testid="font-credit"
+          >
+            Minimal Mono typeface © 2017 Atelier Olschinsky.
+          </p>
         </section>
       </div>
     </app-content-layout>
