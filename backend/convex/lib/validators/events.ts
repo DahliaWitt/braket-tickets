@@ -1,5 +1,9 @@
 import {v, type Infer} from 'convex/values';
-import {EVENT_STATUSES, type EventStatus as SharedEventStatus} from '@shared/domain/event-status';
+import {literals} from 'convex-helpers/validators';
+import {
+  EVENT_STATUSES,
+  type EventStatus as SharedEventStatus,
+} from '@shared/domain/event-status';
 import {
   EVENT_VISIBILITIES,
   type EventVisibility as SharedEventVisibility,
@@ -14,21 +18,13 @@ export type EventVisibility = SharedEventVisibility;
 export type {EventStatus} from '@shared/domain/event-status';
 export type TicketSalesStatus = SharedTicketSalesStatus;
 
-export const eventVisibilityValueValidator = v.union(
-  v.literal(EVENT_VISIBILITIES[0]),
-  v.literal(EVENT_VISIBILITIES[1]),
-  v.literal(EVENT_VISIBILITIES[2]),
-);
+export const eventVisibilityValueValidator = literals(...EVENT_VISIBILITIES);
 
 export const eventVisibilityValidator = v.optional(
   eventVisibilityValueValidator,
 );
 
-export const eventStatusValidator = v.union(
-  v.literal(EVENT_STATUSES[0]),
-  v.literal(EVENT_STATUSES[1]),
-  v.literal(EVENT_STATUSES[2]),
-);
+export const eventStatusValidator = literals(...EVENT_STATUSES);
 
 const _eventStatusValidatorMatchesShared: AssertEqual<
   Infer<typeof eventStatusValidator>,
@@ -40,10 +36,8 @@ const _eventVisibilityValidatorMatchesShared: AssertEqual<
   SharedEventVisibility
 > = true;
 
-export const ticketSalesStatusValueValidator = v.union(
-  v.literal(TICKET_SALES_STATUSES[0]),
-  v.literal(TICKET_SALES_STATUSES[1]),
-  v.literal(TICKET_SALES_STATUSES[2]),
+export const ticketSalesStatusValueValidator = literals(
+  ...TICKET_SALES_STATUSES,
 );
 
 export const ticketSalesStatusValidator = v.optional(

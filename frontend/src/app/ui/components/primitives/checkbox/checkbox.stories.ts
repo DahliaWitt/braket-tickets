@@ -18,7 +18,7 @@ import {ZardCheckboxComponent} from './checkbox.component';
     <div class="space-y-4 rounded-xl border border-border bg-card p-6">
       <div class="space-y-1">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           Event export
         </p>
@@ -70,7 +70,7 @@ class CheckboxExportFieldsStoryComponent implements AfterViewInit {
     <div class="space-y-4 rounded-xl border border-border bg-card p-6">
       <div class="space-y-1">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           Consent and cancellation
         </p>

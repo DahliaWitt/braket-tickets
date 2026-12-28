@@ -40,7 +40,7 @@ function formatTimestamp(ms: number): string {
           aria-label="No check-ins yet"
         >
           <span
-            class="font-mono text-sm tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-sm tracking-widest text-muted-foreground lowercase"
           >
             WAITING FOR FIRST SCAN
           </span>
@@ -55,7 +55,7 @@ function formatTimestamp(ms: number): string {
               data-state="open"
               [attr.data-ticket-id]="entry.ticketId"
             >
-              <!-- Space Mono timestamp in burnt amber (accent token) -->
+              <!-- Timestamp in the accent color -->
               <span
                 class="shrink-0 font-mono text-xs leading-tight text-accent-text tabular-nums"
                 data-testid="feed-entry-timestamp"
@@ -65,7 +65,7 @@ function formatTimestamp(ms: number): string {
                 >{{ formatTimestamp(entry.checkedInAt) }}</span
               >
 
-              <!-- Attendee name in Inter -->
+              <!-- Attendee name in Uncut Sans -->
               <span
                 class="truncate font-sans text-sm leading-tight text-foreground"
                 data-testid="feed-entry-name"
@@ -74,7 +74,7 @@ function formatTimestamp(ms: number): string {
 
               <!-- Tier in muted plum -->
               <span
-                class="shrink-0 font-mono text-2xs leading-tight tracking-wider text-primary uppercase"
+                class="shrink-0 font-mono text-2xs leading-tight tracking-wider text-primary lowercase"
                 data-testid="feed-entry-tier"
                 >{{ entry.tierName }}</span
               >

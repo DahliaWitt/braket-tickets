@@ -4,6 +4,8 @@ import type {DataModel} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
 import {normalizeEmailOrNull} from './lib/validation';
 import {getEventCheckInCount} from './lib/events/check_in_counter';
+import {countOrganizerMembersExactFromAuthz} from './lib/authz';
+import {reconcileOrganizerMemberCount} from './lib/communities/member_counter';
 import {reconcileShardedMarketingEmailStats} from './lib/marketing_emails/stats_counter';
 import {summarizeMarketingDeliveryStats} from './lib/marketing_emails/tracking';
 import {resolveEventTicketTiers} from './lib/events/ticket_tiers';
@@ -283,6 +285,78 @@ export const backfillMarketingEmailShardedStats = migrations.define({
 });
 
 /**
+ * Copies each redeemed link's community onto its redemption row, so the member
+ * list can look attribution up by user and community. Rows whose link no longer
+ * exists stay unset.
+ */
+export const backfillMagicLinkRedemptionOrganizers = migrations.define({
+  table: 'magic_link_redemption_log',
+  migrateOne: async (ctx, redemption) => {
+    if (redemption.organizerId !== undefined) return {};
+    const link = await ctx.db.get('magic_links', redemption.magicLinkId);
+    return link ? {organizerId: link.organizerId} : {};
+  },
+});
+
+/**
+ * Reconciles each community's sharded direct-member counter against exact
+ * `effectiveRoles` membership in authz. One organizer per transaction;
+ * idempotent and safe to re-run with `{reset: true}` as a drift repair task.
+ */
+export const backfillOrganizerMemberCounts = migrations.define({
+  table: 'organizers',
+  batchSize: 1,
+  migrateOne: async (ctx, organizer) => {
+    const exactCount = await countOrganizerMembersExactFromAuthz(
+      ctx,
+      organizer._id,
+    );
+    await reconcileOrganizerMemberCount(ctx, organizer._id, exactCount);
+    return {};
+  },
+});
+
+/**
+ * Deletes legacy `organizer_user_directory` projection rows (including copied
+ * vetting `applicationAnswers`) after member listing moved directly onto authz.
+ * Idempotent: once drained, subsequent runs are no-ops. Remove this migration
+ * and the table definition in a Phase 2 PR after `lib:getStatus` reports
+ * completion on both dev and production.
+ */
+export const clearOrganizerUserDirectory = migrations.define({
+  table: 'organizer_user_directory',
+  migrateOne: async (ctx, row) => {
+    await ctx.db.delete('organizer_user_directory', row._id);
+  },
+});
+
+/**
+ * Deletes legacy `organizer_user_directory_rebuilds` job rows after the
+ * directory projection was retired. Remove with the table in Phase 2.
+ */
+export const clearOrganizerUserDirectoryRebuilds = migrations.define({
+  table: 'organizer_user_directory_rebuilds',
+  migrateOne: async (ctx, row) => {
+    await ctx.db.delete('organizer_user_directory_rebuilds', row._id);
+  },
+});
+
+/**
+ * Deletes legacy `organizer_user_directory_membership_propagations` job rows
+ * after the directory projection was retired. Remove with the table in Phase 2.
+ */
+export const clearOrganizerUserDirectoryMembershipPropagations =
+  migrations.define({
+    table: 'organizer_user_directory_membership_propagations',
+    migrateOne: async (ctx, row) => {
+      await ctx.db.delete(
+        'organizer_user_directory_membership_propagations',
+        row._id,
+      );
+    },
+  });
+
+/**
  * Safe, idempotent migrations run automatically after `pnpm convex deploy`
  * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
  * tracks completion per migration, so subsequent deploys skip finished entries.
@@ -290,6 +364,11 @@ export const backfillMarketingEmailShardedStats = migrations.define({
 export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillEventCheckedInCount,
   internal.migrations.backfillMarketingEmailShardedStats,
+  internal.migrations.backfillMagicLinkRedemptionOrganizers,
+  internal.migrations.backfillOrganizerMemberCounts,
+  internal.migrations.clearOrganizerUserDirectory,
+  internal.migrations.clearOrganizerUserDirectoryRebuilds,
+  internal.migrations.clearOrganizerUserDirectoryMembershipPropagations,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */

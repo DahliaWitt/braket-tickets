@@ -172,6 +172,7 @@ const dashboardPageDataMock = {
   approvalsLoading: approvalsLoadingSignal,
   myApplications: myApplicationsSignal,
   myApplicationsLoading: myApplicationsLoadingSignal,
+  hasLoadError: signal(false),
   publicCommunities: publicCommunitiesSignal,
 };
 
@@ -1083,13 +1084,18 @@ describe('DashboardComponent', () => {
   });
 
   describe('loading state', () => {
-    it('should show skeleton when approvals are loading', async () => {
+    it('should show skeleton until approvals and applications have both loaded', async () => {
       setup();
       approvalsLoadingSignal.set(true);
+      myApplicationsLoadingSignal.set(true);
       await createComponent();
+      expect(await harness.hasLoadingSkeleton()).toBe(true);
 
-      const el = fixture.nativeElement as HTMLElement;
-      expect(el.querySelector('z-skeleton')).toBeTruthy();
+      approvalsLoadingSignal.set(false);
+      expect(await harness.hasLoadingSkeleton()).toBe(true);
+
+      myApplicationsLoadingSignal.set(false);
+      expect(await harness.hasLoadingSkeleton()).toBe(false);
     });
 
     it('should show skeleton when dashboard data is loading', async () => {

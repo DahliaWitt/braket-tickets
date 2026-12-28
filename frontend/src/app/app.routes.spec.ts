@@ -4,10 +4,11 @@ import {
   Router,
   type CanActivateFn,
   type Routes,
+  type UrlTree,
 } from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {AuthService} from '@/core/services/auth.service';
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 import {routes} from './app.routes';
 import {ADMIN_ROUTES} from '@/features/admin/admin.routes';
 import {COMMUNITY_ADMIN_ROUTES} from '@/features/admin/community-admin.routes';
@@ -48,11 +49,6 @@ describe('app.routes', () => {
     peekCachedSession: Mock;
     scheduleOptimisticReconciliation: Mock;
   };
-  let mockToastService: {
-    error: Mock;
-    show: Mock;
-    success: Mock;
-  };
 
   beforeEach(() => {
     vi.useRealTimers();
@@ -84,17 +80,12 @@ describe('app.routes', () => {
       }),
     };
 
-    mockToastService = {
-      error: vi.fn(),
-      show: vi.fn(),
-      success: vi.fn(),
-    };
+    vi.spyOn(toast, 'error').mockClear();
 
     TestBed.configureTestingModule({
       providers: [
         {provide: Router, useValue: mockRouter},
         {provide: AuthService, useValue: mockAuthService},
-        {provide: BraToastService, useValue: mockToastService},
       ],
     });
   });
@@ -162,6 +153,29 @@ describe('app.routes', () => {
   });
 
   describe('ADMIN_ROUTES', () => {
+    it('redirects /admin/communities/:id/edit to /community-admin/settings?communityId=:id', () => {
+      const editChild = adminChildren.find(
+        (r) => r.path === 'communities/:id/edit',
+      );
+      expect(editChild?.redirectTo).toEqual(expect.any(Function));
+      const redirectFn = editChild?.redirectTo as (route: {
+        paramMap: {get: (key: string) => string | null};
+      }) => UrlTree;
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({providers: [provideRouter([])]});
+      const router = TestBed.inject(Router);
+      const urlTree = TestBed.runInInjectionContext(() =>
+        redirectFn({
+          paramMap: {get: (key) => (key === 'id' ? 'org_123' : null)},
+        }),
+      );
+
+      expect(router.serializeUrl(urlTree)).toBe(
+        '/community-admin/settings?communityId=org_123',
+      );
+    });
+
     it('has a wildcard catch-all redirecting to /not-found', () => {
       const wildcardChild = adminChildren.find((r) => r.path === '**');
       expect(wildcardChild).toBeDefined();
@@ -178,7 +192,7 @@ describe('app.routes', () => {
       ) => boolean;
     }
 
-    it.each(['communities'])('allows valid tab "%s"', (tab) => {
+    it.each(['overview', 'communities'])('allows valid tab "%s"', (tab) => {
       const guard = getAdminTabGuard();
       expect(guard({}, [{path: tab}])).toBe(true);
     });
@@ -220,7 +234,7 @@ describe('app.routes', () => {
       });
 
       expect(result).toEqual({path: '/'});
-      expect(mockToastService.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/don't have access/i),
       );
       expect(mockRouter.createUrlTree).toHaveBeenCalledWith(['/']);
@@ -301,7 +315,7 @@ describe('app.routes', () => {
       });
 
       expect(result).toEqual({path: '/'});
-      expect(mockToastService.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/don't have access/i),
       );
       expect(mockRouter.createUrlTree).toHaveBeenCalledWith(['/']);

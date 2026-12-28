@@ -1,15 +1,16 @@
 /**
- * Single source of truth for guest field validation.
- *
- * The single-add and update mutations (`events/_impl/guests.ts`), the guest
- * bulk-add mutation, and the test seed helper (`testing/guests.ts`) all
- * validate guest fields through this module so the rules — including the shared
- * `@`-presence email check — cannot drift between paths.
+ * Guest field validation for the single-add and update mutations
+ * (`events/_impl/guests.ts`) and the test seed helper (`testing/guests.ts`).
+ * It throws on the first bad field. Bulk add reports a reason per row instead
+ * (`events/_impl/guests_import.ts`), with the same limits and email check.
  */
 import {
   MAX_GUEST_EMAIL_LENGTH,
   MAX_GUEST_NAME_LENGTH,
   MAX_GUEST_NOTES_LENGTH,
+  trimmedOrUndefined,
+} from '@shared/domain/import-rules';
+import {
   validateOptionalEmailWithAt,
   validateRequiredString,
   validateStringLength,
@@ -32,24 +33,7 @@ export function validateGuestFields(args: {
   validateStringLength(args.notes, 'Notes', MAX_GUEST_NOTES_LENGTH);
 }
 
-/**
- * Validates all guest fields and returns the trimmed email to persist.
- *
- * Runs the shared {@link validateGuestFields} rules — which apply the
- * deliberately lenient `@`-presence + length email check the guest / imported
- * paths share (see {@link validateOptionalEmailWithAt}) — then trims the email
- * so the stored value matches what scheduling and broadcast audience lookups
- * use downstream. Both the single-add and update mutations call this so the
- * rule cannot drift between paths.
- *
- * The guest paths intentionally do NOT apply the strict RFC-style
- * `validateEmail` regex: guest emails are optional and frequently pasted
- * from external sources, and the strict regex rejects legitimate-but-unusual
- * addresses (e.g. `user@localhost`) the product accepts through the admin UI.
- *
- * @returns the trimmed email, or `undefined` when no email was provided
- * @throws ConvexError on the first field that fails
- */
+/** Validate the original fields before trimming the email for storage. */
 export function validateGuestFieldsAndNormalizeEmail(args: {
   name: string;
   email?: string;
@@ -57,5 +41,5 @@ export function validateGuestFieldsAndNormalizeEmail(args: {
 }): string | undefined {
   validateGuestFields(args);
 
-  return args.email?.trim() || undefined;
+  return trimmedOrUndefined(args.email);
 }

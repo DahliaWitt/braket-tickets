@@ -42,7 +42,6 @@ export const publicEventCardValidator = v.object({
   location: v.optional(v.string()),
   ticketTiers: v.array(publicTicketTierValidator),
   totalTickets: v.number(),
-  soldCount: v.number(),
   isSoldOut: v.boolean(),
   soldOutTierIds: v.optional(v.array(v.string())),
   ticketSalesStatus: v.optional(
@@ -76,7 +75,7 @@ export const publicEventPreviewValidator = v.object({
   date: v.string(), // ISO 8601 UTC instant (schema contract)
   dateLabel: v.string(), // human-readable range label, formatted server-side
   location: v.optional(v.string()),
-  posterUrl: v.union(v.string(), v.null()), // https-only or null
+  posterUrl: v.union(v.string(), v.null()), // storage URL, http on a local backend
   organizerName: v.string(), // organizer is guaranteed live by the visibility gate
 });
 

@@ -21,7 +21,7 @@ import {
   type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {getAppErrorCode} from '../../lib/errors';
 import {logger} from '../../lib/logger';
 import {
@@ -194,8 +194,9 @@ type ApplyExternalRefundArgs = {
   refundedAmountCents: number;
   stripeRefundId?: string;
   ledgerRefundAmountCents?: number;
-  stripeEventId?: string;
   ticketIdsToRefund?: Id<'tickets'>[];
+  /** Tickets the refunds were for. Cancelled first, if the money covers them. */
+  preferredTicketIds?: string[];
   refundedBy?: Id<'users'>;
   lostProcessingFeeCents?: number;
   processorFeeCents?: number;
@@ -1289,6 +1290,64 @@ export async function recordFinancialEventHandler(
   return null;
 }
 
+type ApplyChargeRefundsArgs = {
+  orderId: Id<'ticket_orders'>;
+  refunds: {
+    stripeRefundId: string;
+    amountCents: number;
+    preferredTicketIds: string[];
+    processorFeeCents: number;
+    platformFeeCents: number;
+    connectedAccountNetCents: number;
+  }[];
+};
+
+/**
+ * Records every refund on a charge. The ledger keeps one row per refund id, so
+ * known refunds add nothing. Tickets are counted from the given refunds,
+ * because the ledger also keeps refunds that failed or were canceled later.
+ *
+ * Known refunds go first, then the oldest, so the running total credits each
+ * new refund, and its email, with its own tickets. One transaction keeps that
+ * order true: the app cannot record its own refund partway through.
+ */
+export async function applyChargeRefundsHandler(
+  ctx: MutationCtx,
+  args: ApplyChargeRefundsArgs,
+) {
+  const recordedRefundIds = new Set<string | undefined>();
+  for await (const {stripeRefundId} of ctx.db
+    .query('order_financial_events')
+    .withIndex('by_order_and_kind', (q) =>
+      q.eq('orderId', args.orderId).eq('kind', 'payment_refunded'),
+    )) {
+    recordedRefundIds.add(stripeRefundId);
+  }
+  const recordedThenOldestFirst = [...args.refunds].sort(
+    (a, b) =>
+      Number(recordedRefundIds.has(b.stripeRefundId)) -
+      Number(recordedRefundIds.has(a.stripeRefundId)),
+  );
+
+  let refundedAmountCents = 0;
+  const preferredTicketIds: string[] = [];
+  for (const refund of recordedThenOldestFirst) {
+    refundedAmountCents += refund.amountCents;
+    preferredTicketIds.push(...refund.preferredTicketIds);
+    await applyExternalRefundHandler(ctx, {
+      orderId: args.orderId,
+      refundedAmountCents,
+      preferredTicketIds,
+      stripeRefundId: refund.stripeRefundId,
+      ledgerRefundAmountCents: refund.amountCents,
+      processorFeeCents: refund.processorFeeCents,
+      platformFeeCents: refund.platformFeeCents,
+      connectedAccountNetCents: refund.connectedAccountNetCents,
+    });
+  }
+  return null;
+}
+
 export async function applyExternalRefundHandler(
   ctx: MutationCtx,
   args: ApplyExternalRefundArgs,
@@ -1320,7 +1379,6 @@ export async function applyExternalRefundHandler(
       stripePaymentIntentId: order.stripePaymentIntentId,
       stripeChargeId: order.stripeChargeId,
       stripeRefundId: args.stripeRefundId,
-      stripeEventId: args.stripeEventId,
       processorFeeCents: args.processorFeeCents,
       platformFeeCents: args.platformFeeCents,
       connectedAccountNetCents: args.connectedAccountNetCents,
@@ -1337,24 +1395,6 @@ export async function applyExternalRefundHandler(
     0,
     ledgerRefundedAfter - previousRefundedAmount,
   );
-
-  if (
-    previousRefundedAmount >= args.refundedAmountCents &&
-    args.ticketIdsToRefund === undefined
-  ) {
-    // No tickets to cancel (the cumulative total is stale or already
-    // applied), but a delayed webhook for a refund the ledger had not seen
-    // still confirms that refund's money.
-    await confirmAppliedRefund(ctx, {
-      order,
-      stripeRefundId: args.stripeRefundId,
-      newlyRecordedRefundCents,
-      ticketsCancelled: 0,
-      refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
-      ledgerRefundedAfter,
-    });
-    return null;
-  }
 
   // Bounded to one order's tickets (product design: 1–10 per order).
   // eslint-disable-next-line @convex-dev/no-collect-in-query
@@ -1373,6 +1413,22 @@ export async function applyExternalRefundHandler(
   const ticketIdsToRefundSet = args.ticketIdsToRefund
     ? new Set(args.ticketIdsToRefund)
     : null;
+  // A resale pays the seller the ticket price minus a fee that stays on the
+  // order. Count that fee as paid back, or the refunded total never covers the
+  // resold ticket and the next refunded ticket stays valid.
+  let keptResaleFeeCents = 0;
+  if (!ticketIdsToRefundSet) {
+    for (const ticket of orderTickets) {
+      if (!isRefundedTicketStatus(ticket.status)) continue;
+      const resale = await ctx.db
+        .query('resale_listings')
+        .withIndex('by_ticket_status', (q) =>
+          q.eq('ticketId', ticket._id).eq('status', 'completed'),
+        )
+        .first();
+      keptResaleFeeCents += resale?.resaleFeeCents ?? 0;
+    }
+  }
   const ticketsToRefund = ticketIdsToRefundSet
     ? activeTickets.filter((ticket) => ticketIdsToRefundSet.has(ticket._id))
     : (() => {
@@ -1386,19 +1442,32 @@ export async function applyExternalRefundHandler(
         // of the remaining valid tickets, so a `used` ticket is never
         // invalidated to "fill" the refund (that is only ever done via the
         // explicit forceRefundAll path, which passes ticketIdsToRefund).
-        const validTickets = activeTickets.filter((ticket) =>
-          isValidTicketStatus(ticket.status),
-        );
+        const preferredTicketIds = new Set<string>(args.preferredTicketIds);
+        const candidates = activeTickets
+          .filter(
+            (ticket) =>
+              isValidTicketStatus(ticket.status) ||
+              preferredTicketIds.has(ticket._id),
+          )
+          .sort(
+            (a, b) =>
+              Number(preferredTicketIds.has(b._id)) -
+              Number(preferredTicketIds.has(a._id)),
+          );
         const refundableTicketCount = calculateRefundedTicketCount(
           order.amountCents,
           order.quantity,
-          args.refundedAmountCents,
+          args.refundedAmountCents + keptResaleFeeCents,
         );
         const newlyRefundableCount = Math.max(
           0,
           refundableTicketCount - alreadyRefundedCount,
         );
-        return validTickets.slice(0, newlyRefundableCount);
+        // A preferred ticket that was checked in after its refund started uses up
+        // that refund, so no other ticket is cancelled in its place.
+        return candidates
+          .slice(0, newlyRefundableCount)
+          .filter((ticket) => isValidTicketStatus(ticket.status));
       })();
 
   for (const ticket of ticketsToRefund) {
@@ -1496,13 +1565,15 @@ export async function applyExternalRefundHandler(
 
   if (args.refundedBy && args.auditAction) {
     event ??= await ctx.db.get('events', order.eventId);
-    await insertAdminAuditLog(ctx, {
-      adminId: args.refundedBy,
-      action: args.auditAction,
-      eventId: order.eventId,
-      organizerId: event?.organizerId,
-      source: args.auditSource,
-    });
+    if (event) {
+      await recordAuditLog(ctx, {
+        organizerId: event.organizerId,
+        actorId: args.refundedBy,
+        type: args.auditAction,
+        summary: `${args.auditSource ?? 'Refund'} for "${event.title}"`,
+        eventId: event._id,
+      });
+    }
   }
 
   await confirmAppliedRefund(ctx, {
@@ -1572,8 +1643,8 @@ async function matchesInFlightResaleSellerPayout(
  * used for the amount: webhooks arrive in any order and admin actions
  * snapshot the total before refunding, so cumulative deltas mis-attribute
  * money between refunds. An application that records no new money but
- * cancels tickets (a force refund whose echo landed first, or an echo whose
- * cumulative total covers a refund not yet on the ledger) sends a
+ * cancels tickets (a force refund whose echo landed first, or a recorded
+ * refund whose own ticket another refund had already cancelled) sends a
  * ticket-only email. Reruns that record nothing and cancel nothing (action
  * retries, webhook redeliveries) send nothing.
  *

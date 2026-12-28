@@ -66,7 +66,7 @@ type ConfirmState = 'loading' | 'success' | 'error';
               routerLink="/login"
               z-button
               zType="ghost"
-              class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase"
             >
               Back to Auth
             </a>

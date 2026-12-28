@@ -1,55 +1,36 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness, TestKey} from '@angular/cdk/testing';
 
+/** The button that opens a popover. */
 export class PopoverTriggerHarness extends ComponentHarness {
-  static hostSelector = 'button';
+  static hostSelector = 'button[aria-haspopup="dialog"]';
 
   async click(): Promise<void> {
-    const host = await this.host();
-    await host.click();
+    await (await this.host()).click();
   }
 
-  async keydown(key: string): Promise<void> {
-    const host = await this.host();
-    await host.dispatchEvent('keydown', { key });
+  async pressEscape(): Promise<void> {
+    await (await this.host()).sendKeys(TestKey.ESCAPE);
   }
 
-  async mouseEnter(): Promise<void> {
-    const host = await this.host();
-    await host.dispatchEvent('mouseenter');
-  }
-
-  async mouseLeave(): Promise<void> {
-    const host = await this.host();
-    await host.dispatchEvent('mouseleave');
-  }
-
-  async focus(): Promise<void> {
-    const host = await this.host();
-    await host.dispatchEvent('focus');
-  }
-
-  async blur(): Promise<void> {
-    const host = await this.host();
-    await host.dispatchEvent('blur');
+  async isOpen(): Promise<boolean> {
+    const expanded = await (await this.host()).getAttribute('aria-expanded');
+    return expanded === 'true';
   }
 }
 
+/** The open panel. It renders in the overlay, so load it from the document root. */
 export class PopoverContentHarness extends ComponentHarness {
   static hostSelector = 'z-popover';
 
   async getText(): Promise<string> {
-    const host = await this.host();
-    return host.text();
+    return (await this.host()).text();
   }
 
-  /**
-   * Simulates a real pointer interaction (pointerdown + click) originating from
-   * inside the popover content. The CDK outside-click dispatcher treats these as
-   * inside-overlay events and must NOT dismiss the popover.
-   */
-  async clickContent(): Promise<void> {
-    const host = await this.host();
-    await host.dispatchEvent('pointerdown');
-    await host.dispatchEvent('click');
+  async getAccessibleName(): Promise<string | null> {
+    return (await this.host()).getAttribute('aria-label');
+  }
+
+  async click(): Promise<void> {
+    await (await this.host()).click();
   }
 }

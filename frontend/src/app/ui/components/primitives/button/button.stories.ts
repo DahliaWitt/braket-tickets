@@ -119,7 +119,7 @@ export const SubmitReady: Story = {
     template: `
       <div class="max-w-sm rounded-xl border border-border bg-card/80 p-5 space-y-4">
         <div class="space-y-1">
-          <p class="text-xs uppercase font-mono tracking-widest text-muted-foreground">
+          <p class="text-xs lowercase font-mono tracking-widest text-muted-foreground">
             Admin form
           </p>
           <p class="text-sm text-muted-foreground">
@@ -152,7 +152,7 @@ export const SubmitLoading: Story = {
     template: `
       <div class="max-w-sm rounded-xl border border-border bg-card/80 p-5 space-y-4">
         <div class="space-y-1">
-          <p class="text-xs uppercase font-mono tracking-widest text-muted-foreground">
+          <p class="text-xs lowercase font-mono tracking-widest text-muted-foreground">
             Async submit
           </p>
           <p class="text-sm text-muted-foreground">

@@ -17,7 +17,6 @@ import {
 } from '@/core/guards/auth.guards';
 import {isConvexId} from '@/core/utils/convex-id';
 import {unsavedChangesGuard} from '@/features/admin/guards/unsaved-changes.guard';
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
 import {logger} from '@/utils/logger';
 
 export type CommunityAdminTab =
@@ -79,7 +78,6 @@ export function createRoleGuard(options: RoleGuardOptions): CanActivateFn {
   return (route, state: RouterStateSnapshot) => {
     const auth = inject(AuthService);
     const router = inject(Router);
-    const toast = showAccessDeniedToast ? inject(BraToastService) : null;
     const fallbackCheck = createFallbackCheck?.();
 
     const redirectToLogin = () =>
@@ -87,8 +85,8 @@ export function createRoleGuard(options: RoleGuardOptions): CanActivateFn {
         queryParams: {...route.queryParams, returnUrl: state.url},
       });
     const denyAccess = () =>
-      toast
-        ? createAccessDeniedRedirect(router, toast)
+      showAccessDeniedToast
+        ? createAccessDeniedRedirect(router)
         : router.createUrlTree(['/']);
 
     return waitForAuthSettled$(auth).pipe(

@@ -3,15 +3,17 @@ import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
 import {
-  AUTHZ_RELATION_QUERY_CAP,
   addMember,
   addTrustLink,
   authz,
   authzUserId,
   countOrganizerMembers,
+  hasDirectTrustedOrganizers,
   listOrganizerMembers,
   listDirectTrustedOrganizers,
   listDirectTrustingOrganizers,
+  paginateOrganizerMembers,
+  paginateTrustingOrganizerIds,
   removeMember,
   removeTrustLink,
 } from './authz';
@@ -19,13 +21,11 @@ import {
 let userCounter = 0;
 
 /**
- * Per-test timeout for cases that seed up to AUTHZ_RELATION_QUERY_CAP member
- * relations. Each assignRole round-trips through the authz component, which is
- * CPU-bound and irreducible in convex-test (~12s locally for 1000 members and
- * several times slower under CI coverage + shared-runner contention), so these
- * tests need headroom over the 30s global timeout.
+ * Per-test timeout for cases that seed >500 member roles (crossing a full
+ * pagination page boundary in `listOrganizerMembers`). Each `addMember`
+ * round-trips through authz + shardedCounter in convex-test.
  */
-const MEMBER_CAP_SEED_TEST_TIMEOUT_MS = 120000;
+const MULTI_PAGE_SEED_TEST_TIMEOUT_MS = 120000;
 
 /**
  * Seed `count` member-role assignments on an organizer via the dedicated
@@ -169,39 +169,104 @@ describe('convex/lib/authz', () => {
     );
   });
 
-  it('counts organizer members exactly below the cap', async () => {
+  it('paginates organizer members without scanning other communities', async () => {
     const t = convexTest();
-    const organizerId = await createOrganizer(t, 'Small Org');
-    await seedMembers(t, organizerId, 3);
+    const targetOrg = await createOrganizer(t, 'Target Org');
+    const otherOrg = await createOrganizer(t, 'Other Org');
+    const targetUsers = await Promise.all([
+      createUser(t, 'Member A'),
+      createUser(t, 'Member B'),
+      createUser(t, 'Member C'),
+    ]);
+    const otherUser = await createUser(t, 'Other Member');
 
-    const count = await t.run(async (ctx) =>
-      countOrganizerMembers(ctx, organizerId),
+    await t.run(async (ctx) => {
+      for (const userId of targetUsers) {
+        await addMember(ctx, userId, targetOrg);
+      }
+      await addMember(ctx, otherUser, otherOrg);
+    });
+
+    const collected: string[] = [];
+    let cursor: string | null = null;
+    while (true) {
+      const page: Awaited<ReturnType<typeof paginateOrganizerMembers>> =
+        await t.run((ctx) =>
+          paginateOrganizerMembers(ctx, targetOrg, {cursor, numItems: 2}),
+        );
+      collected.push(...page.page.map((entry) => entry.userId));
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+
+    expect(new Set(collected)).toEqual(new Set(targetUsers));
+    expect(collected).toHaveLength(3);
+  });
+
+  it('paginates trusting organizers and checks hasDirectTrustedOrganizers', async () => {
+    const t = convexTest();
+    const trustingA = await createOrganizer(t, 'Trusting A');
+    const trustingB = await createOrganizer(t, 'Trusting B');
+    const trustingC = await createOrganizer(t, 'Trusting C');
+    const trustedOrg = await createOrganizer(t, 'Trusted');
+
+    expect(
+      await t.run((ctx) => hasDirectTrustedOrganizers(ctx, trustingA)),
+    ).toBe(false);
+
+    await t.run(async (ctx) => {
+      await addTrustLink(ctx, trustingA, trustedOrg);
+      await addTrustLink(ctx, trustingB, trustedOrg);
+      await addTrustLink(ctx, trustingC, trustedOrg);
+    });
+
+    expect(
+      await t.run((ctx) => hasDirectTrustedOrganizers(ctx, trustingA)),
+    ).toBe(true);
+    expect(
+      await t.run((ctx) => hasDirectTrustedOrganizers(ctx, trustedOrg)),
+    ).toBe(false);
+
+    const collected: Id<'organizers'>[] = [];
+    let cursor: string | null = null;
+    while (true) {
+      const page: Awaited<ReturnType<typeof paginateTrustingOrganizerIds>> =
+        await t.run((ctx) =>
+          paginateTrustingOrganizerIds(ctx, trustedOrg, {cursor, numItems: 2}),
+        );
+      collected.push(...page.page.map((row) => row.trustingOrganizerId));
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+
+    expect(new Set(collected)).toEqual(
+      new Set([trustingA, trustingB, trustingC]),
     );
-    expect(count).toBe(3);
   });
 
   it(
-    'clamps the member count to the cap without throwing when at the cap',
+    'enumerates and counts across multiple authz pages without throwing or clamping',
     async () => {
       const t = convexTest();
       const organizerId = await createOrganizer(t, 'Large Org');
-      await seedMembers(t, organizerId, AUTHZ_RELATION_QUERY_CAP);
+      // 505 crosses the 500-item internal page boundary in listOrganizerMembers.
+      const memberTotal = 505;
+      await seedMembers(t, organizerId, memberTotal);
 
-      // listOrganizerMembers refuses to enumerate an at-cap organizer...
-      await expect(
-        t.run(async (ctx) => listOrganizerMembers(ctx, organizerId)),
-      ).rejects.toThrow(/results are truncated/);
+      const members = await t.run((ctx) =>
+        listOrganizerMembers(ctx, organizerId),
+      );
+      expect(members).toHaveLength(memberTotal);
 
-      // ...but countOrganizerMembers returns a clamped count instead of throwing.
-      const count = await t.run(async (ctx) =>
+      const count = await t.run((ctx) =>
         countOrganizerMembers(ctx, organizerId),
       );
-      expect(count).toBe(AUTHZ_RELATION_QUERY_CAP);
+      expect(count).toBe(memberTotal);
     },
-    MEMBER_CAP_SEED_TEST_TIMEOUT_MS,
+    MULTI_PAGE_SEED_TEST_TIMEOUT_MS,
   );
 
-  it('keeps membership idempotent across repeated addMember calls', async () => {
+  it('keeps membership and member count idempotent across repeated addMember and removeMember calls', async () => {
     const t = convexTest();
     const userId = await createUser(t, 'Member');
     const organizerId = await createOrganizer(t, 'Organizer');
@@ -214,9 +279,19 @@ describe('convex/lib/authz', () => {
     const memberIds = await t.run(async (ctx) =>
       listOrganizerMembers(ctx, organizerId),
     );
-
     expect(memberIds.filter((id) => id === authzUserId(userId))).toHaveLength(
       1,
+    );
+    expect(await t.run((ctx) => countOrganizerMembers(ctx, organizerId))).toBe(
+      1,
+    );
+
+    await t.run(async (ctx) => {
+      await removeMember(ctx, userId, organizerId);
+      await removeMember(ctx, userId, organizerId);
+    });
+    expect(await t.run((ctx) => countOrganizerMembers(ctx, organizerId))).toBe(
+      0,
     );
   });
 

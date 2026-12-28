@@ -36,9 +36,10 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
         >
           <a
             routerLink="/login"
+            [queryParams]="{returnUrl: resolveReturnUrl()}"
             z-button
             zType="ghost"
-            class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Back to Login
           </a>
@@ -155,7 +156,7 @@ export class CompleteSocialSignupComponent {
     });
   }
 
-  private resolveReturnUrl(): string {
+  protected resolveReturnUrl(): string {
     return sanitizeInternalReturnUrl(this.queryParamMap().get('returnUrl'));
   }
 

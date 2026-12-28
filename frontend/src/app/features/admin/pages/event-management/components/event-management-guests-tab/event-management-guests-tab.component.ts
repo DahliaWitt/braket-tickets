@@ -26,6 +26,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
+import {GUEST_TYPES} from '@shared/domain/guest-type';
 import {logger} from '@/utils/logger';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {GUEST_IMPORT_CONFIG} from '@/features/admin/import/import-config';
@@ -93,9 +94,7 @@ function isAddGuestDialogResult(value: unknown): value is AddGuestDialogResult {
     typeof candidate.name === 'string' &&
     (candidate.email === undefined || typeof candidate.email === 'string') &&
     (candidate.notes === undefined || typeof candidate.notes === 'string') &&
-    (candidate.type === 'guest' ||
-      candidate.type === 'artist guest' ||
-      candidate.type === 'staff')
+    GUEST_TYPES.some((type) => type === candidate.type)
   );
 }
 

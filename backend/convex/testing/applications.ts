@@ -2,10 +2,6 @@ import {v} from 'convex/values';
 import type {Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {addMember} from '../lib/authz';
-import {
-  refreshOrganizerDirectoryForMembershipChange,
-  recomputeOrganizerDirectoryRow,
-} from '../lib/users/organizer_directory';
 import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {
   applicationsByUserAndOrganizerStatusQuery,
@@ -73,22 +69,40 @@ export async function insertSeedApplication(
 
   if (status === 'approved' && args.organizerId) {
     await addMember(ctx, args.userId, args.organizerId);
-    await refreshOrganizerDirectoryForMembershipChange(ctx, {
-      organizerId: args.organizerId,
-      userId: args.userId,
-    });
     await ensureApprovedMarketingPreference(ctx.db, {
       userId: args.userId,
       organizerId: args.organizerId,
     });
-  } else if (args.organizerId) {
-    await recomputeOrganizerDirectoryRow(ctx, {
-      organizerId: args.organizerId,
-      userId: args.userId,
-    });
   }
 
   return applicationId;
+}
+
+/**
+ * Inserts applications without the membership, marketing preference or
+ * directory row that `insertSeedApplication` adds. For tests that need those
+ * to be absent, or that need a long history cheaply.
+ */
+export async function insertSeedApplicationsOnly(
+  ctx: MutationCtx,
+  applications: Array<{
+    userId: Id<'users'>;
+    organizerId: Id<'organizers'>;
+    status: ApplicationStatus;
+    answers?: Record<string, string | string[] | boolean | number>;
+  }>,
+): Promise<Id<'applications'>[]> {
+  const applicationIds: Id<'applications'>[] = [];
+  for (const application of applications) {
+    applicationIds.push(
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Intentionally skips derived state that production approval creates
+      await ctx.db.insert('applications', {
+        ...application,
+        answers: application.answers ?? {},
+      }),
+    );
+  }
+  return applicationIds;
 }
 
 /**
@@ -129,5 +143,20 @@ export const seedApprovedApplication = testingMutation({
       status: 'approved',
       answers: {whyJoin: 'E2E test setup — auto-approved'},
     });
+  },
+});
+
+/**
+ * Deletes an application row, so a test can pass a well-formed ID that no longer
+ * exists. No production mutation deletes applications.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const deleteApplication = testingMutation({
+  args: {applicationId: v.id('applications')},
+  returns: v.null(),
+  handler: async ({db}, {applicationId}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Missing-row state: no production mutation deletes applications
+    await db.delete('applications', applicationId);
+    return null;
   },
 });

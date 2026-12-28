@@ -1,6 +1,7 @@
 import {v} from 'convex/values';
 import {GenericDatabaseWriter} from 'convex/server';
-import type {DataModel} from '../_generated/dataModel';
+import type {DataModel, Id} from '../_generated/dataModel';
+import type {MutationCtx} from '../_generated/server';
 import {internalMutation, internalQuery} from '../_generated/server';
 import {authz} from '../lib/authz';
 import {adapterFindOne, adapterUpdateOne} from '../lib/better_auth_adapter';
@@ -156,7 +157,7 @@ export const _verifyAccountAndUserInternal = internalMutation({
  */
 export const getUserByEmail = testingQuery({
   args: {email: v.string()},
-  returns: v.union(userProfileValidator, v.null()),
+  returns: v.nullable(userProfileValidator),
   handler: async ({db}, {email}) => {
     return await db
       .query('users')
@@ -172,7 +173,7 @@ export const getUserByEmail = testingQuery({
  */
 export const getByEmail = testingQuery({
   args: {email: v.string()},
-  returns: v.union(userProfileValidator, v.null()),
+  returns: v.nullable(userProfileValidator),
   handler: async ({db}, {email}) => {
     return await db
       .query('users')
@@ -194,6 +195,7 @@ export const createUserDirectly = testingMutation({
     authEmailVerified: v.optional(v.boolean()),
     termsAcceptedAt: v.optional(v.number()),
     socialSignupCompletionRequired: v.optional(v.boolean()),
+    emailVerificationTime: v.optional(v.number()),
     isRootAdmin: v.optional(v.boolean()),
   },
   returns: v.id('users'),
@@ -221,6 +223,7 @@ export const createUserDirectly = testingMutation({
       authEmailVerified: args.authEmailVerified,
       termsAcceptedAt: args.termsAcceptedAt,
       socialSignupCompletionRequired: args.socialSignupCompletionRequired,
+      emailVerificationTime: args.emailVerificationTime,
     });
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
     if (args.isRootAdmin) {
@@ -277,6 +280,78 @@ export const seedEmaillessUser = testingMutation({
   handler: async ({db}, {name}) => {
     // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Bootstrap: emailless user has no production signup path
     return await db.insert('users', {name});
+  },
+});
+
+/**
+ * Inserts users exactly as given. Unlike `createUserDirectly` it does not look
+ * for an existing row first, so it can seed large populations and users that
+ * share an email.
+ */
+export async function insertSeedUsers(
+  ctx: MutationCtx,
+  users: Array<{name?: string; email?: string}>,
+): Promise<Id<'users'>[]> {
+  const userIds: Id<'users'>[] = [];
+  for (const user of users) {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Bootstrap: no production mutation creates users
+    userIds.push(await ctx.db.insert('users', user));
+  }
+  return userIds;
+}
+
+/**
+ * Seeds many users in one transaction, including users that share an email.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedUsersBatch = testingMutation({
+  args: {
+    users: v.array(
+      v.object({name: v.optional(v.string()), email: v.optional(v.string())}),
+    ),
+  },
+  returns: v.array(v.id('users')),
+  handler: async (ctx, {users}) => insertSeedUsers(ctx, users),
+});
+
+/**
+ * Seeds a user with an unfinished email change in the old token format.
+ * Production no longer writes these fields, but reads must hide them and email
+ * sync must clear them.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedUserWithLegacyEmailChange = testingMutation({
+  args: {
+    name: v.string(),
+    email: v.string(),
+    emailChangeToken: v.string(),
+    emailChangeTokenExpiry: v.number(),
+    pendingEmail: v.optional(v.string()),
+    image: v.optional(v.string()),
+    betterAuthUserId: v.optional(v.string()),
+    authEmailVerified: v.optional(v.boolean()),
+    emailVerificationTime: v.optional(v.number()),
+  },
+  returns: v.id('users'),
+  handler: async ({db}, args) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Legacy fields that production mutations no longer write
+    return await db.insert('users', args);
+  },
+});
+
+/**
+ * Deletes a user row but leaves records that point at it. No production mutation
+ * deletes users, but read models such as the audit log must still handle a
+ * reference to one that is gone.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const deleteUserLeavingReferences = testingMutation({
+  args: {userId: v.id('users')},
+  returns: v.null(),
+  handler: async ({db}, {userId}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Intentionally dangling state: no production mutation deletes a user
+    await db.delete('users', userId);
+    return null;
   },
 });
 
@@ -381,7 +456,7 @@ export const makeUserVetted = testingMutation({
 // via ctx.runQuery / ctx.runMutation.
 export const _getByEmailInternal = internalQuery({
   args: {email: v.string()},
-  returns: v.union(userProfileValidator, v.null()),
+  returns: v.nullable(userProfileValidator),
   handler: async ({db}, {email}) => {
     return await db
       .query('users')

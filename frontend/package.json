@@ -21,12 +21,10 @@
     "lint:verbose": "npx tsx ../scripts/with-env.ts npx ng lint frontend --verbose --max-warnings=-1",
     "fix": "eslint --config eslint.config.mjs \"src/**/*.{ts,html}\" --fix",
     "deploy": "wrangler pages deploy dist/frontend/browser",
-    "analyze": "ng build --configuration=production --stats-json && npx vite-bundle-analyzer dist/frontend/browser/stats.json",
+    "analyze": "ng build --configuration=production --stats-json --output-path=dist/analyze && echo 'Writing frontend/reports/bundle-analysis.html' && esbuild-visualizer --metadata dist/analyze/browser-stats.json --filename reports/bundle-analysis.html --title 'Braket Tickets bundle'",
     "bundle-size": "size-limit",
     "storybook": "ng run frontend:storybook",
     "build-storybook": "ng run frontend:build-storybook",
-    "audit:visual": "AUDIT_LLM_PROVIDER=skip AUDIT_SUITE=1 pnpm --dir .. test:e2e -- --build --project audit",
-    "audit:visual:llm": "AUDIT_SUITE=1 pnpm --dir .. test:e2e -- --build --project audit",
     "typecheck": "npx tsx ../scripts/with-env.ts ng build --configuration=development --progress=false --output-path=dist/typecheck && tsc --noEmit -p tsconfig.spec.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p functions/tsconfig.json",
     "test:e2e:full": "tsx ../scripts/e2e.ts --build",
     "check:realtime": "rg -n \"\\.onUpdate\\(\" src/app -g \"*.ts\" -g \"!*.spec.ts\" -g \"!*.stories.ts\" -g \"!src/app/core/services/auth.service.ts\"; test $? -eq 1"
@@ -34,6 +32,7 @@
   "private": true,
   "packageManager": "pnpm@12.29.0",
   "dependencies": {
+    "@angular/aria": "^22.3.4",
     "@angular/cdk": "^22.3.3",
     "@angular/common": "^22.3.3",
     "@angular/compiler": "^22.3.3",
@@ -43,6 +42,7 @@
     "@angular/router": "^22.3.3",
     "@convex-dev/better-auth": "catalog:",
     "@sentry/angular": "^11.24.0",
+    "@spartan-ng/brain": "1.11.3",
     "@stripe/connect-js": "^3.4.6",
     "@stripe/stripe-js": "^9.12.0",
     "@tiptap/core": "3.35.2",
@@ -82,7 +82,6 @@
     "@angular/build": "^22.3.2",
     "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.3.3",
-    "@anthropic-ai/sdk": "^1.0.0",
     "@axe-core/playwright": "^4.14.1",
     "@braket/shared": "workspace:*",
     "@codecov/vite-plugin": "^2.0.1",
@@ -98,6 +97,7 @@
     "@vitest/coverage-v8": "catalog:",
     "backend": "workspace:*",
     "convex-helpers": "^0.1.139",
+    "esbuild-visualizer": "^0.7.0",
     "jsdom": "^31.0.0",
     "postcss": "^8.5.35",
     "remark-gfm": "^4.0.1",
@@ -108,7 +108,6 @@
     "tw-animate-css": "^1.5.0",
     "typescript": "npm:@typescript/typescript6@~6.0.2",
     "vite": "^8.4.2",
-    "vite-bundle-analyzer": "^1.3.9",
     "vitest": "catalog:",
     "wrangler": "^4.172.1"
   }

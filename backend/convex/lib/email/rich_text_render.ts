@@ -42,11 +42,11 @@ import {throwInvalidInput} from '../errors';
  * ignore <style> sheets in fragments; `wrapEmail` provides the shell).
  */
 const TAG_STYLES = {
-  p: "margin: 0 0 16px 0; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; color: #FAFAFA",
+  p: "margin: 0 0 16px 0; font-family: 'Uncut Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; color: #FAFAFA",
   h2: "margin: 24px 0 12px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 20px; line-height: 1.2; font-weight: 700; color: #FAFAFA",
   h3: "margin: 20px 0 10px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 17px; line-height: 1.25; font-weight: 700; color: #FAFAFA",
-  ul: "margin: 0 0 16px 0; padding-left: 24px; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; color: #FAFAFA",
-  ol: "margin: 0 0 16px 0; padding-left: 24px; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; color: #FAFAFA",
+  ul: "margin: 0 0 16px 0; padding-left: 24px; font-family: 'Uncut Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; color: #FAFAFA",
+  ol: "margin: 0 0 16px 0; padding-left: 24px; font-family: 'Uncut Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; color: #FAFAFA",
   li: 'margin: 0 0 6px 0',
   a: 'color: #F42A7E; text-decoration: underline',
   strong: 'font-weight: 700',

@@ -68,7 +68,7 @@
           [routerLink]="exitRoute()"
           zType="ghost"
           zSize="sm"
-          class="shrink-0 font-mono uppercase"
+          class="shrink-0 font-mono lowercase"
         >
           Exit
         </z-button>
@@ -81,7 +81,7 @@
         [value]="selectedEventId() ?? ''"
         (change)="onEventSelectionChange($event)"
         aria-label="Select event"
-        class="native-select w-full border-border bg-muted/60 px-4 py-2.5 font-mono text-sm text-foreground uppercase md:w-64"
+        class="native-select w-full border-border bg-muted/60 px-4 py-2.5 font-mono text-sm text-foreground lowercase md:w-64"
       >
         <option value="">Select Event...</option>
         @for (event of events(); track event._id) {
@@ -114,24 +114,26 @@
       <!-- Manual List Section -->
       <div class="space-y-4">
         <z-card
+          ngTabs
           class="flex min-h-[500px] flex-col border-border bg-card/40 lg:h-[calc(100vh-160px)]"
         >
-          <div class="flex h-full min-h-0 flex-col">
+          <div class="-mx-6 -my-6 flex min-h-0 flex-1 flex-col">
             <div class="border-b border-border bg-muted/20 p-4">
               <!-- Search & Tabs Sticky Anchor -->
               <div class="space-y-4">
                 <!-- Tabs -->
                 <div
-                  zTabList="Attendee lists"
+                  ngTabList
+                  [(selectedTab)]="activeTab"
+                  aria-label="Attendee lists"
                   class="flex rounded-lg border border-border/50 bg-muted/40 p-1 backdrop-blur-sm dark:bg-background/80"
                 >
                   <button
                     type="button"
+                    ngTab
+                    value="tickets"
                     id="tab-tickets"
-                    [zTabTrigger]="activeTab() === 'tickets'"
-                    aria-controls="tickets-panel"
-                    (zActivate)="activeTab.set('tickets')"
-                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
+                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground lowercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
                   >
                     Tickets ({{
                       filteredTickets().length + filteredImported().length
@@ -139,11 +141,10 @@
                   </button>
                   <button
                     type="button"
+                    ngTab
+                    value="guests"
                     id="tab-guests"
-                    [zTabTrigger]="activeTab() === 'guests'"
-                    aria-controls="guests-panel"
-                    (zActivate)="activeTab.set('guests')"
-                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
+                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground lowercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
                   >
                     Guestlist ({{ filteredGuests().length }})
                   </button>
@@ -157,7 +158,7 @@
                     [formField]="f.filter"
                     aria-label="Filter attendees"
                     placeholder="SEARCH..."
-                    class="w-full py-3 pr-4 font-mono text-sm tracking-wider text-foreground uppercase"
+                    class="w-full py-3 pr-4 font-mono text-sm tracking-wider text-foreground lowercase"
                   />
                 </bra-input-affix>
               </div>
@@ -169,11 +170,11 @@
                 data-testid="manual-check-in-feedback"
                 [class]="
                   feedback.kind === 'success'
-                    ? 'mx-4 mt-4 rounded-lg border border-success/30 bg-success/5 px-4 py-3 text-success'
-                    : 'mx-4 mt-4 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-destructive-text'
+                    ? 'border-b border-success/30 bg-success/10 px-4 py-2.5 text-success'
+                    : 'border-b border-destructive/30 bg-destructive/10 px-4 py-2.5 text-destructive-text'
                 "
               >
-                <p class="font-mono text-xs font-bold uppercase">
+                <p class="font-mono text-xs lowercase">
                   {{ feedback.message }}
                 </p>
               </div>
@@ -181,22 +182,20 @@
 
             <!-- List -->
             <div
+              ngTabPanel
+              value="tickets"
               id="tickets-panel"
-              role="tabpanel"
-              aria-labelledby="tab-tickets"
-              tabindex="0"
-              class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-7 pb-4 md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
-              [hidden]="activeTab() !== 'tickets'"
+              class="min-h-0 flex-1 overflow-y-auto md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
             >
-              @if (activeTab() === 'tickets') {
+              <ng-template ngTabContent>
                 @if (isLoadingTickets()) {
                   <div aria-live="polite">
                     <span class="sr-only">Loading tickets...</span>
                   </div>
-                  <div class="animate-pulse space-y-3" aria-hidden="true">
+                  <div class="animate-pulse" aria-hidden="true">
                     @for (i of [1, 2, 3]; track i) {
                       <div
-                        class="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 p-4"
+                        class="flex items-center justify-between border-b border-border px-4 py-3"
                       >
                         <div class="flex-1 space-y-2 pr-4">
                           <z-skeleton class="h-4 w-1/2" />
@@ -213,59 +212,32 @@
                     let rowIndex = $index
                   ) {
                     <div
-                      class="group flex items-center justify-between rounded-lg border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
+                      class="flex items-center justify-between gap-3 border-b border-border px-4 py-2 transition-colors hover:bg-muted/40"
                       data-testid="buyer-entry"
                     >
-                      <div class="min-w-0 flex-1 overflow-hidden pr-4">
-                        <div class="mb-1 flex flex-wrap items-center gap-2">
-                          <p
-                            class="text-sm font-bold tracking-tight wrap-anywhere text-foreground"
-                          >
-                            {{
-                              ticket.user?.name ||
-                                ticket.user?.email ||
-                                ticket.guestEmail ||
-                                'N/A'
-                            }}
-                          </p>
+                      <div class="min-w-0 flex-1">
+                        <p
+                          class="text-base leading-snug font-semibold tracking-tight wrap-anywhere text-foreground"
+                        >
+                          {{
+                            ticket.user?.name ||
+                              ticket.user?.email ||
+                              ticket.guestEmail ||
+                              'N/A'
+                          }}
+                        </p>
+                        <div
+                          class="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2 font-mono text-xs"
+                        >
                           <span
-                            class="max-w-24 shrink-0 truncate rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-foreground uppercase"
+                            class="max-w-full shrink-0 wrap-anywhere text-foreground lowercase"
                             data-testid="ticket-tier"
-                            [attr.title]="ticketTierName(ticket)"
                             >{{ ticketTierName(ticket) }}</span
                           >
-                        </div>
-                        <div class="flex flex-col gap-0.5">
-                          <p
-                            class="truncate font-mono text-2xs text-muted-foreground lowercase"
+                          <span
+                            class="max-w-full truncate text-muted-foreground lowercase"
+                            >{{ ticket.user?.email || ticket.guestEmail }}</span
                           >
-                            {{ ticket.user?.email || ticket.guestEmail }}
-                          </p>
-                          <div class="flex items-center gap-1.5 opacity-40">
-                            <svg
-                              xmlns="http://www.w3.org/2000/svg"
-                              width="8"
-                              height="8"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              stroke-width="2"
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
-                            >
-                              <path
-                                d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
-                              />
-                              <path
-                                d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
-                              />
-                            </svg>
-                            <p
-                              class="font-mono text-2xs text-muted-foreground uppercase"
-                            >
-                              {{ ticket._id.slice(0, 12) }}...
-                            </p>
-                          </div>
                         </div>
                       </div>
 
@@ -281,14 +253,14 @@
                             [attr.aria-label]="
                               ticketCheckInLabel(ticket, rowIndex)
                             "
-                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                            class="min-h-[44px] rounded border border-foreground/60 px-3 font-mono text-xs text-foreground lowercase transition-colors hover:bg-foreground hover:text-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-foreground active:text-background disabled:opacity-50"
                           >
                             Check-in
                           </button>
                         } @else if (isTicketCheckedIn(ticket)) {
-                          <div class="flex flex-col items-end gap-2">
+                          <div class="flex items-center gap-3">
                             <div
-                              class="flex flex-col items-end rounded-lg border border-success/20 bg-success/10 px-3 py-1.5 text-success shadow-inner"
+                              class="flex min-h-[44px] flex-col items-end justify-center text-success"
                             >
                               <div class="flex items-center gap-1">
                                 <svg
@@ -305,11 +277,11 @@
                                   <polyline points="20 6 9 17 4 12" />
                                 </svg>
                                 <span
-                                  class="font-mono text-2xs font-bold tracking-tighter uppercase"
+                                  class="font-mono text-2xs tracking-tighter lowercase"
                                   >Verified</span
                                 >
                               </div>
-                              <span class="font-mono text-2xs">{{
+                              <span class="font-mono text-2xs lowercase">{{
                                 ticketCheckedInAt(ticket) | eventDate: 'HH:mm'
                               }}</span>
                             </div>
@@ -324,7 +296,7 @@
                               [attr.aria-label]="
                                 ticketRevertLabel(ticket, rowIndex)
                               "
-                              class="min-h-[44px] rounded border border-border bg-background px-3 py-2 font-mono text-2xs font-bold tracking-widest text-foreground uppercase transition-colors hover:border-ring hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                              class="min-h-[44px] rounded border border-border bg-background px-3 py-2 font-mono text-2xs tracking-widest text-foreground lowercase transition-colors hover:border-ring hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               @if (revertingTicketId() === ticket._id) {
                                 Undoing...
@@ -335,7 +307,7 @@
                           </div>
                         } @else {
                           <span
-                            class="rounded-lg border border-border bg-muted px-3 py-1.5 font-mono text-2xs text-muted-foreground uppercase"
+                            class="font-mono text-xs text-muted-foreground lowercase"
                           >
                             {{ ticket.status }}
                           </span>
@@ -350,7 +322,7 @@
                   importedEntries().length === 0
                 ) {
                   <div
-                    class="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 px-4 py-12"
+                    class="flex flex-col items-center justify-center px-4 py-12"
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
@@ -372,7 +344,7 @@
                       <line x1="9" x2="15" y1="17" y2="17" />
                     </svg>
                     <p
-                      class="font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
+                      class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                     >
                       No tickets found
                     </p>
@@ -385,16 +357,15 @@
                      the combined total never silently hides external attendees. -->
                 @if (!isLoadingImported() && importedEntries().length > 0) {
                   <div
-                    class="mt-2 space-y-3"
                     data-testid="imported-section"
                     aria-label="External ticket holders"
                   >
                     <div
-                      class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border/40 bg-muted/20 px-3 py-2"
+                      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/60 px-4 py-2"
                       data-testid="imported-source-counts"
                     >
                       <span
-                        class="font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
+                        class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                         >external at the door</span
                       >
                       @for (
@@ -402,7 +373,7 @@
                         track source.sourceLabel
                       ) {
                         <span
-                          class="font-mono text-2xs tracking-widest text-foreground uppercase"
+                          class="font-mono text-2xs tracking-widest text-foreground lowercase"
                           [attr.data-testid]="'imported-source-count'"
                         >
                           {{ source.sourceLabel }}
@@ -419,37 +390,33 @@
                       let importedRow = $index
                     ) {
                       <div
-                        class="group flex items-center justify-between rounded-lg border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
+                        class="flex items-center justify-between gap-3 border-b border-border px-4 py-2 transition-colors hover:bg-muted/40"
                         data-testid="imported-entry"
                       >
-                        <div class="min-w-0 flex-1 overflow-hidden pr-4">
-                          <div class="mb-1 flex flex-wrap items-center gap-2">
-                            <p
-                              class="text-sm font-bold tracking-tight wrap-anywhere text-foreground"
-                            >
-                              {{ entry.name }}
-                            </p>
+                        <div class="min-w-0 flex-1">
+                          <p
+                            class="text-base leading-snug font-semibold tracking-tight wrap-anywhere text-foreground"
+                          >
+                            {{ entry.name }}
+                          </p>
+                          <div
+                            class="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2 font-mono text-xs lowercase"
+                          >
+                            @if (entry.ticketTypeLabel) {
+                              <span class="wrap-anywhere text-foreground">{{
+                                entry.ticketTypeLabel
+                              }}</span>
+                            }
                             <span
-                              class="max-w-24 shrink-0 truncate rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-2xs tracking-widest text-foreground uppercase"
+                              class="wrap-anywhere text-foreground"
                               data-testid="imported-source-badge"
-                              [attr.title]="entry.sourceLabel"
                               >{{ entry.sourceLabel }}</span
                             >
-                          </div>
-                          <div class="flex flex-col gap-0.5">
-                            @if (entry.ticketTypeLabel) {
-                              <p
-                                class="truncate font-mono text-2xs text-primary uppercase"
-                              >
-                                {{ entry.ticketTypeLabel }}
-                              </p>
-                            }
                             @if (entry.externalRef) {
-                              <p
-                                class="truncate font-mono text-2xs text-muted-foreground uppercase"
+                              <span
+                                class="min-w-0 truncate text-muted-foreground"
+                                >{{ entry.externalRef }}</span
                               >
-                                {{ entry.externalRef }}
-                              </p>
                             }
                           </div>
                         </div>
@@ -463,13 +430,13 @@
                               [attr.aria-label]="
                                 importedCheckInLabel(entry, importedRow)
                               "
-                              class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                              class="min-h-[44px] rounded border border-foreground/60 px-3 font-mono text-xs text-foreground lowercase transition-colors hover:bg-foreground hover:text-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-foreground active:text-background disabled:opacity-50"
                             >
                               Check-in
                             </button>
                           } @else {
                             <div
-                              class="flex flex-col items-end rounded-lg border border-success/20 bg-success/10 px-3 py-1.5 text-success shadow-inner"
+                              class="flex min-h-[44px] flex-col items-end justify-center text-success"
                             >
                               <div class="flex items-center gap-1">
                                 <svg
@@ -486,11 +453,11 @@
                                   <polyline points="20 6 9 17 4 12" />
                                 </svg>
                                 <span
-                                  class="font-mono text-2xs font-bold tracking-tighter uppercase"
+                                  class="font-mono text-2xs tracking-tighter lowercase"
                                   >Checked In</span
                                 >
                               </div>
-                              <span class="font-mono text-2xs">{{
+                              <span class="font-mono text-2xs lowercase">{{
                                 importedCheckedInAt(entry) | eventDate: 'HH:mm'
                               }}</span>
                             </div>
@@ -500,25 +467,23 @@
                     }
                   </div>
                 }
-              }
+              </ng-template>
             </div>
             <div
+              ngTabPanel
+              value="guests"
               id="guests-panel"
-              role="tabpanel"
-              aria-labelledby="tab-guests"
-              tabindex="0"
-              class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-7 pb-4 md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
-              [hidden]="activeTab() !== 'guests'"
+              class="min-h-0 flex-1 overflow-y-auto md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
             >
-              @if (activeTab() === 'guests') {
+              <ng-template ngTabContent>
                 @if (isLoadingGuests()) {
                   <div aria-live="polite">
                     <span class="sr-only">Loading guests...</span>
                   </div>
-                  <div class="animate-pulse space-y-3" aria-hidden="true">
+                  <div class="animate-pulse" aria-hidden="true">
                     @for (i of [1, 2, 3]; track i) {
                       <div
-                        class="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 p-4"
+                        class="flex items-center justify-between border-b border-border px-4 py-3"
                       >
                         <div class="flex-1 space-y-2 pr-4">
                           <z-skeleton class="h-4 w-1/2" />
@@ -535,53 +500,36 @@
                     let rowIndex = $index
                   ) {
                     <div
-                      class="group flex items-center justify-between rounded-lg border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
+                      class="flex items-center justify-between gap-3 border-b border-border px-4 py-2 transition-colors hover:bg-muted/40"
                       data-testid="buyer-entry"
                     >
-                      <div class="min-w-0 flex-1 overflow-hidden pr-4">
-                        <div class="mb-1 flex flex-wrap items-center gap-2">
-                          <p
-                            class="text-sm font-bold tracking-tight wrap-anywhere text-foreground"
-                          >
-                            {{ guest.name }}
-                          </p>
+                      <div class="min-w-0 flex-1">
+                        <p
+                          class="text-base leading-snug font-semibold tracking-tight wrap-anywhere text-foreground"
+                        >
+                          {{ guest.name }}
+                        </p>
+                        <div
+                          class="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2 font-mono text-xs"
+                        >
                           <span
-                            class="shrink-0 rounded-full border border-secondary/30 bg-secondary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-secondary-text uppercase"
+                            class="shrink-0 text-secondary-text lowercase"
                             >{{ guest.type }}</span
                           >
-                        </div>
-                        <div class="flex flex-col gap-0.5">
-                          <p
-                            class="mt-0.5 truncate font-mono text-2xs text-muted-foreground"
-                          >
-                            {{ guest.email || '-- no contact info --' }}
-                          </p>
-                          @if (guest.notes) {
-                            <div class="mt-1 flex items-start gap-1.5">
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                width="10"
-                                height="10"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="2"
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                class="mt-0.5 text-muted-foreground"
-                              >
-                                <path
-                                  d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-                                />
-                              </svg>
-                              <p
-                                class="truncate text-2xs leading-tight text-muted-foreground italic"
-                              >
-                                {{ guest.notes }}
-                              </p>
-                            </div>
+                          @if (guest.email) {
+                            <span
+                              class="max-w-full truncate text-muted-foreground lowercase"
+                              >{{ guest.email }}</span
+                            >
                           }
                         </div>
+                        @if (guest.notes) {
+                          <p
+                            class="mt-0.5 text-xs leading-snug wrap-anywhere text-foreground"
+                          >
+                            {{ guest.notes }}
+                          </p>
+                        }
                       </div>
 
                       <div class="shrink-0">
@@ -593,13 +541,13 @@
                             [attr.aria-label]="
                               guestCheckInLabel(guest, rowIndex)
                             "
-                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                            class="min-h-[44px] rounded border border-foreground/60 px-3 font-mono text-xs text-foreground lowercase transition-colors hover:bg-foreground hover:text-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-foreground active:text-background disabled:opacity-50"
                           >
                             Check-in
                           </button>
                         } @else {
                           <div
-                            class="flex flex-col items-end rounded-lg border border-secondary/20 bg-secondary/10 px-3 py-1.5 text-secondary-text shadow-inner dark:text-foreground"
+                            class="flex min-h-[44px] flex-col items-end justify-center text-success"
                           >
                             <div class="flex items-center gap-1">
                               <svg
@@ -616,11 +564,11 @@
                                 <polyline points="20 6 9 17 4 12" />
                               </svg>
                               <span
-                                class="font-mono text-2xs font-bold tracking-tighter uppercase"
+                                class="font-mono text-2xs tracking-tighter lowercase"
                                 >Checked In</span
                               >
                             </div>
-                            <span class="font-mono text-2xs">{{
+                            <span class="font-mono text-2xs lowercase">{{
                               guestCheckedInAt(guest) | eventDate: 'HH:mm'
                             }}</span>
                           </div>
@@ -631,7 +579,7 @@
                 }
                 @if (!isLoadingGuests() && filteredGuests().length === 0) {
                   <div
-                    class="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 px-4 py-12"
+                    class="flex flex-col items-center justify-center px-4 py-12"
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
@@ -653,13 +601,13 @@
                       <line x1="9" x2="15" y1="17" y2="17" />
                     </svg>
                     <p
-                      class="font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
+                      class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                     >
                       No guests found
                     </p>
                   </div>
                 }
-              }
+              </ng-template>
             </div>
           </div>
         </z-card>

@@ -623,15 +623,15 @@ This is the organizer's full arc, from connecting Stripe to receiving the payout
 
 **Who**: community admins for non-platform organizers.
 **Criticality**: revenue. Without this, the community cannot publish paid events. The platform organizer is a special case that does not need this.
-**Entry points**: `/community-admin/settings`, `/admin/communities/:id/edit`.
+**Entry points**: `/community-admin/settings` (with `?community=<slug-or-id>` for platform admins; `/admin/communities/:id/edit` redirects here).
 **Successful outcome**: the community has a connected Stripe account with completed onboarding and verified payout settings.
 
 **Path**
 
-1. Admin opens the community editor or settings page.
+1. Admin opens the community settings page (`/community-admin/settings`).
 2. The Stripe Connect section shows current status (none, in progress, or connected).
-3. Admin clicks to begin onboarding. The page mounts Stripe's embedded Connect onboarding component (using `@stripe/connect-js`), not a redirect to a Stripe-hosted page.
-4. Admin completes Stripe's identity, business, and bank-account steps inside the embedded component.
+3. Admin clicks to begin onboarding. The page mounts Stripe's embedded Connect onboarding component (using `@stripe/connect-js`), and also provides a "Continue Setup on Stripe" hosted fallback for V2 accounts that require Stripe-hosted KYC.
+4. Admin completes Stripe's identity, business, and bank-account steps inside the embedded component or on the Stripe-hosted onboarding page (which returns to `/community-admin/settings?community=<id>&stripeOnboardingReturn=1`).
 5. Stripe pings back via webhooks as fields complete. The page reflects status changes.
 6. Once the account is fully onboarded with payouts capability, the community can be published and start selling.
 
@@ -643,7 +643,7 @@ This is the organizer's full arc, from connecting Stripe to receiving the payout
 **Code anchors**
 
 - Component: [stripe-connect-embed.component.ts](frontend/src/app/features/admin/components/stripe-connect/stripe-connect-embed.component.ts)
-- Routes: [community-editor.component.html:492](frontend/src/app/features/admin/pages/communities/community-editor/community-editor.component.html:492), [community-admin-settings.component.html:464](frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.html:464)
+- Route: [community-admin-settings.component.html](frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.html)
 - Backend: [stripe/connect.ts](backend/convex/stripe/connect.ts), [stripe/\_impl/connect.ts](backend/convex/stripe/_impl/connect.ts)
 
 ### 6.2 Create and publish an event
@@ -674,6 +674,7 @@ Publishing an event requires the parent community to be published. Publishing th
 - A tier has a problem: save is blocked, the tickets section and that tier's row open, and focus moves to the invalid field.
 - A tier price, bound, or default is between $0.01 and $0.49: save is blocked, because a card cannot be charged less than $0.50. $0 is allowed.
 - The server refuses to remove a tier that has tickets or open checkouts: it names the refused tiers in the error data (`reason: 'tier_in_use'`, `tierIds`), and those tiers come back in the list so the admin can stop their sales instead.
+- The announcement's recipient count fails to load: the publish window says so and offers a retry. Publishing with an announcement is blocked until the count loads; publishing without one is not.
 - Reloading or closing the tab with unsaved edits: the browser asks to confirm first.
 
 **Code anchors**
@@ -812,30 +813,30 @@ Publishing an event requires the parent community to be published. Publishing th
 - Backend: [events/broadcasts.ts](backend/convex/events/broadcasts.ts) (`getAudience`, `send`, `listHistory`)
 - Email: `eventBroadcastTemplate` in [email/templates.ts](backend/convex/email/templates.ts)
 
-### 6.8 Send a pre-event reminder to ticket holders
+### 6.8 Remind members who haven't bought a ticket
 
 **Who**: community admins.
-**Criticality**: ops. Reduces no-shows and surfaces last-minute logistics.
-**Entry points**: event management page, ticket reminder tab.
-**Successful outcome**: ticket holders receive a reminder email tied to the event details (when, where, anything organizers chose to add).
+**Criticality**: revenue. Reaches approved members who have not bought yet.
+**Entry points**: event management page, buyers tab.
+**Successful outcome**: every approved applicant without a ticket who has not opted out gets one email with a link to buy.
 
 **Path**
 
-1. Admin opens the ticket reminder tab.
-2. Audience preview shows current ticket holders.
-3. Admin enters a subject and composes a rich message with supported formatting, links, and owned inline images.
-4. The editor validates links and waits for inline-image uploads before enabling send.
-5. Admin sends. Recipients receive a reminder email distinct from a broadcast.
+1. Admin opens the buyers tab. The reminder card shows how many people qualify.
+2. Admin enters a subject and composes a rich message with supported formatting, links, and owned inline images.
+3. The editor validates links and waits for inline-image uploads before enabling send.
+4. Admin confirms. The card shows how many people have been emailed while the send runs, then the final count.
 
 **Failure modes**
 
-- Sent too late to matter: not enforced.
 - Unsafe links, unsupported rich content, or an unfinished image upload: send is blocked with validation feedback.
+- Same subject again within 24 hours: nothing is sent and the draft stays.
+- Part of the send fails: everyone else is still emailed, and the card shows how many people haven't had it, with a button to send to them. Nobody is emailed twice.
 
 **Code anchors**
 
 - Component: [ticket-reminder-tab](frontend/src/app/features/admin/components/ticket-reminder-tab/)
-- Backend: [events/reminders.ts](backend/convex/events/reminders.ts) (`getTicketReminderAudience`, `sendTicketPurchaseReminder`)
+- Backend: [events/reminders.ts](backend/convex/events/reminders.ts) (`getTicketReminderAudience`, `getLatestTicketReminder`, `sendTicketPurchaseReminder`, `retryTicketPurchaseReminder`)
 
 ### Deferred product work: event cancellation UI
 
@@ -929,7 +930,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 
 **Who**: community admins (and root admin).
 **Criticality**: safety. Vetting questions and the code of conduct are the inputs to who joins. Description and contact info are the public face of the community.
-**Entry points**: `/community-admin/settings`, `/admin/communities/:id/edit`.
+**Entry points**: `/community-admin/settings` (with `?community=<slug-or-id>` for platform admins; `/admin/communities/:id/edit` redirects here).
 **Successful outcome**: the community's public profile and vetting form match what the admin intends.
 
 **Path**
@@ -946,7 +947,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 
 **Code anchors**
 
-- Route: [community-admin-settings.component.ts](frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.ts), [community-editor.component.ts](frontend/src/app/features/admin/pages/communities/community-editor/community-editor.component.ts)
+- Route: [community-admin-settings.component.ts](frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.ts)
 - Backend: [communities/profile.ts](backend/convex/communities/profile.ts) (`getAdmin`, `update`)
 
 ### 7.3 Review pending applications
@@ -1078,11 +1079,11 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 
 1. Admin opens the Audit log tab.
 2. Recent admin actions are listed (member revocations, application reviews, scanner grants/revokes, broadcasts, etc.).
-3. Admin can filter and search.
+3. Admin can filter by time period and open the event an entry is about.
 
 **Failure modes**
 
-- Logs older than retention are pruned by cron. Surface a clear "older than X" boundary.
+- Entries older than 365 days are deleted. Check-ins and account changes are not listed.
 
 **Code anchors**
 
@@ -1129,7 +1130,7 @@ Root admins set up new communities and resolve cross-community concerns. Most pr
 
 **Path**
 
-1. Direct creation: root admin fills the form (name, slug, description, vetting questions, status), saves.
+1. Direct creation: root admin fills the form (name, slug, description, contact info, public directory visibility, vetting questions) and saves; new communities always start in draft.
 2. Invite flow: root admin enters invitee email and community name in the Invite Admin dialog; the system creates the community and sends an admin invite atomically.
 3. After the invitee redeems (see 7.1), they become the first community admin.
 4. Root admin can later invite additional admins.
@@ -1141,7 +1142,7 @@ Root admins set up new communities and resolve cross-community concerns. Most pr
 
 **Code anchors**
 
-- Route: [community-editor.component.ts](frontend/src/app/features/admin/pages/communities/community-editor/community-editor.component.ts)
+- Route: [create-community.component.ts](frontend/src/app/features/admin/pages/communities/create-community/create-community.component.ts)
 - Backend: [communities/profile.ts](backend/convex/communities/profile.ts), [communities/admins.ts](backend/convex/communities/admins.ts)
 
 ---
@@ -1307,7 +1308,7 @@ Not every visitor is logged in. Some are deciding whether to apply; some are jus
 Some things you might expect to find but won't:
 
 - **The authorization model.** Who can do what is in code: [`backend/convex/lib/access.ts`](backend/convex/lib/access.ts) and [`backend/convex/lib/authz.ts`](backend/convex/lib/authz.ts). The CUJs assume access checks pass; they do not document the access matrix.
-- **Background cleanup crons** (stale resale listings, expired guest sessions, old audit logs, stale webhook claims, orphaned uploads). These keep the system healthy but are not user journeys. They live in [`backend/convex/crons.ts`](backend/convex/crons.ts).
+- **Background cleanup crons** (stale resale listings, expired guest sessions, stale webhook claims, orphaned uploads). These keep the system healthy but are not user journeys. They live in [`backend/convex/crons.ts`](backend/convex/crons.ts).
 - **Implementation details** (table names, indexes, validator shapes, internal field names). These rot and don't help readers of this doc. The code is the source of truth.
 - **Pure infrastructure flows** (webhook claim reaper, internal queues, dedup keys). They have no user perspective and no end-to-end assertion to make.
 

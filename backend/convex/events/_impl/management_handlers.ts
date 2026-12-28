@@ -4,8 +4,7 @@ import {internal} from '../../_generated/api';
 import type {AdminEventListItem, EventEditDetail} from './types';
 import {requireUser} from '../../lib/auth_identity';
 import {applyClearableField} from '../../lib/patch';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
-import {getAuditRequestFields} from '../../lib/request_metadata';
+import {recordAuditLog} from '../../lib/audit_log';
 import {pruneNoopEventPatch, resolveEditableEventForCaller} from './editor';
 import {loadCanonicalListAvailability} from './listing';
 import {
@@ -15,7 +14,6 @@ import {
 } from './lifecycle';
 import {loadAdminVisibleEvents} from './queries';
 import {
-  getPosterUrl,
   mapEventsWithPosterUrls,
   toEditableEventDetail,
   toEventDocShape,
@@ -33,7 +31,7 @@ import {
   prepareEventCreateFields,
   prepareEventUpdateFields,
 } from '../../lib/events/writes';
-import {asStorageId, cleanupReplacedUpload} from '../../lib/upload_validation';
+import {getImageUrl, releaseImage} from '../../lib/images';
 import {assertCommunityNotDraft} from '../../lib/events/community_guards';
 import {assertEventTotalTicketsUpdateAllowed} from '../../lib/orders/inventory';
 import {releaseOrderState} from '../../lib/orders/release';
@@ -286,6 +284,7 @@ export async function adminList(
 
   return eventsWithAvailability.map((event) => ({
     ...event,
+    soldCount: availabilityByEventId.get(event._id)?.soldCount,
     ...deleteBlockersByEventId.get(event._id),
   }));
 }
@@ -304,7 +303,7 @@ async function loadEditableEventDetail(
   event: Doc<'events'>,
 ): Promise<EventEditDetail> {
   const [posterUrl, organizer, ticketTierStats] = await Promise.all([
-    getPosterUrl(ctx, event.poster),
+    getImageUrl(ctx, event.poster),
     ctx.db.get('organizers', event.organizerId),
     loadTicketTierStats(ctx.db, event),
   ]);
@@ -352,16 +351,13 @@ export async function create(
     previousStatus: 'draft',
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'event.create',
-      eventId,
-      organizerId: args.organizerId,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: args.organizerId,
+    actorId: userId,
+    type: 'event.create',
+    summary: `Created event "${args.title}"`,
+    eventId,
+  });
 
   return eventId;
 }
@@ -467,9 +463,8 @@ export async function update(
     await ctx.db.patch('events', id, patch);
   }
 
-  const replacedPosterId = event.poster ? asStorageId(event.poster) : null;
-  if (patch.poster !== undefined && replacedPosterId) {
-    await cleanupReplacedUpload(ctx, replacedPosterId);
+  if (patch.poster !== undefined && event.poster) {
+    await releaseImage(ctx, event.poster);
   }
 
   if (event.status !== 'cancelled' && nextStatus === 'cancelled') {
@@ -489,7 +484,6 @@ export async function update(
 
   await autoCancelScheduledMarketingEmail({
     ctx,
-    adminId: userId,
     eventId: id,
     nextStatus: args.status,
     previousStatus: event.status,
@@ -505,45 +499,31 @@ export async function update(
     previousStatus: event.status,
   });
 
-  // One update can write up to three audit rows; resolve request metadata once
-  // and pass it explicitly (meta omitted) so each insert reuses it.
-  const auditFields = await getAuditRequestFields(ctx);
+  const title = patch.title ?? event.title;
   if (organizerChanged) {
-    await insertAdminAuditLog(
-      {db: ctx.db},
-      {
-        adminId: userId,
-        action: 'event.organizer_reassign.from',
-        eventId: id,
-        organizerId: event.organizerId,
-        source: 'admin-ui',
-        ...auditFields,
-      },
-    );
-    await insertAdminAuditLog(
-      {db: ctx.db},
-      {
-        adminId: userId,
-        action: 'event.organizer_reassign.to',
-        eventId: id,
-        organizerId: nextOrganizerId,
-        source: 'admin-ui',
-        ...auditFields,
-      },
-    );
+    await recordAuditLog(ctx, {
+      organizerId: event.organizerId,
+      actorId: userId,
+      type: 'event.organizer_reassign.from',
+      // Not the new title: this community no longer has access to the event.
+      summary: `Moved event "${event.title}" to another community`,
+    });
+    await recordAuditLog(ctx, {
+      organizerId: nextOrganizerId,
+      actorId: userId,
+      type: 'event.organizer_reassign.to',
+      summary: `Moved event "${title}" here from another community`,
+      eventId: id,
+    });
   }
 
-  await insertAdminAuditLog(
-    {db: ctx.db},
-    {
-      adminId: userId,
-      action: 'event.update',
-      eventId: id,
-      organizerId: nextOrganizerId,
-      source: 'admin-ui',
-      ...auditFields,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: nextOrganizerId,
+    actorId: userId,
+    type: 'event.update',
+    summary: `Updated event "${title}"`,
+    eventId: id,
+  });
   const updated = await ctx.db.get('events', id);
   if (!updated) throwNotFound('Event');
   return await loadEditableEventDetail(ctx, updated);
@@ -574,7 +554,6 @@ export async function remove(
   }
   await autoCancelScheduledMarketingEmail({
     ctx,
-    adminId: userId,
     eventId: args.id,
     nextStatus: 'cancelled',
     previousStatus: event.status,
@@ -595,22 +574,16 @@ export async function remove(
 
   await finalizeEventRemoval(ctx.db, event);
 
-  const deletedPosterId = event.poster ? asStorageId(event.poster) : null;
-  if (deletedPosterId) {
-    await cleanupReplacedUpload(ctx, deletedPosterId);
+  if (event.poster) {
+    await releaseImage(ctx, event.poster);
   }
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'event.delete',
-      eventId: args.id,
-      organizerId: event.organizerId,
-      source: 'admin-ui',
-      deletedEventName: event.title,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: userId,
+    type: 'event.delete',
+    summary: `Deleted event "${event.title}"`,
+  });
   return null;
 }
 
@@ -675,22 +648,16 @@ export async function continueEventRemovalCleanup(
 
   await finalizeEventRemoval(ctx.db, event);
 
-  const deletedPosterId = event.poster ? asStorageId(event.poster) : null;
-  if (deletedPosterId) {
-    await cleanupReplacedUpload(ctx, deletedPosterId);
+  if (event.poster) {
+    await releaseImage(ctx, event.poster);
   }
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: args.adminId,
-      action: 'event.delete',
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      source: 'admin-ui',
-      deletedEventName: event.title,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: args.adminId,
+    type: 'event.delete',
+    summary: `Deleted event "${event.title}"`,
+  });
   return null;
 }
 

@@ -16,6 +16,7 @@ vi.mock('../_generated/api', () => ({
   components: {
     payoutPool: {},
     stripePool: {},
+    announcementPool: {},
   },
 }));
 

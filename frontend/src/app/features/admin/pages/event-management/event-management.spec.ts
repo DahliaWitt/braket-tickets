@@ -36,7 +36,6 @@ import {
   type EventManagementPurchases,
   type EventManagementResale,
   type EventManagementSummary,
-  type TicketReminderAudience,
 } from '../../models/event-management.model';
 
 /**
@@ -144,7 +143,9 @@ describe('EventManagement', () => {
   let resaleServiceMock: ResaleServiceMock;
   let settlementExportServiceMock: SettlementExportServiceMock;
   let convexMock: MockConvexClient;
-  let reminderAudienceData: TicketReminderAudience;
+  let reminderAudienceData: FunctionReturnType<
+    typeof api.events.reminders.getTicketReminderAudience
+  >;
   let reminderAudienceError: Error | null;
   let guestsData: FunctionReturnType<typeof api.events.guests.listByEvent>;
   let importedTicketsData: FunctionReturnType<
@@ -364,6 +365,7 @@ describe('EventManagement', () => {
     reminderAudienceData = {
       segment: 'approved_no_ticket',
       recipientCount: 4,
+      missedCount: 0,
       missingOrganizer: false,
     };
     reminderAudienceError = null;
@@ -381,7 +383,7 @@ describe('EventManagement', () => {
         .mockResolvedValue('data:application/pdf;base64,abc123'),
       sendTicketPurchaseReminder: vi.fn().mockResolvedValue({
         segment: 'approved_no_ticket',
-        recipientCount: 4,
+        outcome: 'started',
       }),
       updateResaleSettings: vi.fn().mockResolvedValue(undefined),
     };
@@ -461,16 +463,6 @@ describe('EventManagement', () => {
             return;
           }
           if (
-            functionReferenceMatches(
-              queryFn,
-              api.events.reminders.getTicketReminderAudience,
-            )
-          ) {
-            if (reminderAudienceError) onError(reminderAudienceError);
-            else onData(reminderAudienceData);
-            return;
-          }
-          if (
             functionReferenceMatches(queryFn, api.events.broadcasts.getAudience)
           ) {
             if (reminderAudienceError) onError(reminderAudienceError);
@@ -492,15 +484,6 @@ describe('EventManagement', () => {
             onData(marketingAnnouncementStatus);
             return;
           }
-          if (
-            functionReferenceMatches(
-              queryFn,
-              api.marketing.emails.getRecipientCount,
-            )
-          ) {
-            onData(marketingRecipientCount);
-            return;
-          }
           onData(null);
         });
 
@@ -510,13 +493,41 @@ describe('EventManagement', () => {
       },
     );
 
+    const action = vi.fn((actionFn: unknown) => {
+      if (
+        functionReferenceMatches(
+          actionFn,
+          api.marketing.emails.getRecipientCount,
+        )
+      ) {
+        return Promise.resolve({
+          ...marketingRecipientCount,
+          directCount: marketingRecipientCount.count,
+          trustLinkedCount: 0,
+          totalCount: marketingRecipientCount.count,
+        });
+      }
+      if (
+        functionReferenceMatches(
+          actionFn,
+          api.events.reminders.getTicketReminderAudience,
+        )
+      ) {
+        return reminderAudienceError
+          ? Promise.reject(reminderAudienceError)
+          : Promise.resolve(reminderAudienceData);
+      }
+      return Promise.resolve(undefined);
+    });
+
     convexMock = createMockConvexClient();
     convexMock.query = query;
     convexMock.client.query = query;
     convexMock.onUpdate = onUpdate;
     convexMock.client.onUpdate = onUpdate;
     convexMock.mutation.mockResolvedValue({success: true, recipientCount: 3});
-    convexMock.action.mockResolvedValue(undefined);
+    convexMock.action = action;
+    convexMock.client.action = action;
     convexMock.connectionState.mockReturnValue({
       hasInflightRequests: false,
       isWebSocketConnected: true,
@@ -700,6 +711,7 @@ describe('EventManagement', () => {
 
       await pushManagementData(named);
 
+      await harness.clickTab('buyers');
       expect(await harness.getPurchaseStatusText(purchaseId)).toBe(
         'Early bird',
       );
@@ -804,7 +816,7 @@ describe('EventManagement', () => {
         selected: String(selected),
         tabIndex: selected ? 0 : -1,
         labelledBy: `tab-${tab}`,
-        panelIndex: 0,
+        panelIndex: selected ? 0 : -1,
         hidden: !selected,
       });
     }
@@ -961,6 +973,32 @@ describe('EventManagement', () => {
         {zDescription?: string} | undefined;
       expect(confirmOptions?.zDescription).toContain('$25.00');
     });
+
+    it('should show no more than the balance left when refunding the last ticket', async () => {
+      const partiallyRefundedData = structuredClone(mockData);
+      const purchase = partiallyRefundedData.purchases[0];
+      purchase.tickets[0].status = 'refunded';
+      purchase.tickets[1].status = 'valid';
+      // One $25 ticket, plus $10 sent back from Stripe without a ticket.
+      purchase.refundedAmountCents = 3500;
+
+      await pushManagementData(partiallyRefundedData);
+      await harness.clickTab('buyers');
+      await fixture.whenStable();
+
+      await harness.clickRefundPaymentAction(purchaseId);
+      await harness.clickPurchaseTicketsToggle(purchaseId);
+      await harness.clickTicketRefund(purchase.tickets[1].id);
+
+      expect(
+        alertDialogServiceMock.confirm.mock.calls.map(
+          ([options]: {zDescription?: string}[]) => options?.zDescription,
+        ),
+      ).toEqual([
+        expect.stringContaining('Refund $15.00 to'),
+        expect.stringContaining('Refund $15.00 for one ticket'),
+      ]);
+    });
   });
 
   it('should keep reminder send button disabled until form is valid', async () => {
@@ -981,10 +1019,8 @@ describe('EventManagement', () => {
   });
 
   it('should show reminder audience error when preview loading fails', async () => {
-    // The reminder audience is a live subscription created at mount, so the
-    // error must exist before the component subscribes — the old
-    // reloadToken-driven refetch path no longer exists. Mount a fresh
-    // component instead of mutating the shared fixture.
+    // The reminder audience loads at mount, so the error must exist first.
+    // Mount a fresh component instead of mutating the shared fixture.
     reminderAudienceError = new Error('preview failed');
 
     const errorFixture = TestBed.createComponent(EventManagement);

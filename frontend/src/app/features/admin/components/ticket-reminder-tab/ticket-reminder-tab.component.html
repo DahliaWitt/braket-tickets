@@ -5,7 +5,7 @@
   >
     <div>
       <p
-        class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+        class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
       >
         Ticket Purchase Reminder
       </p>
@@ -19,7 +19,7 @@
       <div class="space-y-1 md:col-span-2">
         <label
           for="ticket-reminder-subject"
-          class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
         >
           Subject
         </label>
@@ -39,7 +39,7 @@
       <div class="space-y-1 md:col-span-2">
         <span
           id="ticket-reminder-message-label"
-          class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
         >
           Message
         </span>
@@ -113,5 +113,59 @@
       }
       Send Reminder
     </button>
+
+    @if (latestReminderError(); as error) {
+      <p
+        class="font-mono text-xs text-destructive-text"
+        data-testid="ticket-reminder-latest-error"
+      >
+        {{ error }}
+      </p>
+    } @else if (latestReminder(); as latest) {
+      <div
+        class="space-y-3 border-t border-border/60 pt-4"
+        data-testid="ticket-reminder-latest"
+      >
+        @switch (latest.status) {
+          @case ('sending') {
+            <p class="font-mono text-xs text-muted-foreground">
+              sending “{{ latest.subject }}”. {{ latest.recipientCount }}
+              emailed so far.
+            </p>
+          }
+          @case ('sent') {
+            <p class="font-mono text-xs text-muted-foreground">
+              sent “{{ latest.subject }}” to {{ latest.recipientCount }}
+              {{ latest.recipientCount === 1 ? 'person' : 'people' }} on
+              {{ latest.sentAt | date: ADMIN_DATETIME }}.
+            </p>
+          }
+          @case ('partial') {
+            <p role="alert" class="font-mono text-xs text-warning">
+              sent “{{ latest.subject }}” to {{ latest.recipientCount }}
+              {{ latest.recipientCount === 1 ? 'person' : 'people' }}, but an
+              error interrupted it.
+              @if (missedCount() === 0) {
+                everyone who still needs it has had it.
+              }
+            </p>
+            @if (missedCount(); as missed) {
+              <button
+                z-button
+                zType="outline"
+                zSize="sm"
+                type="button"
+                data-testid="ticket-reminder-send-to-missed"
+                [zLoading]="isRetrying()"
+                (click)="sendToMissed()"
+              >
+                send to the other {{ missed }}
+                {{ missed === 1 ? 'person' : 'people' }}
+              </button>
+            }
+          }
+        }
+      </div>
+    }
   </form>
 </z-card>

@@ -1,17 +1,16 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {mutation, query} from '../_generated/server';
 import {
   createTrustLinkHandler,
   getUserApprovalsHandler,
+  hasOutgoingTrustLinksHandler,
   listTrustLinksHandler,
   removeTrustLinkHandler,
   checkUserTrustHandler,
 } from './_impl/trust_links';
 
-const trustLinkDirectionValidator = v.union(
-  v.literal('outgoing'),
-  v.literal('incoming'),
-);
+const trustLinkDirectionValidator = literals('outgoing', 'incoming');
 
 const trustLinkRowValidator = v.object({
   direction: trustLinkDirectionValidator,
@@ -25,14 +24,14 @@ const trustLinkRowValidator = v.object({
 const trustResolutionValidator = v.object({
   trusted: v.boolean(),
   source: v.union(v.literal('direct'), v.literal('shared'), v.null()),
-  via: v.union(v.object({_id: v.id('organizers'), name: v.string()}), v.null()),
+  via: v.nullable(v.object({_id: v.id('organizers'), name: v.string()})),
 });
 
 const userApprovalValidator = v.object({
   organizerId: v.id('organizers'),
   organizerName: v.string(),
   organizerLogoUrl: v.optional(v.string()),
-  source: v.union(v.literal('direct'), v.literal('shared')),
+  source: literals('direct', 'shared'),
   viaOrganizerId: v.optional(v.id('organizers')),
   viaOrganizerName: v.optional(v.string()),
 });
@@ -62,6 +61,14 @@ export const list = query({
   },
   returns: v.array(trustLinkRowValidator),
   handler: listTrustLinksHandler,
+});
+
+export const hasOutgoing = query({
+  args: {
+    organizerId: v.id('organizers'),
+  },
+  returns: v.boolean(),
+  handler: hasOutgoingTrustLinksHandler,
 });
 
 export const checkUserTrust = query({

@@ -207,7 +207,13 @@ Source of truth:
 
 ## Marketing announcement open and click tracking
 
-**Behavior:** Open pixels (`/api/marketing/open`) and tracked links (`/api/marketing/click`) call `internal.marketing.emails.recordDeliveryOpen` and `internal.marketing.emails.recordDeliveryClick`. Each tracking mutation patches only that recipient's `marketingEmailDeliveries` row and increments `@convex-dev/sharded-counter` (`components.shardedCounter`, 16 shards per key). It does not read or patch `eventMarketingEmails`, reducing OCC contention when mail clients prefetch pixels concurrently after a campaign send.
+**Paginated delivery and partial-failure visibility:** Scheduled announcements (`internal.marketing.emails.sendAnnouncement`) mark `eventMarketingEmails.status` as `'sending'` and dispatch bounded 100-member pages through the serialized `announcementPool` workpool (`maxParallelism: 1`). Each page runs in `internal.marketing.emails.deliverAnnouncementPage` with `internal.marketing.emails.onAnnouncementPageComplete` as its durable completion callback:
+
+- If a page throws, only that page rolls back. `onAnnouncementPageComplete` increments `failedBatchCount`, stores a scrubbed summary in `lastFailureError`, logs an error under `[ERROR][marketing]`, and continues dispatching remaining pages so one failed page never stops later recipients.
+- Per-recipient deduplication uses `marketingEmailDeliveries.by_eventMarketingEmail_and_recipient`, so no email is sent twice across pages or lanes.
+- When the final page completes, `eventMarketingEmails.status` transitions to `'sent'` if `failedBatchCount === 0`, or `'partial'` if any batch failed (surfaced in `api.marketing.emails.getAnnouncementStatus` and the admin announcement card).
+
+**Tracking behavior:** Open pixels (`/api/marketing/open`) and tracked links (`/api/marketing/click`) call `internal.marketing.emails.recordDeliveryOpen` and `internal.marketing.emails.recordDeliveryClick`. Each tracking mutation patches only that recipient's `marketingEmailDeliveries` row and increments `@convex-dev/sharded-counter` (`components.shardedCounter`, 16 shards per key). It does not read or patch `eventMarketingEmails`, reducing OCC contention when mail clients prefetch pixels concurrently after a campaign send.
 
 Counter keys are namespaced per campaign as:
 
@@ -326,48 +332,59 @@ Source of truth:
 
 ## Verify ticket purchase reminder delivery
 
-**Symptom:** Ticket purchase reminder emails are not delivering, are sent to the wrong audience, or an admin reports being blocked from sending.
+**Symptom:** Ticket purchase reminder emails are not delivering, are sent to the wrong audience, stop partway, or an admin reports being blocked from sending.
 
 Source of truth:
 
-- `backend/convex/events/_impl/reminders_handlers.ts` — mutation ordering contract
-- `backend/convex/events/_impl/reminders.ts` — recipient loading and email queueing
-- `backend/convex/events/_impl/reminder_content.ts` — dedup key construction and validation
+- `backend/convex/events/_impl/reminders_handlers.ts`: checks before a send, the audience count, and retry
+- `backend/convex/events/_impl/reminder_delivery.ts`: the page-by-page send
+- `backend/convex/events/_impl/reminders.ts`: who qualifies, and email queueing
+- `backend/convex/events/_impl/reminder_content.ts`: dedup key construction and validation
 
-### Safety controls
+### Who gets one
 
-The send mutation enforces three layers of protection:
+People with an approved application to the event's community, no completed order for the event, and no opt-out (platform-wide, for that community, or for that address). There is no limit on how many. Accounts that share an address get one email. People who joined by magic link have no application, so they are not included.
 
-1. **Email dedup** (24h, key = `reminder:{userId}:{eventId}:{subject}`): prevents duplicate sends. Same admin + event + subject = blocked for 24h.
-2. **Rate limit** (1 send per 15 min per admin+event): prevents rapid-fire sends even with different subjects.
-3. **Batch cap** (500 recipients): hard limit on fan-out per send.
+The count an admin sees before sending uses the same rules as the send.
 
-### Mutation ordering
+### Checks before a send
 
-auth → validate → dedup READ → audience load → soft-return (0 recipients) → dedup INSERT → rate limit → unsub token gen + fan-out → history → audit
+auth → validate content and images → dedup → rate limit → publish images → record the send and queue its first page
 
-The read-only dedup check sits before audience load so retries of committed sends always return early. The dedup insert sits after audience load so zero-recipient sends do not burn the 24h dedup slot.
+1. **Email dedup** (24h, key = `reminder:{userId}:{eventId}:{subject}`): the same admin, event and subject is blocked for 24h.
+2. **Rate limit** (1 send per 15 min per admin+event): applies even with a different subject.
 
-### Recipient loading (bounded reads)
+If nobody qualified, the send releases both when it finishes.
 
-The audience builder uses a candidate-first strategy:
+### How the send runs
 
-1. Streams approved applications (indexed), excludes users with completed orders
-2. Caps candidates at 2× batch size (1000)
-3. Does individual indexed preference lookups per candidate (not full-organizer scans)
-4. Applies consent filtering, caps final recipients at 500
+`sendTicketPurchaseReminder` returns before anyone is emailed. `internal.events.reminders.sendTicketReminderPage` then works through the approved applications, 50 at a time and one page a second, in the serialized `announcementPool`. 5,000 members take about two minutes. The pause keeps large emails under Convex's limit on writes per second, which checkout shares.
 
-Worst-case read budget: ~13,000 documents (well under 16,384 transaction limit).
+Each page checks who still qualifies, queues their emails, and records each address in `ticketReminderDeliveries`, all in one transaction. A page that fails rolls back completely. `internal.events.reminders.onTicketReminderPageFailed` then stores the error in `lastFailureError`, logs `Ticket reminder page failed`, and moves on to the next page.
+
+`ticketReminderSends.status`:
+
+| Status    | Meaning                                                                                                                                                                                                          |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sending` | Pages are still going out. `recipientCount` goes up as they do.                                                                                                                                                  |
+| `sent`    | Every page went through. Sends from before paging have no status and count as sent; those stopped at 500 people.                                                                                                 |
+| `partial` | At least one page failed. The admin sees how many people who qualify have not had it, and a button that sends them the same email (`retryTicketPurchaseReminder`). That includes anyone approved since the send. |
+
+A retry works through everyone again and skips addresses already in `ticketReminderDeliveries`. Do not delete those rows: they are what stops a retry from emailing someone twice.
+
+`recipientCount` counts emails queued with the provider. Bounces and provider rejections do not change it.
 
 ### Troubleshooting
 
-| Cause                       | Fix                                                                                                                                                                    |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin blocked by dedup      | Check `emailDedup` for key matching `reminder:{userId}:{eventId}:{subject}`. Delete the row if the original send failed silently.                                      |
-| Admin blocked by rate limit | Wait 15 minutes, or check rate-limiter state in Convex dashboard.                                                                                                      |
-| Zero recipients returned    | Verify approved applications exist for the event's organizer. Check that recipients have not all opted out via `marketingEmailPreferences` or `globalMarketingOptOut`. |
-| Missing unsubscribe headers | Check `ticketPurchaseReminderTemplate` in `backend/convex/email/templates.ts` — should include `List-Unsubscribe` and `List-Unsubscribe-Post` headers.                 |
-| Send history missing        | Check `ticketReminderSends` table for the event. If empty, the mutation may have rolled back (rate limit or other error after dedup).                                  |
+| Cause                       | Fix                                                                                                                                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin blocked by dedup      | Expected for 24h after a send with that subject. If the last send is `partial`, use its retry button instead of sending again.                                                                             |
+| Admin blocked by rate limit | Wait 15 minutes, or check rate-limiter state in Convex dashboard.                                                                                                                                          |
+| Zero recipients             | Verify approved applications exist for the event's organizer. Check that recipients have not all opted out via `marketingEmailPreferences`, `emailAddressMarketingPreferences` or `globalMarketingOptOut`. |
+| Send is `partial`           | Read `lastFailureError` on the `ticketReminderSends` row, fix the cause, then have the admin press the retry button on the event's buyers tab.                                                             |
+| Send stays on `sending`     | Check Convex logs for `Ticket reminder page failed` and `Ticket reminder stopped early`. `announcementPool` runs one job at a time, so a marketing announcement in progress slows a reminder down.         |
+| Someone did not get one     | Check `ticketReminderDeliveries` by `sendId` and lowercase email. No row means they did not qualify when their page ran, or their page failed.                                                             |
+| Missing unsubscribe headers | Check `ticketPurchaseReminderTemplate` in `backend/convex/email/templates.ts`; it should include `List-Unsubscribe` and `List-Unsubscribe-Post` headers.                                                   |
 
 ## Rich email bodies and inline images
 
@@ -377,20 +394,21 @@ Source of truth:
 
 - `backend/convex/lib/email/rich_text_validator.ts` — fail-closed structural validation of the client `bodyJson` (allowlisted nodes/marks, URL schemes, size/depth caps)
 - `backend/convex/lib/email/rich_text_render.ts` — pure-JS serializer to inline-styled email HTML (no DOM/TipTap at runtime; `rich_text_render.oracle.test.ts` pins it to TipTap's reference output)
-- `backend/convex/lib/email/rich_text_images.ts` — sender-ownership gate, publish registry writes, durable URL construction
+- `backend/convex/lib/images.ts` — who uploaded each image, which images sent emails use, and when an image can be deleted
+- `backend/convex/lib/email/rich_text_images.ts` — finds the images in a message and builds their public URLs
 - `backend/convex/http/_impl/images.ts` — the public image route handler (registered in `backend/convex/http.ts`)
 - `shared/email/rich-text-schema.ts` — the node/mark/scheme allowlist shared by editor, validator, and renderer (drift-tested on both sides)
 
 ### How inline images work
 
-1. The composer uploads through `generateUploadUrl` → `confirmUpload` (magic-byte validated); the editor stores the **storage id** in the document — never a URL. The signed `getUrl` result is composer-preview only.
+1. The composer uploads to `POST /api/images` (`backend/convex/http/_impl/image_upload.ts`), which needs a signed-in user, checks the size and the file's contents, and records the uploader in `confirmedUploads`. The editor stores the **storage id** in the document — never a URL. The `url` in the response is for previews only.
 2. At send time the mutation verifies every image id is a confirmed upload **owned by the sender**, renders the body once, and registers each id in `richEmailImages` — all in the same transaction as the send.
 3. Emails reference images as `GET {api-site-base}/api/images/{storageId}` (the `CONVEX_SITE_URL` domain, same base as the unsubscribe routes). The route is public (email clients are unauthenticated) but serves **only** ids present in `richEmailImages`; everything else 404s. Content type is clamped to the image allowlist and served with `nosniff`.
 
 ### Invariants
 
-- **Published images are pinned.** `cleanupReplacedUpload` (`backend/convex/lib/upload_validation.ts`) skips any storage id present in `richEmailImages`, so replacing an event poster/community logo that was also emailed never breaks a delivered email. `_deleteStoredFile` (`backend/convex/storage/files.ts`), which removes new uploads that fail validation, skips them too. Do not delete blobs referenced by `richEmailImages` manually; their lifecycle belongs to the (planned) email-image GC.
-- **Stored `bodyJson` is the sanitized document**, not the raw client string — signed preview URLs and stripped attributes are never persisted.
+- **Published images are pinned.** `releaseImage` (`backend/convex/lib/images.ts`) keeps any image that a sent email (`richEmailImages`), an event poster or a community logo still uses, so replacing an event poster/community logo that was also emailed never breaks a delivered email. The hourly `_cleanupOrphanedUploads` job (`backend/convex/storage/files.ts`) skips them too. Do not delete blobs referenced by `richEmailImages` manually; their lifecycle belongs to the (planned) email-image GC.
+- **Stored `bodyJson` is the sanitized document**, not the raw client string — preview URLs and stripped attributes are never persisted.
 - **Size caps:** `bodyJson` ≤ 32KB and rendered HTML ≤ 32KB (`MAX_RICH_EMAIL_BODY_JSON_BYTES` / `MAX_RICH_EMAIL_RENDERED_HTML_BYTES` in `shared/constants.ts`); extracted plain text ≤ 5000 chars. All enforced before the dedup slot burns, so a rejected send can be corrected and retried with the same subject.
 
 ### Troubleshooting
@@ -398,9 +416,9 @@ Source of truth:
 | Cause                                   | Fix                                                                                                                                                                                 |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Send rejected: "not a confirmed upload" | The body references a storage id without a `confirmedUploads` row owned by the sender. The composer must re-upload; hand-crafted `bodyJson` with foreign ids is rejected by design. |
-| Send rejected: "too large to send"      | The rendered HTML exceeded the 32KB cap (usually many near-empty blocks). Shorten the body; the cap protects the ×500 recipient fan-out and Gmail's ~102KB clipping limit.          |
-| `/api/images/{id}` 404 for a real image | Check `richEmailImages` for the id — only images published by an actual send are served. Posters, logos, and abandoned composer uploads 404 here by design (use signed URLs).       |
-| Broken image in a delivered email       | Verify the blob still exists (`_storage`) and has a `richEmailImages` row. If the blob is gone, something bypassed the pinning rule in `cleanupReplacedUpload`.                     |
+| Send rejected: "too large to send"      | The rendered HTML exceeded the 32KB cap (usually many near-empty blocks). Shorten the body; the cap protects the per-recipient fan-out and Gmail's ~102KB clipping limit.           |
+| `/api/images/{id}` 404 for a real image | Check `richEmailImages` for the id — only images published by an actual send are served. Posters, logos, and abandoned composer uploads 404 here by design (use storage URLs).      |
+| Broken image in a delivered email       | Verify the blob still exists (`_storage`) and has a `richEmailImages` row. If the blob is gone, something deleted it without going through `releaseImage`.                          |
 | Image renders as a download/blank       | The stored content type fell outside the jpeg/png/gif/webp allowlist and was clamped to `application/octet-stream` (polyglot defense in `getPublishedEmailImage`).                  |
 
 ## Investigate a bounce spike

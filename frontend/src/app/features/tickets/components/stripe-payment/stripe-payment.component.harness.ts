@@ -28,7 +28,7 @@ export class AppStripePaymentHarness extends ComponentHarness {
     const btn = await this._payButton();
     if (!btn) return false;
     const text = await btn.text();
-    return text.includes('PROCESSING');
+    return /processing/i.test(text);
   }
 
   async isReady(): Promise<boolean> {

@@ -1,9 +1,12 @@
 import {v} from 'convex/values';
+import {paginationOptsValidator} from 'convex/server';
+import {literals} from 'convex-helpers/validators';
 import {mutation, query} from '../_generated/server';
 import {
   applicationAnswersValidator,
   applicationDocValidator,
-  applicationListRowValidator,
+  applicationListPageValidator,
+  applicationSearchResultValidator,
   applicationStatusValidator,
   applicationWithOrganizerValidator,
 } from '../lib/applications/validators';
@@ -15,6 +18,7 @@ import {
   reinstateApplication as reinstateApplicationHandler,
   revokeApplication as revokeApplicationHandler,
   reviewApplication as reviewApplicationHandler,
+  searchApplications as searchApplicationsHandler,
   submitApplication as submitApplicationHandler,
 } from './_impl/applications';
 
@@ -29,13 +33,13 @@ export const submit = mutation({
 
 export const getMyApplication = query({
   args: {},
-  returns: v.union(applicationDocValidator, v.null()),
+  returns: v.nullable(applicationDocValidator),
   handler: getMyApplicationHandler,
 });
 
 export const getMyApplicationForOrganizer = query({
   args: {organizerId: v.id('organizers')},
-  returns: v.union(applicationDocValidator, v.null()),
+  returns: v.nullable(applicationDocValidator),
   handler: getMyApplicationForOrganizerHandler,
 });
 
@@ -48,7 +52,7 @@ export const getMyApplications = query({
 export const review = mutation({
   args: {
     applicationId: v.id('applications'),
-    status: v.union(v.literal('approved'), v.literal('rejected')),
+    status: literals('approved', 'rejected'),
     denyReason: v.optional(v.string()),
     reason: v.optional(v.string()),
   },
@@ -82,9 +86,23 @@ export const reinstate = mutation({
 
 export const list = query({
   args: {
+    paginationOpts: paginationOptsValidator,
     status: v.optional(applicationStatusValidator),
+    excludeStatus: v.optional(applicationStatusValidator),
     organizerId: v.optional(v.id('organizers')),
   },
-  returns: v.array(applicationListRowValidator),
+  returns: applicationListPageValidator,
   handler: listApplicationsHandler,
+});
+
+export const search = query({
+  args: {
+    searchTerm: v.string(),
+    status: v.optional(applicationStatusValidator),
+    excludeStatus: v.optional(applicationStatusValidator),
+    organizerId: v.optional(v.id('organizers')),
+    limit: v.optional(v.number()),
+  },
+  returns: applicationSearchResultValidator,
+  handler: searchApplicationsHandler,
 });

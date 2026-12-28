@@ -9,6 +9,7 @@ import {
   retryFailedSellerRefundState,
 } from '../lib/resale/settlement';
 import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
+import {appendFinancialEvent} from '../lib/orders/financial_events';
 
 async function seedUser(
   t: ReturnType<typeof convexTest>,
@@ -39,6 +40,210 @@ async function seedEvent(
     organizerId,
   });
 }
+
+/** A paid order with one valid ticket per seat, on an event with a 10% resale fee. */
+async function seedPaidOrder(
+  t: ReturnType<typeof convexTest>,
+  args: {amount: number; quantity: number},
+) {
+  const sellerId = await seedUser(t, 'order-owner@example.com');
+  const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
+    name: 'Ticket Share Org',
+    isPlatformOrganizer: true,
+  });
+  const eventId = await t.mutation(api.testing.events.seedEvent, {
+    title: 'Ticket Share Event',
+    date: '2030-08-01',
+    price: 2500,
+    // Oversold, so resale checkout stays open after refunds free seats.
+    totalTickets: 1,
+    visibility: 'public',
+    resaleEnabled: true,
+    resaleFeePct: 10,
+    organizerId,
+  });
+  const orderId = await t.mutation(api.testing.orders.seedPayment, {
+    userId: sellerId,
+    eventId,
+    amount: args.amount,
+    quantity: args.quantity,
+    status: 'completed',
+    stripePaymentIntentId: 'pi_ticket_share',
+    trustSource: 'open_access',
+  });
+  const ticketIds: Id<'tickets'>[] = [];
+  for (let i = 0; i < args.quantity; i += 1) {
+    ticketIds.push(
+      await t.mutation(api.testing.tickets.seedTicket, {
+        userId: sellerId,
+        eventId,
+        orderId,
+        status: 'valid',
+        tier: 'regular',
+      }),
+    );
+  }
+  const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+    name: 'Admin',
+    email: 'admin@example.com',
+    isRootAdmin: true,
+  });
+  const buyerId = await seedUser(t, 'resale-buyer@example.com');
+
+  /** Sells the ticket on resale. The seller's payout stays queued. */
+  const resell = async (ticketId: Id<'tickets'>) => {
+    const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+    const {orderId: resaleOrderId} = await t
+      .withIdentity({subject: buyerId})
+      .mutation(api.orders.core.openResale, {
+        eventId,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId: resaleOrderId,
+      stripePaymentIntentId: 'pi_ticket_share_resale',
+      stripeChargeId: 'ch_ticket_share_resale',
+      note: 'resale_test',
+    });
+    return listingId;
+  };
+
+  /** Records the queued payout as paid and returns what the seller got. */
+  const payOutSeller = async (listingId: Id<'resale_listings'>) =>
+    await t.run(async (ctx) => {
+      const listing = (await ctx.db.get('resale_listings', listingId))!;
+      await handleSellerRefundCompletionState(ctx, {
+        context: {
+          sellerOrderId: orderId,
+          listingId,
+          eventId,
+          refundAmountCents: listing.sellerRefundAmountCents!,
+          lostProcessingFeeCents: listing.lostProcessingFeeCents!,
+          idempotencyKey: 'ticket-share-payout',
+          retryCount: 0,
+        },
+        result: {
+          kind: 'success',
+          returnValue: {stripeRefundId: 're_ticket_share_payout'},
+        },
+      });
+      return {
+        paid: listing.sellerRefundAmountCents!,
+        feeKept: listing.resaleFeeCents!,
+      };
+    });
+
+  return {
+    orderId,
+    ticketIds,
+    asAdmin: t.withIdentity({subject: adminId}),
+    resell,
+    payOutSeller,
+  };
+}
+
+describe('refunds on an order with a resold ticket', () => {
+  it.each(['ticket', 'order'] as const)(
+    'keeps the resale fee when the rest is refunded by %s',
+    async (refundBy) => {
+      const t = convexTest();
+      const {orderId, ticketIds, asAdmin, resell, payOutSeller} =
+        await seedPaidOrder(t, {amount: 5_000, quantity: 2});
+      const payout = await payOutSeller(await resell(ticketIds[0]!));
+      expect(payout).toEqual({paid: 2_250, feeKept: 250});
+
+      const refund =
+        refundBy === 'ticket'
+          ? await asAdmin.action(api.payments.refunds.refundTicket, {
+              ticketId: ticketIds[1]!,
+            })
+          : await asAdmin.action(api.payments.refunds.refund, {orderId});
+      expect(refund.refundedAmount).toBe(2_500);
+    },
+  );
+
+  it('refunds one ticket, not the whole order, while the seller payout is pending', async () => {
+    const t = convexTest();
+    const {ticketIds, asAdmin, resell} = await seedPaidOrder(t, {
+      amount: 5_000,
+      quantity: 2,
+    });
+    await resell(ticketIds[0]!);
+
+    const refund = await asAdmin.action(api.payments.refunds.refundTicket, {
+      ticketId: ticketIds[1]!,
+    });
+    expect(refund.refundedAmount).toBe(2_500);
+  });
+
+  // The middle ticket's share of $100.00 is a cent more than the others, and
+  // of $100.01 a cent less.
+  it.each([
+    {amount: 10_000, resold: 1},
+    {amount: 10_001, resold: 0},
+  ])(
+    'returns exactly $amount cents, less the fee, when ticket $resold is resold',
+    async ({amount, resold}) => {
+      const t = convexTest();
+      const {ticketIds, asAdmin, resell, payOutSeller} = await seedPaidOrder(
+        t,
+        {amount, quantity: 3},
+      );
+      let total = 0;
+      for (const index of [1, 0, 2]) {
+        const ticketId = ticketIds[index]!;
+        if (index === resold) {
+          const {paid, feeKept} = await payOutSeller(await resell(ticketId));
+          total += paid + feeKept;
+        } else {
+          const refund = await asAdmin.action(
+            api.payments.refunds.refundTicket,
+            {ticketId},
+          );
+          total += refund.refundedAmount;
+        }
+      }
+      expect(total).toBe(amount);
+    },
+  );
+
+  it.each([
+    {refundedInStripe: 0, lastRefund: 'order'},
+    {refundedInStripe: 1_000, lastRefund: 'order'},
+    {refundedInStripe: 1_000, lastRefund: 'ticket'},
+  ] as const)(
+    'refunds exactly the rest of an uneven order after $refundedInStripe cents from Stripe and a single refund, by $lastRefund',
+    async ({refundedInStripe, lastRefund}) => {
+      const t = convexTest();
+      const {orderId, ticketIds, asAdmin} = await seedPaidOrder(t, {
+        amount: 10_001,
+        quantity: 2,
+      });
+      await t.mutation(internal.orders.core.applyExternalRefund, {
+        orderId,
+        refundedAmountCents: refundedInStripe,
+      });
+      const first = await asAdmin.action(api.payments.refunds.refundTicket, {
+        ticketId: ticketIds[1]!,
+      });
+      const rest =
+        lastRefund === 'order'
+          ? await asAdmin.action(api.payments.refunds.refund, {orderId})
+          : await asAdmin.action(api.payments.refunds.refundTicket, {
+              ticketId: ticketIds[0]!,
+            });
+      expect(
+        refundedInStripe + first.refundedAmount + rest.refundedAmount,
+      ).toBe(10_001);
+    },
+  );
+});
 
 describe('resale seller refunds', () => {
   it('returns the Stripe refund id from seller refund work', async () => {
@@ -116,11 +321,10 @@ describe('resale seller refunds', () => {
       stripePaymentIntentId: 'pi_seller_refund_net',
       trustSource: 'open_access',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: snapshot the connected account onto the order as checkout does.
-      await ctx.db.patch('ticket_orders', sellerOrderId, {
-        connectedAccountId: 'acct_resale_net',
-      });
+    // Checkout stores the connected account on the order.
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId: sellerOrderId,
+      connectedAccountId: 'acct_resale_net',
     });
 
     const markRefunded = async () =>
@@ -185,21 +389,19 @@ describe('resale seller refunds', () => {
       stripePaymentIntentId: 'pi_seller_refund_enrich',
       trustSource: 'open_access',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: snapshot the connected account onto the order as checkout does.
-      await ctx.db.patch('ticket_orders', sellerOrderId, {
-        connectedAccountId: 'acct_resale_enrich',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: legacy bare refund row written by the pre-fix raw insert.
-      await ctx.db.insert('order_financial_events', {
+    // Record the refund before the order has its account, so the row stays bare.
+    await t.run((ctx) =>
+      appendFinancialEvent(ctx.db, {
         orderId: sellerOrderId,
         eventId,
-        currency: 'USD',
         kind: 'payment_refunded',
         amountCents: 2_395,
         stripeRefundId: 're_enrich_1',
-        occurredAt: Date.now(),
-      });
+      }),
+    );
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId: sellerOrderId,
+      connectedAccountId: 'acct_resale_enrich',
     });
 
     await t.run(async (ctx) =>
@@ -271,33 +473,31 @@ describe('resale seller refunds', () => {
       eventId,
       sellerId,
       status: 'completed',
-    });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: set listing into retrying refund state.
-      await ctx.db.patch('resale_listings', listingId, {
-        sellerRefundState: 'retrying',
-        sellerRefundAttempts: 1,
-      });
+      sellerRefundAmountCents: 2500,
+      sellerRefundState: 'retrying',
+      sellerRefundAttempts: 1,
     });
 
-    await t.run(async (ctx) =>
-      handleSellerRefundCompletionState(ctx, {
-        context: {
-          listingId,
-          sellerOrderId,
-          eventId,
-          idempotencyKey: `resale_seller_refund_${listingId}`,
-          refundAmountCents: 2500,
-          lostProcessingFeeCents: 0,
-          retryCount: 1,
-        },
-        result: {
-          kind: 'failed',
-          error:
-            'Refund amount exceeds remaining charge amount (amount_greater_than_remaining)',
-        },
-      }),
-    );
+    const failPermanently = (retryCount: number) =>
+      t.run(async (ctx) =>
+        handleSellerRefundCompletionState(ctx, {
+          context: {
+            listingId,
+            sellerOrderId,
+            eventId,
+            idempotencyKey: `resale_seller_refund_${listingId}`,
+            refundAmountCents: 2500,
+            lostProcessingFeeCents: 0,
+            retryCount,
+          },
+          result: {
+            kind: 'failed',
+            error:
+              'Refund amount exceeds remaining charge amount (amount_greater_than_remaining)',
+          },
+        }),
+      );
+    await failPermanently(1);
 
     const updated = await t.run(async (ctx) =>
       ctx.db.get('resale_listings', listingId),
@@ -305,12 +505,6 @@ describe('resale seller refunds', () => {
     expect(updated?.sellerRefundState).toBe('failed');
 
     // Operator recovery mutation resets failed payout state and re-enqueues it.
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: record seller refund amount on completed listing.
-      await ctx.db.patch('resale_listings', listingId, {
-        sellerRefundAmountCents: 2500,
-      });
-    });
     await t.run(async (ctx) => retryFailedSellerRefundState(ctx, {listingId}));
     const recovered = await t.run(async (ctx) =>
       ctx.db.get('resale_listings', listingId),
@@ -326,12 +520,7 @@ describe('resale seller refunds', () => {
 
     // Reconcile-only recovery completes both the ledger and listing state
     // when Stripe already issued the refund.
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: move listing back to failed state to test reconciliation.
-      await ctx.db.patch('resale_listings', listingId, {
-        sellerRefundState: 'failed',
-      });
-    });
+    await failPermanently(0);
     await t.run(async (ctx) =>
       reconcileCompletedSellerRefundState(ctx, {
         listingId,

@@ -2,6 +2,7 @@
   class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
 >
   <z-card
+    ngTabs
     class="glass-panel relative z-10 w-full max-w-md animate-in border-border shadow-lg duration-300 ease-out fade-in slide-in-from-bottom-2"
   >
     <div class="pb-2">
@@ -9,7 +10,7 @@
         <a
           routerLink="/"
           aria-label="Return to home page"
-          class="inline-flex min-h-11 items-center gap-2 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+          class="inline-flex min-h-11 items-center gap-2 font-mono text-xs tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
         >
           <z-icon zType="arrow-left" class="h-3 w-3" /> Back
         </a>
@@ -20,24 +21,25 @@
       @if (!isResetMode()) {
         <div
           class="flex gap-4 border-b border-border pb-0"
-          zTabList="Authentication"
+          ngTabList
+          [selectedTab]="activeTab()"
+          (selectedTabChange)="switchTab($event)"
+          aria-label="Authentication"
         >
           <button
             type="button"
+            ngTab
+            value="login"
             id="tab-login"
-            [zTabTrigger]="activeTab() === 'login'"
-            aria-controls="login-panel"
-            (zActivate)="switchTab('login')"
             class="min-h-11 border-b-4 border-transparent pb-2 font-display text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
           >
             Login
           </button>
           <button
             type="button"
+            ngTab
+            value="register"
             id="tab-register"
-            [zTabTrigger]="activeTab() === 'register'"
-            aria-controls="register-panel"
-            (zActivate)="switchTab('register')"
             class="min-h-11 border-b-4 border-transparent pb-2 font-display text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
           >
             Register
@@ -53,15 +55,13 @@
     @if (!isResetMode()) {
       <!-- LOGIN FORM -->
       <div
+        ngTabPanel
+        value="login"
         id="login-panel"
         data-testid="login-form"
         class="ph-no-capture space-y-4 pt-6"
-        role="tabpanel"
-        aria-labelledby="tab-login"
-        tabindex="-1"
-        [hidden]="activeTab() !== 'login'"
       >
-        @if (activeTab() === 'login') {
+        <ng-template ngTabContent>
           @if (socialProviders.length > 0) {
             @for (provider of socialProviders; track provider.provider) {
               <button
@@ -71,7 +71,7 @@
                 zType="outline"
                 (click)="loginWithProvider(provider.provider)"
                 [zDisabled]="loading()"
-                class="w-full border-border/80 font-mono text-xs tracking-widest text-foreground uppercase transition-colors hover:border-primary/40 hover:text-foreground"
+                class="w-full border-border/80 font-mono text-xs tracking-widest text-foreground lowercase transition-colors hover:border-primary/40 hover:text-foreground"
               >
                 @if (provider.provider === 'discord') {
                   <z-icon
@@ -96,8 +96,9 @@
               <div class="absolute inset-0 flex items-center">
                 <span class="w-full border-t border-border"></span>
               </div>
-              <div class="relative flex justify-center text-xs uppercase">
-                <span class="bg-card px-2 font-mono text-muted-foreground"
+              <div class="relative flex justify-center text-xs lowercase">
+                <span
+                  class="bg-card px-2 font-mono text-muted-foreground lowercase"
                   >OR USE EMAIL</span
                 >
               </div>
@@ -155,7 +156,7 @@
                 (click)="enterResetMode()"
                 aria-label="Recover forgotten password"
                 data-testid="forgot-password-btn"
-                class="inline-flex items-center px-0 py-2 font-mono text-2xs tracking-widest text-primary uppercase hover:text-foreground"
+                class="inline-flex items-center px-0 py-2 font-mono text-2xs tracking-widest text-primary lowercase hover:text-foreground"
               >
                 Forgot?
               </button>
@@ -173,7 +174,7 @@
                 aria-live="polite"
                 class="border border-success/20 bg-success/10 p-3 font-mono text-xs text-success"
               >
-                SUCCESS: {{ message() }}
+                success: {{ message() }}
               </div>
             }
             @if (error()) {
@@ -183,7 +184,7 @@
                 aria-live="assertive"
                 class="space-y-2 border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
               >
-                <div>ERROR: {{ error() }}</div>
+                <div>error: {{ error() }}</div>
                 @if (needsEmailConfirmation()) {
                   <button
                     type="button"
@@ -193,7 +194,7 @@
                       loading() ||
                       resendCooldown() > 0
                     "
-                    class="inline-flex min-h-11 items-center font-mono text-2xs tracking-widest text-primary uppercase underline hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    class="inline-flex min-h-11 items-center font-mono text-2xs tracking-widest text-primary lowercase underline hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     @if (resendingVerification()) {
                       Sending...
@@ -222,19 +223,17 @@
               </button>
             </div>
           </form>
-        }
+        </ng-template>
       </div>
 
       <!-- REGISTER FORM -->
       <div
+        ngTabPanel
+        value="register"
         id="register-panel"
         class="ph-no-capture space-y-4 pt-6"
-        role="tabpanel"
-        aria-labelledby="tab-register"
-        tabindex="-1"
-        [hidden]="activeTab() !== 'register'"
       >
-        @if (activeTab() === 'register') {
+        <ng-template ngTabContent>
           @if (socialProviders.length > 0) {
             @for (provider of socialProviders; track provider.provider) {
               <button
@@ -244,7 +243,7 @@
                 zType="outline"
                 (click)="loginWithProvider(provider.provider)"
                 [zDisabled]="loading()"
-                class="w-full border-border/80 font-mono text-xs tracking-widest text-foreground uppercase transition-colors hover:border-primary/40 hover:text-foreground"
+                class="w-full border-border/80 font-mono text-xs tracking-widest text-foreground lowercase transition-colors hover:border-primary/40 hover:text-foreground"
               >
                 @if (provider.provider === 'discord') {
                   <z-icon
@@ -269,8 +268,9 @@
               <div class="absolute inset-0 flex items-center">
                 <span class="w-full border-t border-border"></span>
               </div>
-              <div class="relative flex justify-center text-xs uppercase">
-                <span class="bg-card px-2 font-mono text-muted-foreground"
+              <div class="relative flex justify-center text-xs lowercase">
+                <span
+                  class="bg-card px-2 font-mono text-muted-foreground lowercase"
                   >OR CREATE ACCOUNT</span
                 >
               </div>
@@ -283,18 +283,10 @@
             novalidate
           >
             <div class="space-y-2">
-              <div class="flex items-center gap-1 leading-none">
-                <label z-form-label for="register-name">Name</label>
-                <button
-                  type="button"
-                  class="flex min-h-11 min-w-11 cursor-help items-center justify-center self-center rounded-sm text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  zTooltip="First name only is okay. Please use your preferred name."
-                  zPosition="top"
-                  aria-label="More information about name requirements"
-                >
-                  <z-icon zType="info" class="block h-3 w-3" />
-                </button>
-              </div>
+              <label z-form-label for="register-name">Name</label>
+              <p id="register-name-hint" class="text-xs text-muted-foreground">
+                First name only is okay. Please use your preferred name.
+              </p>
               <input
                 id="register-name"
                 type="text"
@@ -310,8 +302,8 @@
                 "
                 [attr.aria-describedby]="
                   isFieldInvalid(registerForm.name, registerSubmitted())
-                    ? 'register-name-error'
-                    : null
+                    ? 'register-name-error register-name-hint'
+                    : 'register-name-hint'
                 "
               />
               @if (isFieldInvalid(registerForm.name, registerSubmitted())) {
@@ -451,7 +443,7 @@
                 aria-live="polite"
                 class="space-y-2 border border-success/20 bg-success/10 p-3 font-mono text-xs text-success"
               >
-                <div>SUCCESS: {{ message() }}</div>
+                <div>success: {{ message() }}</div>
                 @if (needsEmailConfirmation()) {
                   <button
                     type="button"
@@ -461,7 +453,7 @@
                       loading() ||
                       resendCooldown() > 0
                     "
-                    class="inline-flex min-h-11 items-center font-mono text-2xs tracking-widest text-primary uppercase underline hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    class="inline-flex min-h-11 items-center font-mono text-2xs tracking-widest text-primary lowercase underline hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     @if (resendingVerification()) {
                       Sending...
@@ -481,7 +473,7 @@
                 aria-live="assertive"
                 class="border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
               >
-                ERROR: {{ error() }}
+                error: {{ error() }}
               </div>
             }
 
@@ -500,7 +492,7 @@
               </button>
             </div>
           </form>
-        }
+        </ng-template>
       </div>
     } @else {
       <!-- RESET FORM -->
@@ -516,14 +508,14 @@
             <div
               class="border border-success/20 bg-success/10 p-4 font-mono text-xs text-success"
             >
-              SUCCESS: {{ message() }}
+              success: {{ message() }}
             </div>
             <button
               z-button
               type="button"
               zType="outline"
               (click)="exitResetMode()"
-              class="w-full font-mono text-xs tracking-widest uppercase"
+              class="w-full font-mono text-xs tracking-widest lowercase"
             >
               Back to login
             </button>
@@ -574,7 +566,7 @@
                 aria-live="polite"
                 class="border border-success/20 bg-success/10 p-3 font-mono text-xs text-success"
               >
-                SUCCESS: {{ message() }}
+                success: {{ message() }}
               </div>
             }
             @if (error()) {
@@ -584,7 +576,7 @@
                 aria-live="assertive"
                 class="border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
               >
-                ERROR: {{ error() }}
+                error: {{ error() }}
               </div>
             }
 
@@ -595,7 +587,7 @@
                 zType="outline"
                 (click)="exitResetMode()"
                 [zDisabled]="loading()"
-                class="flex-1 font-mono text-xs tracking-widest uppercase"
+                class="flex-1 font-mono text-xs tracking-widest lowercase"
               >
                 Cancel
               </button>

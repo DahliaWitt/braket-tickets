@@ -13,6 +13,7 @@ import {EventPublishDialogComponentHarness} from './event-publish-dialog.compone
 import {CONVEX} from 'convex-angular';
 import {type FunctionReference, getFunctionName} from 'convex/server';
 import {type Id} from '@convex/_generated/dataModel';
+import {logger} from '@/utils/logger';
 
 /** Minimal Convex client mock that satisfies injectConvexQuery + injectConvexMutation. */
 function makeConvexClientMock() {
@@ -24,15 +25,23 @@ function makeConvexClientMock() {
       onData: (v: unknown) => void,
       _onError: (e: Error) => void,
     ) => {
-      onData({count: 5, cappedAt500: false});
+      onData(null);
       return () => undefined;
     },
   );
+  const action = vi.fn().mockResolvedValue({
+    count: 5,
+    cappedAt500: false,
+    directCount: 5,
+    trustLinkedCount: 0,
+    totalCount: 5,
+  });
 
   convexMock.onUpdate = onUpdate;
   convexMock.client.onUpdate = onUpdate;
   convexMock.mutation = vi.fn().mockResolvedValue(undefined);
-  convexMock.action = vi.fn().mockResolvedValue(undefined);
+  convexMock.action = action;
+  convexMock.client.action = action;
   return convexMock;
 }
 
@@ -90,8 +99,6 @@ describe('EventPublishDialogComponent', () => {
     ) => {
       if (getFunctionName(queryFn).endsWith(':getAnnouncementStatus')) {
         pushStatus = onData;
-      } else {
-        onData({count: 5, cappedAt500: false});
       }
       return () => undefined;
     }) as never);
@@ -131,8 +138,6 @@ describe('EventPublishDialogComponent', () => {
     ) => {
       if (getFunctionName(queryFn).endsWith(':getAnnouncementStatus')) {
         onError(new Error('Server Error'));
-      } else {
-        onData({count: 5, cappedAt500: false});
       }
       return () => undefined;
     }) as never);
@@ -152,6 +157,36 @@ describe('EventPublishDialogComponent', () => {
     expect(TestBed.inject(BraDialogRef).close).toHaveBeenCalledWith({
       mode: 'now',
     });
+  });
+
+  it('blocks sending, but not publishing, until a failed recipient count reloads', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    vi.mocked(TestBed.inject(CONVEX).action)
+      .mockRejectedValueOnce(new Error('Server Error'))
+      .mockResolvedValueOnce({count: 0});
+    const failed = TestBed.createComponent(EventPublishDialogComponent);
+    await failed.whenStable();
+    const dialog = await TestbedHarnessEnvironment.harnessForFixture(
+      failed,
+      EventPublishDialogComponentHarness,
+    );
+    const {close} = TestBed.inject(BraDialogRef);
+
+    expect(await dialog.getSelectedAnnouncementChoice()).toBe('now');
+    expect(await dialog.getRecipientCount()).toBeNull();
+    expect(logger.error).toHaveBeenCalledOnce();
+    await dialog.clickConfirm();
+    expect(close).not.toHaveBeenCalled();
+
+    await dialog.selectAnnouncementChoice('skip');
+    await dialog.clickConfirm();
+    expect(close).toHaveBeenLastCalledWith({mode: 'skip'});
+
+    await dialog.selectAnnouncementChoice('now');
+    await dialog.retryRecipientCount();
+    expect(await dialog.getRecipientCount()).toBe(0);
+    await dialog.clickConfirm();
+    expect(close).toHaveBeenLastCalledWith({mode: 'now'});
   });
 
   it('keeps the picked option when an announcement goes out meanwhile', async () => {

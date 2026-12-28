@@ -3,7 +3,12 @@
     <!-- !auth.authSettled() covers the optimistic activation window: the route
          was admitted on a cached credential, so keep the skeleton up until the
          profile-keyed resources start instead of flashing an empty dashboard. -->
-    @if (!auth.authSettled() || approvalsLoading() || isLoading()) {
+    @if (
+      !auth.authSettled() ||
+      approvalsLoading() ||
+      myApplicationsLoading() ||
+      isLoading()
+    ) {
       <!-- Loading skeleton, shaped like the vetted-user layout:
            "Your Communities" label row + community-cell grid, then the
            "What's Coming Up" label + a poster/details event row. -->
@@ -77,7 +82,7 @@
         <button
           type="button"
           (click)="reload()"
-          class="cursor-pointer font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+          class="cursor-pointer font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
         >
           ↻ Try Again
         </button>
@@ -100,7 +105,7 @@
           </h2>
           <a
             routerLink="/communities"
-            class="shrink-0 font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+            class="shrink-0 font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
           >
             Browse All &rarr;
           </a>
@@ -147,7 +152,7 @@
           </h2>
           <a
             routerLink="/events"
-            class="shrink-0 font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+            class="shrink-0 font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
           >
             Browse All &rarr;
           </a>
@@ -339,7 +344,7 @@
               </a>
             } @else {
               <span
-                class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+                class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
               >
                 Applications paused
               </span>
@@ -358,7 +363,7 @@
           </h2>
           <a
             routerLink="/communities"
-            class="shrink-0 font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+            class="shrink-0 font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
           >
             Find More &rarr;
           </a>
@@ -391,7 +396,9 @@
                   nextEventByOrganizer().get(entry.organizerId);
                   as nextEvt
                 ) {
-                  <p class="truncate font-mono text-2xs text-muted-foreground">
+                  <p
+                    class="truncate font-mono text-2xs text-muted-foreground lowercase"
+                  >
                     {{ nextEvt.date | eventDate: 'mediumDate' }},
                     {{ nextEvt.date | eventDate: 'shortTime'
                     }}{{ nextEvt.endDate | eventEndTime: nextEvt.date }}
@@ -469,7 +476,7 @@
                     <a
                       [routerLink]="['/vetting', entry.routeParam]"
                       data-testid="dashboard-community-resubmit"
-                      class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+                      class="font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
                     >
                       Revise &rarr;
                     </a>
@@ -483,7 +490,7 @@
           <button
             type="button"
             (click)="showAllCommunities.set(true)"
-            class="px-1 py-2 font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+            class="px-1 py-2 font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
           >
             Show All &rarr;
           </button>
@@ -502,7 +509,7 @@
             </h2>
             <a
               routerLink="/communities"
-              class="shrink-0 font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+              class="shrink-0 font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
             >
               Browse All &rarr;
             </a>
@@ -551,7 +558,7 @@
             @if (showBrowseAll()) {
               <a
                 routerLink="/events"
-                class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+                class="font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
               >
                 Browse All &rarr;
               </a>
@@ -649,7 +656,7 @@
                       <a
                         [routerLink]="['/events', event._id]"
                         data-testid="dashboard-view-event"
-                        class="inline-flex min-h-6 items-center font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+                        class="inline-flex min-h-6 items-center font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
                         [attr.aria-label]="'View event ' + event.title"
                       >
                         View Event &rarr;

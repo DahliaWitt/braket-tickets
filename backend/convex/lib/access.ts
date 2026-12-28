@@ -45,6 +45,8 @@
 import type {Doc, Id} from '../_generated/dataModel';
 import {internalQuery} from '../_generated/server';
 import {v} from 'convex/values';
+import {pruneNull} from 'convex-helpers';
+import {getAll} from 'convex-helpers/server/relationships';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {
   authzUserId,
@@ -59,6 +61,7 @@ import {
   derivePublicationStatus,
   isPublishedCommunity,
 } from './community_status';
+import {batchGetDocuments} from './batch_utils';
 import {throwNotFound, throwUnauthorized} from './errors';
 import {requireUser} from './auth_identity';
 import {
@@ -95,11 +98,6 @@ export {
 export type EventAnalyticsAccess =
   | {authorized: true; isDoorStaff: boolean}
   | {authorized: false; isDoorStaff: false};
-
-export type CheckInAccess = {
-  canScan: boolean;
-  isEditor: boolean;
-};
 
 export type UserOrganizerApproval =
   | {organizer: Doc<'organizers'>; source: 'direct'}
@@ -234,19 +232,10 @@ export async function filterViewableEvents(
     organizerPredicate?: (organizer: Doc<'organizers'>) => boolean;
   },
 ): Promise<Doc<'events'>[]> {
-  const uniqueOrganizerIds = [
-    ...new Set(events.map((event) => event.organizerId)),
-  ];
-  const organizers = await Promise.all(
-    uniqueOrganizerIds.map((organizerId) =>
-      ctx.db.get('organizers', organizerId),
-    ),
-  );
-  const organizerById = new Map(
-    uniqueOrganizerIds.map((organizerId, index) => [
-      organizerId,
-      organizers[index] ?? null,
-    ]),
+  const organizerById = await batchGetDocuments(
+    ctx,
+    'organizers',
+    events.map((event) => event.organizerId),
   );
 
   const organizerPredicate = options?.organizerPredicate;
@@ -341,7 +330,7 @@ export async function canManageEvent(
 }
 
 /**
- * The scan rule shared by `canScanEvent` and `resolveCheckInAccess`, which
+ * The scan rule shared by `canScanEvent` and `canScanEventForCheckIn`, which
  * differ only in how they look up a permission.
  *
  * - Event managers can scan any status (handles pre-publish dry runs and
@@ -381,20 +370,20 @@ export async function canScanEvent(
 }
 
 /**
- * Resolve scan and editor access for a door check-in or revert from one fresh
- * parallel read of the user's `organizer:<id>` and `'global'` permissions.
+ * `canScanEvent` for a door check-in or revert, from one fresh parallel read of
+ * the user's `organizer:<id>` and `'global'` permissions.
  *
- * `canScanEvent` and `canEditEvent` would make several serialized component
- * queries here, because mutations bypass the permission snapshot. Reading only
- * two scopes also keeps other communities out of the mutation's OCC read set.
+ * `canScanEvent` would make several serialized component queries here, because
+ * mutations bypass the permission snapshot. Reading only two scopes also keeps
+ * other communities out of the mutation's OCC read set.
  *
- * Falls back to `canScanEvent` and `canEditEvent` at the row cap.
+ * Falls back to `canScanEvent` at the row cap.
  */
-export async function resolveCheckInAccess(
+export async function canScanEventForCheckIn(
   ctx: AccessCtx,
   userId: Id<'users'>,
   event: Doc<'events'>,
-): Promise<CheckInAccess> {
+): Promise<boolean> {
   const scope = organizerScope(event.organizerId);
   const rows = await getEffectivePermissionsForScopeAndGlobal(
     ctx,
@@ -404,21 +393,14 @@ export async function resolveCheckInAccess(
   const permissions = buildUserPermissionSnapshot(rows);
 
   if (permissions === null) {
-    const [canScan, isEditor] = await Promise.all([
-      canScanEvent(ctx, userId, event),
-      canEditEvent(ctx, userId, event),
-    ]);
-    return {canScan, isEditor};
+    return canScanEvent(ctx, userId, event);
   }
 
-  const hasPermission = (
-    permission: 'event:manage' | 'event:scan' | 'event:edit',
-  ) => permissions.isPlatformAdmin || permissions.canInScope(permission, scope);
-
-  return {
-    canScan: await isScanAllowed(event, hasPermission),
-    isEditor: hasPermission('event:edit'),
-  };
+  return isScanAllowed(
+    event,
+    (permission) =>
+      permissions.isPlatformAdmin || permissions.canInScope(permission, scope),
+  );
 }
 
 /**
@@ -590,13 +572,9 @@ export async function listUserApprovedOrganizers(
     return [];
   }
 
-  const directOrganizers = (
-    await Promise.all(
-      directOrganizerIds.map((organizerId) =>
-        ctx.db.get('organizers', organizerId),
-      ),
-    )
-  ).filter((organizer): organizer is Doc<'organizers'> => organizer !== null);
+  const directOrganizers = pruneNull(
+    await getAll(ctx.db, 'organizers', directOrganizerIds),
+  );
 
   if (directOrganizers.length === 0) {
     return [];

@@ -82,8 +82,8 @@ export class AccountComponent {
   auth = inject(AuthService);
   readonly connectedProviders = CONNECTED_PROVIDERS;
 
-  readonly externalAuths = signal<ExternalAuth[]>([]);
-  /** Starts true: until the first load, an empty list doesn't mean unlinked. */
+  /** Undefined until the first load succeeds; only a loaded list can say "not linked". */
+  readonly externalAuths = signal<ExternalAuth[] | undefined>(undefined);
   readonly providerLoading = signal(true);
   readonly providerWarning = signal('');
 
@@ -114,7 +114,7 @@ export class AccountComponent {
 
   readonly connectedProviderStatuses = computed(() =>
     CONNECTED_PROVIDERS.map((providerRow): ProviderStatus => {
-      const account = this.externalAuths().find(
+      const account = this.externalAuths()?.find(
         (auth) => auth.provider === providerRow.provider,
       );
       if (account) {
@@ -139,7 +139,7 @@ export class AccountComponent {
   );
 
   readonly isSocialOnly = computed(() => {
-    const hasPassword = this.externalAuths().some(
+    const hasPassword = this.externalAuths()?.some(
       (auth) => auth.provider === 'credential',
     );
     const hasConnectedSocialProvider = this.connectedProviderStatuses().some(
@@ -167,7 +167,9 @@ export class AccountComponent {
       this.externalAuths.set(methods);
     } catch (err: unknown) {
       logger.error('Failed to load connected social accounts', err);
-      this.providerWarning.set('Unable to load connected accounts right now.');
+      this.providerWarning.set(
+        "couldn't load your sign-in methods. refresh to try again",
+      );
     } finally {
       this.providerLoading.set(false);
     }
@@ -225,7 +227,7 @@ export class AccountComponent {
     const providerState = this.providerStatusFor(provider).state;
     if (providerState !== 'linked' && providerState !== 'error') return false;
 
-    const hasPassword = this.externalAuths().some(
+    const hasPassword = this.externalAuths()?.some(
       (auth) => auth.provider === 'credential',
     );
     if (hasPassword) return true;

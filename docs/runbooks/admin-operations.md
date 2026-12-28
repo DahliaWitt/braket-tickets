@@ -48,7 +48,7 @@ These are the current check-in failure messages:
 either the record truly does not exist, the caller lacks scan authority for
 the event, or the referenced event row is missing (data-corruption case).
 The uniform response prevents cross-organizer ticket enumeration. When
-debugging, inspect the `adminAuditLogs` table and server logs for
+debugging, inspect the server logs for
 `[ticket_check_in] orphaned ticket` or `[ticket_check_in] orphaned guest`
 entries (emitted via `logger.error` on the data-corruption path) to
 disambiguate orphans from ordinary auth denials.
@@ -120,61 +120,30 @@ CSV export has stricter access than live roster viewing:
 
 ## Check missing audit logs
 
-Opening Event Management no longer writes `event.management.view`. The summary, buyer and resale queries check management access on every read. Historical view entries remain visible. The audit log still records exports and audited mutations, but it cannot tell you who viewed buyer or seller details after this change.
+`/community-admin/audit-log` lists what a community's admins did, newest first. Entries live in the `auditLog` component (`@vllnt/convex-events`), one feed per organizer ID. Every write goes through `recordAuditLog` in `backend/convex/lib/audit_log.ts`, in the same transaction as the action. If the action saved, the entry saved.
 
-The current audit entrypoints are:
+The log leaves these out on purpose:
 
-- `communities/management/audit.recordCheckIn`
-- `communities/management/audit.logAdminAccess`
-- `communities/management/audit.listAuditLogs`
-- `communities/management/audit.cleanupOldAuditLogs`
+- Check-ins. The time and the scanner are on the ticket, guest or imported ticket (`checkedInAt`, `checkedInBy`). Undoing a ticket check-in is logged.
+- Account changes such as passwords, sign-in methods and email addresses.
+- Invite link redemptions. See `magic_link_redemption_log`.
+- Announcements going out, or being cancelled along with their event. An admin scheduling or cancelling one is logged. See `eventMarketingEmails`.
+- Repairs to an existing admin's missing membership.
+- Page views, IP addresses and browsers.
 
-Check-in writes the ticket or guest update first. The code schedules the audit insert afterward with `ctx.scheduler.runAfter`. That means a check-in can succeed before the audit row appears.
+Names are copied in when the entry is written, so later renames don't change old entries.
 
-### Request metadata on audit rows (`ipAddress` / `userAgent`)
+If an entry appears missing:
 
-Audit rows capture the platform-provided client IP and User-Agent from
-`ctx.meta.getRequestMetadata()` (see `backend/convex/lib/admin_audit_log.ts` and
-`backend/convex/lib/request_metadata.ts`). These come from the Convex platform,
-not from spoofable `x-forwarded-for`/`x-real-ip` headers. Expectations when
-reading rows:
+1. Check that you have the right community. Moving an event to another community writes one entry in each.
+2. Check the time filter, and that the action is under 365 days old. The component deletes older entries every day.
+3. Read the feed directly. Replace the organizer ID:
 
-- Rows written directly by a user-triggered mutation carry the caller's
-  IP/User-Agent automatically.
-- Scheduler-deferred writes (check-in audit rows) carry the values captured by
-  the scheduling mutation and passed through args — request metadata does not
-  survive `ctx.scheduler`.
-- Rows written by crons, system flows (`source: "system"`), or runtimes without
-  metadata support have both fields absent. Absent fields on those rows are
-  expected, not a regression.
+   ```bash
+   pnpm convex run --prod --component auditLog --inline-query 'await ctx.db.query("events").withIndex("by_subject", (q) => q.eq("subjectRef", "<organizer id>")).order("desc").take(20)'
+   ```
 
-Community scanners are intentionally limited to scanner-originated check-in audit writes:
-
-- `ticket.check-in`
-- `guest.check-in`
-
-If you see a non-check-in audit action attributed to scanner workflows, treat that as a regression in the write path or an unexpected caller identity.
-
-These audit categories are available today:
-
-- `event`
-- `application`
-- `check-in`
-- `payment`
-- `trust-link`
-- `role`
-- `magic-link`
-- `account`
-- `email`
-
-If an audit log appears missing:
-
-1. Confirm that the primary check-in write succeeded.
-2. Allow for scheduler lag.
-3. Query `adminAuditLogs` with the `check-in` category.
-4. Check whether the daily cleanup path removed older rows.
-
-If the missing audit entry is for `trust-link` or `magic-link`, switch to [Community Access Ops](./community-access-ops.md). Those incidents use different write paths and different expected actions.
+4. If it is not there, check that the mutation calls `recordAuditLog`.
 
 ## Fix a roster export issue
 
@@ -256,7 +225,15 @@ label) so door staff can see it is an external ticket.
 
 ### Import caps and error codes
 
-Defined in `backend/convex/lib/imports/bulk.ts`:
+The guest preview and `events/guests.addMany` match guests by name and email.
+Both ignore case and surrounding spaces and collapse repeated spaces in names.
+For imported tickets, skip mode uses the barcode to identify duplicates.
+On rows without a barcode, the preview warns about a matching name and email
+and keeps the row.
+
+See [shared import rules](../../shared/domain/import-rules.ts) for file and
+field limits and [bulk imports](../../backend/convex/lib/imports/bulk.ts) for
+the event cap and error codes.
 
 - `MAX_IMPORT_BATCH_SIZE` = 500 rows per file. Files over the cap are rejected at
   preview — the client never silently chunks a file. Error code
@@ -317,17 +294,11 @@ rather than the first return value. Full procedure and the identifier table
 (including `importedTicketHolders.email`) live in
 [Privacy Requests](./privacy-requests.md) → "Locate Braket Data".
 
-### Import and imported-check-in audit actions
+### Import audit entries
 
-Batch-level, in the `check-in`/import audit categories (values in
-`backend/convex/lib/admin_audit_actions.ts`):
+Each import, removal, batch removal and privacy redaction writes one audit log
+entry, not one per row. A batch removal records how many entries were checked
+in. Single check-ins are not logged.
 
-- `guest.import` — guest bulk add batch.
-- `imported_tickets.import` — external ticket import batch.
-- `imported_tickets.remove` — single imported entry removal.
-- `imported_tickets.batch_remove` — batch removal (records the checked-in count).
-- `imported_tickets.check-in` — external ticket-holder check-in at the door.
-- `imported_tickets.redact` — operator privacy redaction.
-
-Audit entries and error messages carry counts, batch keys, and row indexes
-only — never raw names or emails.
+These audit entries carry the event title and counts, and error messages carry
+row indexes. Neither holds attendee names or emails.

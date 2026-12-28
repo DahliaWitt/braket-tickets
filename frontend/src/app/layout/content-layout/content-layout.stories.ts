@@ -16,7 +16,7 @@ import {ContentLayoutComponent} from './content-layout.component';
       <div class="flex grow flex-col py-8">
         <div class="mb-8">
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             Guest Access
           </p>
@@ -38,18 +38,18 @@ import {ContentLayoutComponent} from './content-layout.component';
                     Void Sessions Vol. 12
                   </p>
                   <p
-                    class="mt-1 font-mono text-2xs text-muted-foreground uppercase"
+                    class="mt-1 font-mono text-2xs text-muted-foreground lowercase"
                   >
                     June 20, 2026
                   </p>
                   <p
-                    class="mt-1 font-mono text-2xs text-muted-foreground uppercase"
+                    class="mt-1 font-mono text-2xs text-muted-foreground lowercase"
                   >
                     VIP admission
                   </p>
                 </div>
                 <span
-                  class="rounded border border-secondary/30 px-2 py-0.5 font-mono text-2xs text-secondary uppercase"
+                  class="rounded border border-secondary/30 px-2 py-0.5 font-mono text-2xs text-secondary lowercase"
                 >
                   Valid
                 </span>
@@ -59,14 +59,14 @@ import {ContentLayoutComponent} from './content-layout.component';
                 class="flex aspect-square items-center justify-center rounded-lg border border-border bg-background/60"
               >
                 <span
-                  class="font-mono text-xs tracking-[0.3em] text-muted-foreground uppercase"
+                  class="font-mono text-xs tracking-[0.3em] text-muted-foreground lowercase"
                 >
                   QR
                 </span>
               </div>
 
               <p
-                class="text-center font-mono text-2xs tracking-tight break-all text-muted-foreground uppercase"
+                class="text-center font-mono text-2xs tracking-tight break-all text-muted-foreground lowercase"
               >
                 evt_void_sessions_vip_0001
               </p>
@@ -83,18 +83,18 @@ import {ContentLayoutComponent} from './content-layout.component';
                     Signal Loss
                   </p>
                   <p
-                    class="mt-1 font-mono text-2xs text-muted-foreground uppercase"
+                    class="mt-1 font-mono text-2xs text-muted-foreground lowercase"
                   >
                     July 5, 2026
                   </p>
                   <p
-                    class="mt-1 font-mono text-2xs text-muted-foreground uppercase"
+                    class="mt-1 font-mono text-2xs text-muted-foreground lowercase"
                   >
                     General admission
                   </p>
                 </div>
                 <span
-                  class="rounded border border-secondary/30 px-2 py-0.5 font-mono text-2xs text-secondary uppercase"
+                  class="rounded border border-secondary/30 px-2 py-0.5 font-mono text-2xs text-secondary lowercase"
                 >
                   Valid
                 </span>
@@ -104,14 +104,14 @@ import {ContentLayoutComponent} from './content-layout.component';
                 class="flex aspect-square items-center justify-center rounded-lg border border-border bg-background/60"
               >
                 <span
-                  class="font-mono text-xs tracking-[0.3em] text-muted-foreground uppercase"
+                  class="font-mono text-xs tracking-[0.3em] text-muted-foreground lowercase"
                 >
                   QR
                 </span>
               </div>
 
               <p
-                class="text-center font-mono text-2xs tracking-tight break-all text-muted-foreground uppercase"
+                class="text-center font-mono text-2xs tracking-tight break-all text-muted-foreground lowercase"
               >
                 evt_signal_loss_ga_0004
               </p>
@@ -243,7 +243,7 @@ class ContentLayoutLegalStoryComponent {}
 
             <div class="mt-8 border-t border-border/50 pt-8">
               <p
-                class="mb-3 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="mb-3 font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Manual contact address
               </p>

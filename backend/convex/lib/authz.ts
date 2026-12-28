@@ -1,13 +1,19 @@
 import {Authz, definePermissions, defineRoles} from '@djpanda/convex-authz';
+import type {PaginationOptions} from 'convex/server';
 
+import {pruneNull} from 'convex-helpers';
+import {getAll} from 'convex-helpers/server/relationships';
 import type {Doc, Id} from '../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../_generated/server';
 import {components} from '../_generated/api';
 
-import {logger} from './logger';
 import {isPublishedCommunity} from './community_status';
 import {assertTrustLinkLimit} from './trust_links';
-import {throwAppError} from './errors';
+import {
+  decrementOrganizerMemberCount,
+  getOrganizerMemberCount,
+  incrementOrganizerMemberCount,
+} from './communities/member_counter';
 
 export const AUTHZ_NAMESPACE_ID = 'platform';
 
@@ -66,10 +72,7 @@ export const ROLES = defineRoles(PERMISSIONS, {
 // Invariant: `backend/convex/lib/access/permissions.ts` (`getUserPermissionSnapshot`)
 // reads effective permissions via `authz.getUserPermissions`, which omits ABAC
 // `policyResult`/`policyName` and filters `expiresAt` after `.take(1000)`.
-// `backend/convex/lib/access/purchase.ts` (`loadInvertedTrustIndex`) relies on
-// `rebac.getObjectRelations(..., relation: 'trusts')`, which filters `relation`
-// after `.take(1000)`. Do NOT add ABAC `policies`, pass `expiresAt` to
-// role/permission writes, or add non-'trusts' relations on `objectType: 'organizer'`
+// Do NOT add ABAC `policies` or pass `expiresAt` to role/permission writes
 // without updating those snapshot/cap guards first.
 export const authz = new Authz(components.authz, {
   permissions: PERMISSIONS,
@@ -77,8 +80,7 @@ export const authz = new Authz(components.authz, {
   tenantId: AUTHZ_NAMESPACE_ID,
 });
 
-export const AUTHZ_RELATION_QUERY_CAP = 1000;
-export const AUTHZ_RELATION_QUERY_WARN_THRESHOLD = 800;
+const AUTHZ_LIST_PAGE_SIZE = 500;
 
 export type AuthzScope = {
   type: string;
@@ -147,13 +149,26 @@ async function listOrganizersById(
   ctx: AuthzCtx,
   organizerIds: ReadonlyArray<Id<'organizers'>>,
 ): Promise<Doc<'organizers'>[]> {
-  const organizers = await Promise.all(
-    organizerIds.map((organizerId) => ctx.db.get('organizers', organizerId)),
-  );
+  return pruneNull(await getAll(ctx.db, 'organizers', organizerIds));
+}
 
-  return organizers.filter(
-    (organizer): organizer is Doc<'organizers'> => organizer !== null,
-  );
+/**
+ * Authz pages with the convex-helpers `paginator`, which does not remember
+ * where a page ended. A live list that loads several pages must pass
+ * `endCursor` for every page but the last, or rows repeat or go missing when
+ * members change.
+ */
+export async function paginateOrganizerMembers(
+  ctx: AuthzQueryCtx,
+  organizerId: Id<'organizers'>,
+  paginationOpts: PaginationOptions,
+  order: 'asc' | 'desc' = 'asc',
+) {
+  return await authz.listUsersWithRole(ctx, 'member', {
+    scope: organizerScope(organizerId),
+    order,
+    paginationOpts,
+  });
 }
 
 async function listRoleUserIds(
@@ -161,103 +176,152 @@ async function listRoleUserIds(
   role: 'community_admin' | 'community_scanner' | 'member',
   scope: AuthzScope,
 ): Promise<string[]> {
-  const assignments = await ctx.runQuery(
-    components.authz.queries.getUsersWithRole,
-    {
-      tenantId: AUTHZ_NAMESPACE_ID,
-      role,
+  const userIds: string[] = [];
+  let cursor: string | null = null;
+
+  while (true) {
+    const page = await authz.listUsersWithRole(ctx, role, {
       scope,
-    },
-  );
-  return assignments.map((assignment) => assignment.userId);
+      paginationOpts: {cursor, numItems: AUTHZ_LIST_PAGE_SIZE},
+    });
+    for (const entry of page.page) {
+      userIds.push(entry.userId);
+    }
+    if (page.isDone) {
+      return userIds;
+    }
+    cursor = page.continueCursor;
+  }
 }
 
-async function fetchOrganizerMemberUserIds(
-  ctx: AuthzCtx,
+export async function listOrganizerMembers(
+  ctx: AuthzQueryCtx,
   organizerId: Id<'organizers'>,
 ): Promise<string[]> {
   return listRoleUserIds(ctx, 'member', organizerScope(organizerId));
 }
 
-function warnIfApproachingMemberCap(
+/**
+ * Counts an organizer's direct members in O(1) via `@convex-dev/sharded-counter`
+ * instead of scanning authz role assignments. Maintained synchronously by
+ * `addMember` and `removeMember`, and reconciled by
+ * `migrations:backfillOrganizerMemberCounts`.
+ */
+export async function countOrganizerMembers(
+  ctx: AuthzQueryCtx,
   organizerId: Id<'organizers'>,
-  memberCount: number,
-): void {
-  if (memberCount >= AUTHZ_RELATION_QUERY_WARN_THRESHOLD) {
-    logger.warn(
-      'authz',
-      `Community ${organizerId} approaching member cap: ${memberCount}/${AUTHZ_RELATION_QUERY_CAP}`,
-    );
-  }
-}
-
-export async function listOrganizerMembers(
-  ctx: AuthzCtx,
-  organizerId: Id<'organizers'>,
-): Promise<string[]> {
-  const userIds = await fetchOrganizerMemberUserIds(ctx, organizerId);
-
-  // Throw before warning: an at-cap community must fail hard here, matching the
-  // original behavior where the cap throw pre-empts the "approaching cap" warn.
-  if (userIds.length >= AUTHZ_RELATION_QUERY_CAP) {
-    throwAppError(
-      'MEMBER_CAP_EXCEEDED',
-      `Community ${organizerId} has \u2265${AUTHZ_RELATION_QUERY_CAP} members; results are truncated.`,
-    );
-  }
-
-  warnIfApproachingMemberCap(organizerId, userIds.length);
-
-  return userIds;
+): Promise<number> {
+  return await getOrganizerMemberCount(ctx, organizerId);
 }
 
 /**
- * Count an organizer's members for callers that only need the size (e.g. display
- * counts), without enumerating them for downstream use.
- *
- * Unlike {@link listOrganizerMembers}, this never throws `MEMBER_CAP_EXCEEDED`
- * when an organizer reaches the enumeration cap. The count is clamped to
- * {@link AUTHZ_RELATION_QUERY_CAP} so a single at-cap community cannot break a
- * page that aggregates member counts across many organizers (e.g. the
- * trust-links management view). Below the cap the count is exact; at or above
- * the cap it is reported as the cap.
+ * Counts an organizer's direct members by paging `effectiveRoles` in authz.
+ * Intended for `migrations:backfillOrganizerMemberCounts` reconciliation, not
+ * hot-path UI reads.
  */
-export async function countOrganizerMembers(
-  ctx: AuthzCtx,
+export async function countOrganizerMembersExactFromAuthz(
+  ctx: AuthzQueryCtx,
   organizerId: Id<'organizers'>,
 ): Promise<number> {
-  const userIds = await fetchOrganizerMemberUserIds(ctx, organizerId);
+  let total = 0;
+  let cursor: string | null = null;
 
-  warnIfApproachingMemberCap(organizerId, userIds.length);
-
-  return Math.min(userIds.length, AUTHZ_RELATION_QUERY_CAP);
+  while (true) {
+    const page = await paginateOrganizerMembers(ctx, organizerId, {
+      cursor,
+      numItems: AUTHZ_LIST_PAGE_SIZE,
+    });
+    total += page.page.length;
+    if (page.isDone) {
+      return total;
+    }
+    cursor = page.continueCursor;
+  }
 }
 
 export async function listDirectTrustedOrganizers(
-  ctx: AuthzCtx,
+  ctx: AuthzQueryCtx,
   organizerId: Id<'organizers'>,
 ): Promise<Array<{objectId: string; relation: string}>> {
-  const relations = await ctx.runQuery(
-    components.authz.rebac.getSubjectRelations,
+  const relations: Array<{objectId: string; relation: string}> = [];
+  let cursor: string | null = null;
+
+  while (true) {
+    const page = await authz.listSubjectRelations(
+      ctx,
+      {type: 'organizer', id: organizerId as string},
+      'trusts',
+      {
+        objectType: 'organizer',
+        paginationOpts: {cursor, numItems: AUTHZ_LIST_PAGE_SIZE},
+      },
+    );
+    for (const entry of page.page) {
+      relations.push({objectId: entry.objectId, relation: entry.relation});
+    }
+    if (page.isDone) {
+      return relations;
+    }
+    cursor = page.continueCursor;
+  }
+}
+
+export async function hasDirectTrustedOrganizers(
+  ctx: AuthzQueryCtx,
+  organizerId: Id<'organizers'>,
+): Promise<boolean> {
+  const page = await authz.listSubjectRelations(
+    ctx,
+    {type: 'organizer', id: organizerId as string},
+    'trusts',
     {
-      tenantId: AUTHZ_NAMESPACE_ID,
-      subjectId: organizerId as string,
-      subjectType: 'organizer',
+      objectType: 'organizer',
+      paginationOpts: {cursor: null, numItems: 1},
     },
   );
-  return relations.filter((relation) => relation.relation === 'trusts');
+  return page.page.length > 0;
+}
+
+export async function hasDirectTrustLink(
+  ctx: AuthzQueryCtx,
+  trustingOrgId: Id<'organizers'>,
+  trustedOrgId: Id<'organizers'>,
+): Promise<boolean> {
+  return await authz.hasRelation(
+    ctx,
+    {type: 'organizer', id: trustingOrgId as string},
+    'trusts',
+    {type: 'organizer', id: trustedOrgId as string},
+  );
 }
 
 export async function listDirectTrustingOrganizers(
-  ctx: AuthzCtx,
+  ctx: AuthzQueryCtx,
   organizerId: Id<'organizers'>,
 ): Promise<Array<{subjectId: string; relation: string}>> {
-  return await ctx.runQuery(components.authz.rebac.getObjectRelations, {
-    tenantId: AUTHZ_NAMESPACE_ID,
-    objectId: organizerId as string,
-    objectType: 'organizer',
-    relation: 'trusts',
-  });
+  const relations: Array<{subjectId: string; relation: string}> = [];
+  let cursor: string | null = null;
+
+  while (true) {
+    const page = await authz.listObjectRelations(
+      ctx,
+      {type: 'organizer', id: organizerId as string},
+      'trusts',
+      {paginationOpts: {cursor, numItems: AUTHZ_LIST_PAGE_SIZE}},
+    );
+    for (const entry of page.page) {
+      if (entry.subjectType === 'organizer') {
+        relations.push({
+          subjectId: entry.subjectId,
+          relation: entry.relation,
+        });
+      }
+    }
+    if (page.isDone) {
+      return relations;
+    }
+    cursor = page.continueCursor;
+  }
 }
 
 export async function listOneHopSharedAccessOrganizers(
@@ -281,72 +345,33 @@ export async function listOneHopTrustingAccessOrganizers(
   return listOrganizersById(ctx, organizerIds);
 }
 
-async function findTrustLinkProjection(
-  ctx: Pick<MutationCtx, 'db'>,
-  trustingOrganizerId: Id<'organizers'>,
-  trustedOrganizerId: Id<'organizers'>,
-) {
-  return await ctx.db
-    .query('organizer_trust_links')
-    .withIndex('by_trustingOrganizerId_and_trustedOrganizerId', (query) =>
-      query
-        .eq('trustingOrganizerId', trustingOrganizerId)
-        .eq('trustedOrganizerId', trustedOrganizerId),
-    )
-    .unique();
-}
-
-export async function upsertTrustLinkProjection(
-  ctx: Pick<MutationCtx, 'db'>,
-  trustingOrganizerId: Id<'organizers'>,
-  trustedOrganizerId: Id<'organizers'>,
-): Promise<void> {
-  const existing = await findTrustLinkProjection(
-    ctx,
-    trustingOrganizerId,
-    trustedOrganizerId,
-  );
-  if (existing) {
-    return;
-  }
-
-  await ctx.db.insert('organizer_trust_links', {
-    trustingOrganizerId,
-    trustedOrganizerId,
-  });
-}
-
-export async function deleteTrustLinkProjection(
-  ctx: Pick<MutationCtx, 'db'>,
-  trustingOrganizerId: Id<'organizers'>,
-  trustedOrganizerId: Id<'organizers'>,
-): Promise<void> {
-  const existing = await findTrustLinkProjection(
-    ctx,
-    trustingOrganizerId,
-    trustedOrganizerId,
-  );
-  if (!existing) {
-    return;
-  }
-
-  await ctx.db.delete('organizer_trust_links', existing._id);
-}
-
 export async function paginateTrustingOrganizerIds(
-  ctx: Pick<QueryCtx | MutationCtx, 'db'>,
+  ctx: AuthzQueryCtx,
   trustedOrganizerId: Id<'organizers'>,
   paginationOpts: {
     cursor: string | null;
     numItems: number;
   },
-) {
-  return await ctx.db
-    .query('organizer_trust_links')
-    .withIndex('by_trustedOrganizerId_and_trustingOrganizerId', (query) =>
-      query.eq('trustedOrganizerId', trustedOrganizerId),
-    )
-    .paginate(paginationOpts);
+): Promise<{
+  page: Array<{trustingOrganizerId: Id<'organizers'>}>;
+  isDone: boolean;
+  continueCursor: string;
+}> {
+  const result = await authz.listObjectRelations(
+    ctx,
+    {type: 'organizer', id: trustedOrganizerId as string},
+    'trusts',
+    {paginationOpts},
+  );
+  return {
+    page: result.page
+      .filter((entry) => entry.subjectType === 'organizer')
+      .map((entry) => ({
+        trustingOrganizerId: entry.subjectId as Id<'organizers'>,
+      })),
+    isDone: result.isDone,
+    continueCursor: result.continueCursor,
+  };
 }
 
 export async function listPublishedTrustedAudienceOrganizers(
@@ -383,6 +408,7 @@ export async function addMember(
     undefined,
     options?.actorId,
   );
+  await incrementOrganizerMemberCount(ctx, organizerId);
 }
 
 /** Removes a member, along with every other role they hold in the community. */
@@ -408,6 +434,7 @@ export async function removeMember(
     organizerScope(organizerId),
     options?.actorId,
   );
+  await decrementOrganizerMemberCount(ctx, organizerId);
 }
 
 /**
@@ -545,7 +572,6 @@ export async function addTrustLink(
     {type: 'organizer', id: trustedOrgId as string},
     {createdBy: options?.actorId},
   );
-  await upsertTrustLinkProjection(ctx, trustingOrgId, trustedOrgId);
 }
 
 export async function removeTrustLink(
@@ -561,7 +587,6 @@ export async function removeTrustLink(
     {type: 'organizer', id: trustedOrgId as string},
     options?.actorId,
   );
-  await deleteTrustLinkProjection(ctx, trustingOrgId, trustedOrgId);
 }
 
 export async function listCommunityAdminIds(
@@ -593,10 +618,7 @@ export async function getCommunityMembers(
   organizerId: Id<'organizers'>,
 ): Promise<Doc<'users'>[]> {
   const memberIds = await listOrganizerMembers(ctx, organizerId);
-  const users = await Promise.all(
-    memberIds.map((id) => ctx.db.get('users', id as Id<'users'>)),
-  );
-  return users.filter((user): user is Doc<'users'> => user !== null);
+  return pruneNull(await getAll(ctx.db, 'users', memberIds as Id<'users'>[]));
 }
 
 export async function listUserOrganizerIdsByRoles(

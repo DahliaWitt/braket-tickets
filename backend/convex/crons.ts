@@ -15,13 +15,6 @@ crons.interval(
 );
 
 crons.interval(
-  'cleanup old admin audit logs',
-  {hours: 24},
-  internal.communities.management.audit.cleanupOldAuditLogs,
-  {},
-);
-
-crons.interval(
   'cleanup stale resale listings',
   {minutes: 30},
   internal.resale.listings.cleanupStaleResaleListings,
@@ -179,12 +172,8 @@ crons.interval(
 /**
  * Cleanup Orphaned Storage Uploads
  *
- * Runs hourly to delete stored files that were never confirmed via
- * confirmUpload. Files older than 1 hour without a confirmedUploads
- * record are orphans from abandoned uploads or client crashes.
- * Sweeps the _storage creation-time index in bounded pages, advancing a
- * cursor and self-rescheduling so the confirmed-file backlog cannot starve
- * newer orphans.
+ * Runs hourly to delete files over an hour old that have no upload record and
+ * are not used in a sent email, such as uploads that failed halfway.
  *
  * @see convex/storage/files.ts - _cleanupOrphanedUploads
  */

@@ -7,6 +7,10 @@ import {
 } from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {auditLog} from '../lib/audit_log';
+import {insertSeedGuestSession} from '../testing/guests';
+import {insertSeedTicket} from '../testing/tickets';
+import {insertSeedUsers} from '../testing/users';
 
 const convexTest = createAutoDrainConvexTest();
 type TestHarness = ReturnType<typeof convexTest>;
@@ -77,13 +81,13 @@ async function seedTicketHolders(
 ) {
   await t.run(async (ctx) => {
     for (let index = 0; index < count; index += 1) {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of many users+tickets; calling createUserDirectly+seedTicket per row would be prohibitively slow for audience cap tests
-      const userId = await ctx.db.insert('users', {
-        name: `User ${index}`,
-        email: `holder-${index}@example.com`,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      const [userId] = await insertSeedUsers(ctx, [
+        {
+          name: `User ${index}`,
+          email: `holder-${index}@example.com`,
+        },
+      ]);
+      await insertSeedTicket(ctx, {
         userId,
         eventId,
         status,
@@ -100,14 +104,8 @@ async function seedGuestCheckoutTicketHolder(
   status: TicketStatus = 'valid',
 ) {
   await t.run(async (ctx) => {
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production mutation creates guest_sessions directly; this is internal state set by guest checkout flow
-    const guestSessionId = await ctx.db.insert('guest_sessions', {
-      email,
-      sessionToken: `token-${email}`,
-      expiresAt: Date.now() + 60_000,
-    });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- guest checkout ticket without a userId; seedTicket requires a userId so this cannot be produced by seedTicket
-    await ctx.db.insert('tickets', {
+    const guestSessionId = await insertSeedGuestSession(ctx, {email});
+    await insertSeedTicket(ctx, {
       guestSessionId,
       eventId,
       status,
@@ -125,52 +123,11 @@ async function seedGuest(
     type?: 'guest' | 'artist guest' | 'staff';
   },
 ) {
-  await t.run(async (ctx) => {
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no testing/ composite for guests; seedGuest is a test-local helper because the audience broadcast tests are the primary consumers of guest list data
-    await ctx.db.insert('guests', {
-      eventId,
-      name: opts.name,
-      email: opts.email,
-      type: opts.type ?? 'guest',
-    });
-  });
-}
-
-async function seedAddressMarketingPreference(
-  t: TestHarness,
-  args: {
-    email: string;
-    organizerId: Id<'organizers'>;
-    optedIn?: boolean;
-    unsubToken?: string;
-  },
-) {
-  await t.run(async (ctx) => {
-    const normalizedEmail = args.email.toLowerCase();
-    const existing = await ctx.db
-      .query('emailAddressMarketingPreferences')
-      .withIndex('by_email_and_organizer', (q) =>
-        q.eq('email', normalizedEmail).eq('organizerId', args.organizerId),
-      )
-      .first();
-
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- address-scoped marketing preferences do not yet have a dedicated test helper mutation */
-    if (existing) {
-      await ctx.db.patch('emailAddressMarketingPreferences', existing._id, {
-        optedIn: args.optedIn ?? true,
-        updatedAt: Date.now(),
-      });
-      return;
-    }
-
-    await ctx.db.insert('emailAddressMarketingPreferences', {
-      email: normalizedEmail,
-      organizerId: args.organizerId,
-      optedIn: args.optedIn ?? true,
-      unsubToken: args.unsubToken ?? `guest-pref-${crypto.randomUUID()}`,
-      updatedAt: Date.now(),
-    });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+  await t.mutation(api.testing.guests.seedGuest, {
+    eventId,
+    name: opts.name,
+    email: opts.email,
+    type: opts.type ?? 'guest',
   });
 }
 
@@ -331,7 +288,7 @@ describe('eventBroadcasts.send', () => {
     const broadcast = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(broadcast).not.toBeNull();
@@ -341,16 +298,13 @@ describe('eventBroadcasts.send', () => {
     expect(broadcast!.adminId).toEqual(adminId);
     expect(broadcast!.sentAt).toBeGreaterThan(0);
 
-    const auditLog = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .first(),
+    const event = await t.run((ctx) => ctx.db.get('events', eventId));
+    const entries = await t.run((ctx) =>
+      auditLog.list(ctx, event!.organizerId),
     );
-    expect(auditLog).not.toBeNull();
-    expect(auditLog!.action).toBe('event.broadcast-email.send.all_holders');
-    expect(auditLog!.adminId).toEqual(adminId);
-    expect(auditLog!.source).toBe('admin-ui');
+    expect(entries).toMatchObject([
+      {type: 'event.broadcast-email.send.all_holders', actorRef: adminId},
+    ]);
   });
 
   it('captures email payloads with unsubscribe links and RFC 8058 headers', async () => {
@@ -456,14 +410,12 @@ describe('eventBroadcasts.send', () => {
       organizerId: throwawayOrgId,
       title: 'Throwaway',
     });
-    const deletedEventId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- deleting event to get a valid-format ID that resolves to nothing; tests fail-closed event_not_found guard
-      await ctx.db.delete(throwawayEventId);
-      return throwawayEventId;
+    await asAdmin.mutation(api.events.management.remove, {
+      id: throwawayEventId,
     });
 
     const result = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId: deletedEventId,
+      eventId: throwawayEventId,
       subject: 'Hello',
       message: 'Gone',
     });
@@ -557,7 +509,7 @@ describe('eventBroadcasts.send', () => {
       email: 'guest-still-in@example.com',
     });
 
-    await seedAddressMarketingPreference(t, {
+    await t.mutation(api.testing.marketing.seedAddressMarketingPreference, {
       email: 'guest-opted-out@example.com',
       organizerId: event!.organizerId,
       optedIn: false,
@@ -598,7 +550,7 @@ describe('eventBroadcasts.send', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(0);
@@ -672,7 +624,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const broadcast = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(broadcast).not.toBeNull();
@@ -727,47 +679,20 @@ describe('eventBroadcasts.send — rich body', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(0);
   });
 
   // ── Inline-image security gate (adversarial) ────────────────────────
-  const PNG_BYTES = new Uint8Array([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  ]);
-
-  async function seedConfirmedImage(
-    t: TestHarness,
-    asAdmin: ReturnType<TestHarness['withIdentity']>,
-  ): Promise<Id<'_storage'>> {
-    const storageId = await t.run(async (ctx) => {
-      const blob = new Blob([PNG_BYTES.buffer as ArrayBuffer], {
-        type: 'image/png',
-      });
-      return await ctx.storage.store(blob);
-    });
-    const result = await asAdmin.action(api.storage.files.confirmUpload, {
-      storageId,
-      mimeType: 'image/png',
-    });
-    expect(result.valid).toBe(true);
-    return storageId;
-  }
-
   it('rejects an image whose storageId is not a confirmed upload', async () => {
     const t = convexTest();
     const {eventId, asAdmin} = await seedAdminAndEvent(t);
     await seedTicketHolder(t, eventId, 'holder@example.com');
 
     // A well-formed but UNconfirmed storage id (stored, never confirmed).
-    const unconfirmed = await t.run(async (ctx) => {
-      const blob = new Blob([PNG_BYTES.buffer as ArrayBuffer], {
-        type: 'image/png',
-      });
-      return await ctx.storage.store(blob);
-    });
+    const unconfirmed = await t.mutation(api.testing.images.seedImage, {});
 
     const result = await asAdmin.mutation(api.events.broadcasts.send, {
       eventId,
@@ -785,7 +710,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(0);
@@ -793,9 +718,11 @@ describe('eventBroadcasts.send — rich body', () => {
 
   it('renders a confirmed image through the durable /api/images route', async () => {
     const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
+    const {adminId, eventId, asAdmin} = await seedAdminAndEvent(t);
     await seedTicketHolder(t, eventId, 'img-holder@example.com');
-    const storageId = await seedConfirmedImage(t, asAdmin);
+    const storageId = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: adminId,
+    });
 
     // Smuggle preview-only / hostile extra attrs alongside the storageId: the
     // validator ignores them for rendering, and persistence must strip them.
@@ -851,7 +778,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const stored = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(stored?.bodyJson).toContain(storageId);
@@ -902,10 +829,9 @@ describe('eventBroadcasts.send — rich body', () => {
       name: 'Other Uploader',
       email: 'other-uploader@example.com',
     });
-    const storageId = await seedConfirmedImage(
-      t,
-      t.withIdentity({subject: otherId}),
-    );
+    const storageId = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: otherId,
+    });
 
     const result = await asAdmin.mutation(api.events.broadcasts.send, {
       eventId,
@@ -921,7 +847,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(0);
@@ -935,34 +861,29 @@ describe('eventBroadcasts.listHistory', () => {
     const t = convexTest();
     const {adminId, eventId, asAdmin} = await seedAdminAndEvent(t);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production mutation creates eventBroadcasts directly; the send mutation creates them but also sends emails; inserting directly lets us set sentAt timestamps for sort order testing
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId,
-        subject: 'Oldest',
-        message: 'msg1',
-        recipientCount: 5,
-        sentAt: 1000,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId,
-        subject: 'Newest',
-        message: 'msg3',
-        recipientCount: 30,
-        sentAt: 3000,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId,
-        subject: 'Middle',
-        message: 'msg2',
-        recipientCount: 15,
-        sentAt: 2000,
-      });
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId,
+      subject: 'Oldest',
+      message: 'msg1',
+      recipientCount: 5,
+      sentAt: 1000,
+    });
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId,
+      subject: 'Newest',
+      message: 'msg3',
+      recipientCount: 30,
+      sentAt: 3000,
+    });
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId,
+      subject: 'Middle',
+      message: 'msg2',
+      recipientCount: 15,
+      sentAt: 2000,
     });
 
     const result = await asAdmin.query(api.events.broadcasts.listHistory, {
@@ -993,16 +914,13 @@ describe('eventBroadcasts.listHistory', () => {
     const t = convexTest();
     const {adminId, eventId, asAdmin} = await seedAdminAndEvent(t);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- inserting broadcast record directly to test listHistory; the send mutation also sends emails which we don't want here
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId,
-        subject: 'Name Test',
-        message: 'msg',
-        recipientCount: 5,
-        sentAt: Date.now(),
-      });
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId,
+      subject: 'Name Test',
+      message: 'msg',
+      recipientCount: 5,
+      sentAt: Date.now(),
     });
 
     const result = await asAdmin.query(api.events.broadcasts.listHistory, {
@@ -1030,18 +948,16 @@ describe('eventBroadcasts.listHistory', () => {
       },
     );
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- inserting broadcast with specific adminId then deleting the user to test Unknown fallback; this is an intentionally invalid state that production code cannot create
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId: ghostAdminId,
-        subject: 'Ghost Broadcast',
-        message: 'msg',
-        recipientCount: 1,
-        sentAt: Date.now(),
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- deleting user to simulate dangling adminId reference; no production delete mutation exists for users
-      await ctx.db.delete(ghostAdminId);
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId: ghostAdminId,
+      subject: 'Ghost Broadcast',
+      message: 'msg',
+      recipientCount: 1,
+      sentAt: Date.now(),
+    });
+    await t.mutation(api.testing.users.deleteUserLeavingReferences, {
+      userId: ghostAdminId,
     });
 
     const result = await asAdmin.query(api.events.broadcasts.listHistory, {
@@ -1429,7 +1345,7 @@ describe('eventBroadcasts — external ticket holders', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(1);

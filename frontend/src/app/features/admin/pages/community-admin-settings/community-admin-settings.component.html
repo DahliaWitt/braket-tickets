@@ -312,12 +312,31 @@
             data-testid="profile-slug"
             zInput
             [formField]="profileForm.slug"
+            [zStatus]="isSlugErrorVisible() ? 'error' : undefined"
+            [zDescribedBy]="
+              isSlugErrorVisible()
+                ? 'settings-slug-help settings-slug-error'
+                : 'settings-slug-help'
+            "
             placeholder="e.g., underground-collective"
           />
-          <p class="pl-1 font-sans text-xs text-muted-foreground">
+          <p
+            id="settings-slug-help"
+            class="pl-1 font-sans text-xs text-muted-foreground"
+          >
             Used in your community's URL. Auto-generated from name if left
             blank.
           </p>
+          @if (isSlugErrorVisible()) {
+            <p
+              id="settings-slug-error"
+              role="alert"
+              class="font-mono text-xs text-destructive-text"
+              data-testid="community-slug-error"
+            >
+              Slug can use lowercase letters, numbers, and single hyphens only.
+            </p>
+          }
         </div>
         <div class="space-y-2 md:col-span-2">
           <p class="mono-label block pl-1 text-xs text-muted-foreground">
@@ -345,6 +364,22 @@
             >
               Add at least one vetting question before publishing.
             </p>
+          } @else if (needsVettingSaveBeforePublish()) {
+            <p
+              data-testid="publish-blocked-warning"
+              class="pl-1 font-sans text-xs text-warning"
+            >
+              Save your vetting questions before publishing.
+            </p>
+          }
+          @if (!canPublishPaymentReady()) {
+            <p
+              data-testid="publish-payment-blocked-warning"
+              class="pl-1 font-sans text-xs text-warning"
+            >
+              Stripe Connect onboarding or platform payouts are required before
+              publishing.
+            </p>
           }
         </div>
         <div class="space-y-2 md:col-span-2">
@@ -365,7 +400,7 @@
                 for="logoUpload"
                 [class.pointer-events-none]="isSaving()"
                 [class.opacity-50]="isSaving()"
-                class="inline-block cursor-pointer rounded-lg border border-border bg-muted px-4 py-2 font-mono text-xs tracking-widest text-foreground/80 uppercase transition-all hover:border-primary/30 hover:bg-accent/10"
+                class="inline-block cursor-pointer rounded-lg border border-border bg-muted px-4 py-2 font-mono text-xs tracking-widest text-foreground/80 lowercase transition-all hover:border-primary/30 hover:bg-accent/10"
               >
                 [ {{ logoFileName() || 'choose file' }} ]
               </label>
@@ -384,7 +419,7 @@
                   data-testid="remove-logo"
                   [disabled]="isSaving()"
                   (click)="removeLogo()"
-                  class="text-left font-mono text-xs tracking-widest text-muted-foreground uppercase transition-colors hover:text-destructive-text disabled:cursor-not-allowed disabled:opacity-50"
+                  class="text-left font-mono text-xs tracking-widest text-muted-foreground lowercase transition-colors hover:text-destructive-text disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Remove Logo
                 </button>
@@ -494,7 +529,7 @@
           </div>
         </div>
 
-        @if (organizer()?.isPlatformOrganizer) {
+        @if (isPlatformOrganizer()) {
           <div class="flex items-center gap-3 py-2">
             <div
               class="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-muted"
@@ -670,6 +705,55 @@
           </p>
         }
       </div>
+
+      @if (isRootAdmin()) {
+        <div
+          class="space-y-4 rounded-lg border border-border bg-muted/30 p-5"
+          data-testid="platform-organizer-section"
+        >
+          <div class="flex items-center justify-between gap-4">
+            <div class="space-y-1">
+              <h2
+                class="font-display text-lg font-bold tracking-wide text-foreground uppercase"
+              >
+                Platform Organizer
+              </h2>
+              <p class="font-sans text-sm text-muted-foreground">
+                Platform organizers use the platform's Stripe account for
+                payment processing instead of their own connected account.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            <z-switch
+              [zChecked]="isPlatformOrganizer()"
+              zControlled
+              [zDisabled]="isPlatformOrganizerSaving()"
+              (zToggleRequested)="togglePlatformOrganizer()"
+              data-testid="platform-organizer-toggle"
+            >
+              <span class="sr-only">Platform organizer</span>
+              <span
+                aria-hidden="true"
+                class="font-sans text-sm font-normal text-foreground select-none"
+              >
+                {{ isPlatformOrganizer() ? 'Enabled' : 'Disabled' }}
+              </span>
+            </z-switch>
+            @if (isPlatformOrganizerSaving()) {
+              <z-skeleton class="h-4 w-16 bg-muted" />
+            }
+          </div>
+          @if (platformOrganizerError()) {
+            <p
+              class="font-mono text-sm text-destructive-text"
+              data-testid="platform-organizer-error"
+            >
+              {{ platformOrganizerError() }}
+            </p>
+          }
+        </div>
+      }
     </div>
 
     <!-- Vetting Questions Section -->
@@ -705,156 +789,12 @@
         </div>
       </div>
 
-      <div class="ph-no-capture space-y-4">
-        @for (question of vettingModel(); track question.id; let i = $index) {
-          @let problem = questionProblems().get(question.id);
-          <div
-            data-testid="vetting-question"
-            class="group space-y-4 rounded-lg border border-border bg-muted/50 p-4"
-          >
-            <div class="flex items-start gap-4">
-              <div class="min-w-0 flex-1 space-y-4">
-                <div class="grid gap-4 md:grid-cols-12">
-                  <div class="space-y-2 md:col-span-8">
-                    <label
-                      [for]="'settings-question-' + i"
-                      class="mono-label pl-1 text-xs text-muted-foreground"
-                      >Question</label
-                    >
-                    <input
-                      zInput
-                      autocomplete="off"
-                      [id]="'settings-question-' + i"
-                      [zStatus]="
-                        problem?.field === 'question' ? 'error' : undefined
-                      "
-                      [value]="question.question"
-                      placeholder="E.g., Why do you want to join?"
-                      (input)="onQuestionFieldChange(i, 'question', $event)"
-                    />
-                  </div>
-                  <div class="space-y-2 md:col-span-4">
-                    <span
-                      [id]="'settings-type-' + i"
-                      class="mono-label block pl-1 text-xs text-muted-foreground"
-                      >Type</span
-                    >
-                    <z-select
-                      [zValue]="question.type || 'text'"
-                      [zAriaLabelledBy]="'settings-type-' + i"
-                      zPlaceholder="Select question type"
-                      class="w-full font-sans [&_button]:h-11"
-                      (zSelectionChange)="onQuestionTypeChange(i, $event)"
-                    >
-                      <z-select-item zValue="text">Short Text</z-select-item>
-                      <z-select-item zValue="long_text"
-                        >Long Text</z-select-item
-                      >
-                      <z-select-item zValue="boolean">Yes/No</z-select-item>
-                      <z-select-item zValue="select">Dropdown</z-select-item>
-                      <z-select-item zValue="checkbox"
-                        >Checkboxes</z-select-item
-                      >
-                    </z-select>
-                  </div>
-                </div>
-
-                @if (needsOptions(question.type)) {
-                  <div class="space-y-2">
-                    <label
-                      [for]="'settings-options-' + i"
-                      class="mono-label pl-1 text-xs text-muted-foreground"
-                      >Options (comma separated)</label
-                    >
-                    <input
-                      zInput
-                      autocomplete="off"
-                      [id]="'settings-options-' + i"
-                      [zStatus]="
-                        problem?.field === 'options' ? 'error' : undefined
-                      "
-                      [value]="question.optionsString"
-                      placeholder="Option 1, Option 2, ..."
-                      (input)="
-                        onQuestionFieldChange(i, 'optionsString', $event)
-                      "
-                    />
-                  </div>
-                }
-
-                <div class="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    [checked]="question.required"
-                    [id]="'settings-req-' + i"
-                    (change)="onRequiredChange(i, $event)"
-                    class="h-6 w-6 rounded border-border bg-muted text-primary accent-primary focus:ring-primary/30"
-                  />
-                  <label
-                    [for]="'settings-req-' + i"
-                    class="mono-label cursor-pointer text-xs text-muted-foreground select-none"
-                    >Required Question</label
-                  >
-                </div>
-
-                @if (problem) {
-                  <p
-                    [id]="'settings-' + problem.field + '-' + i + '-error'"
-                    data-testid="question-problem"
-                    role="alert"
-                    class="pl-1 font-sans text-xs text-destructive-text"
-                  >
-                    {{ problem.message }}
-                  </p>
-                }
-              </div>
-              <div class="flex shrink-0 flex-col gap-1">
-                <button
-                  z-button
-                  zType="ghost"
-                  zSize="sm"
-                  type="button"
-                  (click)="moveQuestion(i, -1)"
-                  [zDisabled]="i === 0"
-                  [attr.aria-label]="'Move question ' + (i + 1) + ' up'"
-                  [zTooltip]="'Move question up'"
-                >
-                  <z-icon zType="chevron-up" class="h-4 w-4" />
-                </button>
-                <button
-                  z-button
-                  zType="ghost"
-                  zSize="sm"
-                  type="button"
-                  (click)="moveQuestion(i, 1)"
-                  [zDisabled]="i === vettingModel().length - 1"
-                  [attr.aria-label]="'Move question ' + (i + 1) + ' down'"
-                  [zTooltip]="'Move question down'"
-                >
-                  <z-icon zType="chevron-down" class="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  (click)="removeQuestion(i)"
-                  [attr.aria-label]="'Remove question ' + (i + 1)"
-                  [zTooltip]="'Remove question'"
-                  class="p-1 text-muted-foreground transition-colors hover:text-destructive-text"
-                >
-                  <z-icon zType="x" class="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          </div>
-        } @empty {
-          <div
-            data-testid="vetting-empty"
-            class="rounded-lg border border-dashed border-border py-12 text-center text-sm text-muted-foreground"
-          >
-            No vetting questions yet. Add your first question to start screening
-            applicants.
-          </div>
-        }
-      </div>
+      <app-vetting-questions-editor
+        [questions]="vettingModel()"
+        [problems]="questionProblems()"
+        idPrefix="settings"
+        (questionsChange)="onVettingQuestionsChange($event)"
+      />
 
       @if (vettingDirty()) {
         <div class="flex justify-end">
@@ -867,7 +807,7 @@
             [zDisabled]="
               isSavingVetting() ||
               questionProblems().size > 0 ||
-              hasUnsavedStatusChange() ||
+              hasPendingUnpublish() ||
               (profileModel().status === 'published' &&
                 vettingModel().length === 0)
             "
@@ -990,106 +930,122 @@
 
           @if (scanner.showPanel()) {
             <div
-              id="scanner-search-results"
-              role="listbox"
-              data-testid="scanner-search-results"
-              class="absolute top-full right-0 left-0 z-10 mt-1 max-h-80 overflow-y-auto rounded-lg border border-border bg-background shadow-lg"
+              class="absolute top-full right-0 left-0 z-10 mt-1 overflow-hidden rounded-lg border border-border bg-background shadow-lg"
             >
-              @for (
-                candidate of scanner.results();
-                track candidate.userId;
-                let i = $index
-              ) {
-                <div
-                  role="option"
-                  [id]="scanner.optionId(i)"
-                  data-testid="scanner-search-result"
-                  [attr.aria-selected]="scanner.activeIndex() === i"
-                  [attr.aria-disabled]="scanner.isResultDisabled(candidate)"
-                  [class.bg-muted]="scanner.activeIndex() === i"
-                  class="flex min-h-11 items-center justify-between gap-3 border-b border-border px-3 py-2 last:border-b-0"
+              @if (scanner.showSearchCapped()) {
+                <p
+                  data-testid="scanner-search-capped"
+                  role="status"
+                  aria-live="polite"
+                  class="border-b border-warning/40 bg-warning/10 px-3 py-2.5 font-mono text-xs text-foreground last:border-b-0"
                 >
-                  <div class="flex min-w-0 flex-col">
-                    <span class="truncate font-sans text-sm text-foreground">{{
-                      candidate.displayName
-                    }}</span>
-                    @if (candidate.email) {
+                  Too many matches to check every member. Enter a fuller name or
+                  exact email to narrow your search.
+                </p>
+              }
+              <div
+                id="scanner-search-results"
+                role="listbox"
+                data-testid="scanner-search-results"
+                class="max-h-80 overflow-y-auto"
+              >
+                @for (
+                  candidate of scanner.results();
+                  track candidate.userId;
+                  let i = $index
+                ) {
+                  <div
+                    role="option"
+                    [id]="scanner.optionId(i)"
+                    data-testid="scanner-search-result"
+                    [attr.aria-selected]="scanner.activeIndex() === i"
+                    [attr.aria-disabled]="scanner.isResultDisabled(candidate)"
+                    [class.bg-muted]="scanner.activeIndex() === i"
+                    class="flex min-h-11 items-center justify-between gap-3 border-b border-border px-3 py-2 last:border-b-0"
+                  >
+                    <div class="flex min-w-0 flex-col">
                       <span
-                        class="truncate font-mono text-2xs text-muted-foreground"
-                        >{{ candidate.email }}</span
+                        class="truncate font-sans text-sm text-foreground"
+                        >{{ candidate.displayName }}</span
                       >
+                      @if (candidate.email) {
+                        <span
+                          class="truncate font-mono text-2xs text-muted-foreground"
+                          >{{ candidate.email }}</span
+                        >
+                      }
+                    </div>
+                    @if (scanner.resultStatus(candidate.userId); as status) {
+                      <span
+                        class="mono-label shrink-0 text-2xs text-muted-foreground"
+                        >{{ status }}</span
+                      >
+                    } @else {
+                      <button
+                        type="button"
+                        z-button
+                        zType="ghost"
+                        zSize="sm"
+                        data-testid="grant-scanner"
+                        (click)="grantScannerByRow(candidate)"
+                        [zDisabled]="isGrantingScanner()"
+                        class="min-h-11 shrink-0"
+                      >
+                        add
+                      </button>
                     }
                   </div>
-                  @if (scanner.resultStatus(candidate.userId); as status) {
-                    <span
-                      class="mono-label shrink-0 text-2xs text-muted-foreground"
-                      >{{ status }}</span
+                }
+
+                @if (scanner.showLoading()) {
+                  <div
+                    data-testid="scanner-search-loading"
+                    role="status"
+                    aria-live="polite"
+                    aria-busy="true"
+                    class="px-3 py-4 text-center text-sm text-muted-foreground"
+                  >
+                    searching...
+                  </div>
+                }
+
+                @if (scanner.showEmailFallback()) {
+                  <div
+                    role="option"
+                    data-testid="scanner-email-fallback"
+                    [attr.aria-selected]="
+                      scanner.activeIndex() === scanner.results().length
+                    "
+                    class="flex min-h-11 items-center justify-between gap-3 px-3 py-2"
+                  >
+                    <span class="truncate font-sans text-sm text-foreground"
+                      >add by exact email: {{ scanner.trimmedSearch() }}</span
                     >
-                  } @else {
                     <button
                       type="button"
                       z-button
                       zType="ghost"
                       zSize="sm"
-                      data-testid="grant-scanner"
-                      (click)="grantScannerByRow(candidate)"
+                      (click)="grantScannerByExactEmail()"
                       [zDisabled]="isGrantingScanner()"
                       class="min-h-11 shrink-0"
                     >
                       add
                     </button>
-                  }
-                </div>
-              }
+                  </div>
+                }
 
-              @if (scanner.showLoading()) {
-                <div
-                  data-testid="scanner-search-loading"
-                  role="status"
-                  aria-live="polite"
-                  aria-busy="true"
-                  class="px-3 py-4 text-center text-sm text-muted-foreground"
-                >
-                  searching...
-                </div>
-              }
-
-              @if (scanner.showEmailFallback()) {
-                <div
-                  role="option"
-                  data-testid="scanner-email-fallback"
-                  [attr.aria-selected]="
-                    scanner.activeIndex() === scanner.results().length
-                  "
-                  class="flex min-h-11 items-center justify-between gap-3 px-3 py-2"
-                >
-                  <span class="truncate font-sans text-sm text-foreground"
-                    >add by exact email: {{ scanner.trimmedSearch() }}</span
+                @if (scanner.showEmptyState()) {
+                  <div
+                    data-testid="scanner-search-empty"
+                    role="status"
+                    aria-live="polite"
+                    class="px-3 py-4 text-center text-sm text-muted-foreground"
                   >
-                  <button
-                    type="button"
-                    z-button
-                    zType="ghost"
-                    zSize="sm"
-                    (click)="grantScannerByExactEmail()"
-                    [zDisabled]="isGrantingScanner()"
-                    class="min-h-11 shrink-0"
-                  >
-                    add
-                  </button>
-                </div>
-              }
-
-              @if (scanner.showEmptyState()) {
-                <div
-                  data-testid="scanner-search-empty"
-                  role="status"
-                  aria-live="polite"
-                  class="px-3 py-4 text-center text-sm text-muted-foreground"
-                >
-                  no members match
-                </div>
-              }
+                    no members match
+                  </div>
+                }
+              </div>
             </div>
           }
         </div>
@@ -1154,16 +1110,13 @@
           >
           <z-select
             data-testid="notif-mode-select"
-            [zValue]="notifMode()"
+            [value]="notifMode()"
+            [zOptions]="notifModeOptions"
             zAriaLabelledBy="notif-mode-label"
             zPlaceholder="Select notification mode"
             class="w-full font-sans"
-            (zSelectionChange)="onNotifModeChange($event)"
-          >
-            <z-select-item zValue="off">Off</z-select-item>
-            <z-select-item zValue="all">All (immediate)</z-select-item>
-            <z-select-item zValue="digest">Daily digest</z-select-item>
-          </z-select>
+            (valueChange)="onNotifModeChange($event)"
+          />
         </div>
 
         @if (notifMode() === 'digest') {
@@ -1174,18 +1127,13 @@
               >Digest Time (local)</span
             >
             <z-select
-              [zValue]="notifDigestHour().toString()"
+              [value]="notifDigestHour().toString()"
+              [zOptions]="digestHourOptions"
               zAriaLabelledBy="notif-digest-hour-label"
               zPlaceholder="Select time"
               class="w-full font-sans"
-              (zSelectionChange)="onDigestHourChange($event)"
-            >
-              @for (opt of digestHourOptions(); track opt.utcHour) {
-                <z-select-item [zValue]="opt.utcHour.toString()">{{
-                  opt.label
-                }}</z-select-item>
-              }
-            </z-select>
+              (valueChange)="onDigestHourChange($event)"
+            />
           </div>
         }
       </div>

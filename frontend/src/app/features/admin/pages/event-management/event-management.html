@@ -1,4 +1,5 @@
 <main
+  ngTabs
   class="min-h-screen space-y-8 bg-background p-6 font-sans text-foreground selection:bg-primary/30 md:p-10"
 >
   @if (isLoading()) {
@@ -93,10 +94,10 @@
           >
             {{ data.event.title }}
           </h1>
-          <p class="font-mono text-sm text-muted-foreground">
+          <p class="font-mono text-sm text-muted-foreground lowercase">
             {{ data.event.date | eventDate: 'fullDate' }}
             @if (data.event.location) {
-              <span class="text-muted-foreground">
+              <span class="text-muted-foreground normal-case">
                 • {{ data.event.location }}</span
               >
             }
@@ -232,32 +233,48 @@
       <z-card class="border-border bg-card/80">
         <div class="space-y-4">
           <p
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Ticket Tiers
           </p>
-          <div class="grid grid-cols-1 gap-3 text-sm">
+          <div class="space-y-3">
             @for (tier of data.tierBreakdown; track tier.tierId) {
-              <div
-                class="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-                data-testid="ticket-tier-row"
-              >
-                <span
-                  class="min-w-0 truncate font-mono text-xs text-muted-foreground uppercase"
-                  data-testid="ticket-tier-name"
-                  [attr.title]="tier.name"
-                  >{{ tier.name }}</span
-                >
-                <span
-                  class="shrink-0 font-display text-lg text-foreground"
-                  data-testid="ticket-tier-sold"
-                  >{{ tier.ticketCount }}
-                  @if (tier.limit !== undefined) {
-                    <span class="text-muted-foreground">
-                      / {{ tier.limit }}</span
+              <div data-testid="ticket-tier-row">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span
+                    class="min-w-0 truncate font-mono text-xs text-foreground lowercase"
+                    data-testid="ticket-tier-name"
+                    [attr.title]="tier.name"
+                    >{{ tier.name }}</span
+                  >
+                  <span
+                    class="shrink-0 font-display text-lg leading-none text-foreground tabular-nums"
+                    data-testid="ticket-tier-sold"
+                    >{{ tier.ticketCount }}
+                    @if (tier.limit !== undefined) {
+                      <span class="text-muted-foreground">
+                        / {{ tier.limit }}</span
+                      >
+                    }
+                  </span>
+                </div>
+                @if (tierTicketTotal() > 0) {
+                  <div class="mt-1.5 flex items-center gap-2">
+                    <div class="h-1 flex-1 bg-muted" aria-hidden="true">
+                      <div
+                        class="h-full bg-primary"
+                        [style.width.%]="
+                          (tier.ticketCount / tierTicketTotal()) * 100
+                        "
+                      ></div>
+                    </div>
+                    <span
+                      class="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums"
+                      >{{ tier.ticketCount / tierTicketTotal() | percent }} of
+                      sales</span
                     >
-                  }
-                </span>
+                  </div>
+                }
               </div>
             }
           </div>
@@ -267,7 +284,7 @@
       <z-card class="border-border bg-card/80">
         <div class="space-y-4">
           <p
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Purchases
           </p>
@@ -277,7 +294,7 @@
               data-testid="purchase-count"
               >{{ management.purchases().length }}</span
             >
-            <span class="font-mono text-xs text-muted-foreground uppercase"
+            <span class="font-mono text-xs text-muted-foreground lowercase"
               >Completed</span
             >
           </div>
@@ -292,7 +309,7 @@
           <div class="flex items-center justify-between">
             <div>
               <p
-                class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Checked In
               </p>
@@ -304,7 +321,7 @@
               </p>
             </div>
             <div
-              class="rounded-full border border-primary/30 bg-primary/30 px-3 py-1 font-mono text-sm text-foreground"
+              class="self-end font-display text-3xl font-bold text-primary tabular-nums"
               data-testid="check-in-percentage"
             >
               {{ management.checkInPercentage() }}%
@@ -324,31 +341,32 @@
     <!-- Tab Bar -->
     <div
       class="flex overflow-x-auto border-b border-border whitespace-nowrap"
-      zTabList="Event management sections"
+      ngTabList
+      [selectedTab]="activeTab()"
+      (selectedTabChange)="selectTab($event)"
+      aria-label="Event management sections"
     >
       <button
         type="button"
+        ngTab
+        value="analytics"
         id="tab-analytics"
-        aria-controls="panel-analytics"
-        [zTabTrigger]="activeTab() === 'analytics'"
-        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
-        (zActivate)="selectTab('analytics')"
+        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-analytics"
       >
         Analytics
       </button>
       <button
         type="button"
+        ngTab
+        value="buyers"
         id="tab-buyers"
-        aria-controls="panel-buyers"
-        [zTabTrigger]="activeTab() === 'buyers'"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
-        (zActivate)="selectTab('buyers')"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-buyers"
       >
         Buyers
         <span
-          class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+          class="font-bold text-primary tabular-nums"
           data-testid="tab-buyers-count"
         >
           {{ management.purchases().length }}
@@ -356,16 +374,15 @@
       </button>
       <button
         type="button"
+        ngTab
+        value="guests"
         id="tab-guests"
-        aria-controls="panel-guests"
-        [zTabTrigger]="activeTab() === 'guests'"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
-        (zActivate)="selectTab('guests')"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-guests"
       >
         Guests
         <span
-          class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+          class="font-bold text-primary tabular-nums"
           data-testid="tab-guests-count"
         >
           {{ management.guests().length }}
@@ -373,17 +390,16 @@
       </button>
       <button
         type="button"
+        ngTab
+        value="resale"
         id="tab-resale"
-        aria-controls="panel-resale"
-        [zTabTrigger]="activeTab() === 'resale'"
-        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
-        (zActivate)="selectTab('resale')"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-resale"
       >
         Resale
         @if (0 < resaleListingCount()) {
           <span
-            class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+            class="font-bold text-primary tabular-nums"
             data-testid="tab-resale-count"
           >
             {{ resaleListingCount() }}
@@ -392,11 +408,10 @@
       </button>
       <button
         type="button"
+        ngTab
+        value="email"
         id="tab-email"
-        aria-controls="panel-email"
-        [zTabTrigger]="activeTab() === 'email'"
-        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
-        (zActivate)="selectTab('email')"
+        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
         data-testid="tab-email"
       >
         Email
@@ -405,70 +420,55 @@
 
     <!-- Tab Panels -->
 
-    <!-- Analytics Tab: kept alive with [hidden] to preserve chart state -->
+    <!-- Analytics Tab: kept alive to preserve chart state -->
     <div
-      role="tabpanel"
+      ngTabPanel
+      value="analytics"
       id="panel-analytics"
-      aria-labelledby="tab-analytics"
-      tabindex="0"
-      [hidden]="activeTab() !== 'analytics'"
+      [preserveContent]="true"
     >
-      <app-event-analytics-tab
-        [summary]="data"
-        [purchasesCount]="management.purchases().length"
-        [isGeneratingSettlement]="isGeneratingSettlement()"
-        [isSettlementExportReady]="!!management.settlement()"
-        [ticketSalesStatus]="ticketSalesStatus()"
-        [isUpdatingStatus]="isUpdatingStatus()"
-        [isSoldOut]="isSoldOut()"
-        [allTiersSalesStopped]="allTiersSalesStopped()"
-        (exportSettlementReport)="exportSettlementReport()"
-        (updateTicketSalesStatus)="updateTicketSalesStatus($event)"
-      />
+      <ng-template ngTabContent>
+        <app-event-analytics-tab
+          [summary]="data"
+          [purchasesCount]="management.purchases().length"
+          [isGeneratingSettlement]="isGeneratingSettlement()"
+          [isSettlementExportReady]="!!management.settlement()"
+          [ticketSalesStatus]="ticketSalesStatus()"
+          [isUpdatingStatus]="isUpdatingStatus()"
+          [isSoldOut]="isSoldOut()"
+          [allTiersSalesStopped]="allTiersSalesStopped()"
+          (exportSettlementReport)="exportSettlementReport()"
+          (updateTicketSalesStatus)="updateTicketSalesStatus($event)"
+        />
+      </ng-template>
     </div>
 
-    <div
-      role="tabpanel"
-      id="panel-buyers"
-      aria-labelledby="tab-buyers"
-      tabindex="0"
-      [hidden]="activeTab() !== 'buyers'"
-    >
-      <app-event-management-buyers-tab
-        [eventId]="data.event._id"
-        [communityId]="data.event.organizerId"
-        [eventTitle]="data.event.title"
-        [eventDate]="data.event.date"
-        [purchases]="management.purchases()"
-        [guests]="management.guests()"
-        [importedEntries]="management.importedTickets()"
-      />
+    <div ngTabPanel value="buyers" id="panel-buyers" [preserveContent]="true">
+      <ng-template ngTabContent>
+        <app-event-management-buyers-tab
+          [eventId]="data.event._id"
+          [communityId]="data.event.organizerId"
+          [eventTitle]="data.event.title"
+          [eventDate]="data.event.date"
+          [purchases]="management.purchases()"
+          [guests]="management.guests()"
+          [importedEntries]="management.importedTickets()"
+        />
+      </ng-template>
     </div>
 
-    <div
-      role="tabpanel"
-      id="panel-guests"
-      aria-labelledby="tab-guests"
-      tabindex="0"
-      [hidden]="activeTab() !== 'guests'"
-    >
-      @if (activeTab() === 'guests') {
+    <div ngTabPanel value="guests" id="panel-guests">
+      <ng-template ngTabContent>
         <app-event-management-guests-tab
           [eventId]="data.event._id"
           [guests]="management.guests()"
           [isLoading]="management.isLoadingGuests()"
         />
-      }
+      </ng-template>
     </div>
 
-    <div
-      role="tabpanel"
-      id="panel-resale"
-      aria-labelledby="tab-resale"
-      tabindex="0"
-      [hidden]="activeTab() !== 'resale'"
-    >
-      @if (activeTab() === 'resale') {
+    <div ngTabPanel value="resale" id="panel-resale">
+      <ng-template ngTabContent>
         <app-event-management-resale-tab
           [isUpdatingResaleSettings]="isUpdatingResaleSettings()"
           (resaleSettingsChange)="updateResaleSettings($event)"
@@ -478,19 +478,12 @@
           [resaleVettedOnly]="resaleVettedOnly()"
           [resaleFeePct]="resaleFeePct()"
         />
-      }
+      </ng-template>
     </div>
 
     <!-- Email Tab -->
-    <div
-      role="tabpanel"
-      id="panel-email"
-      aria-labelledby="tab-email"
-      tabindex="0"
-      class="space-y-6"
-      [hidden]="activeTab() !== 'email'"
-    >
-      @if (activeTab() === 'email') {
+    <div ngTabPanel value="email" id="panel-email" class="space-y-6">
+      <ng-template ngTabContent>
         <app-marketing-announcement-card
           [eventId]="data.event._id"
           [organizerId]="data.event.organizerId"
@@ -500,7 +493,7 @@
           [communityId]="data.event.organizerId"
           [eventTitle]="data.event.title"
         />
-      }
+      </ng-template>
     </div>
   } @else {
     <app-empty-state title="no event selected" />

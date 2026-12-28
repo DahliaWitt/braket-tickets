@@ -48,7 +48,7 @@ import {
             class="space-y-4 rounded-lg border border-destructive/30 p-6"
           >
             <p
-              class="font-mono text-sm tracking-widest text-destructive-text uppercase"
+              class="font-mono text-sm tracking-widest text-destructive-text lowercase"
             >
               Invalid unsubscribe link
             </p>
@@ -83,7 +83,7 @@ import {
             class="space-y-4 rounded-lg border border-destructive/30 p-6"
           >
             <p
-              class="font-mono text-sm tracking-widest text-destructive-text uppercase"
+              class="font-mono text-sm tracking-widest text-destructive-text lowercase"
             >
               couldn't load your preferences
             </p>
@@ -195,7 +195,7 @@ import {
                             "
                           />
                           <span
-                            class="font-mono text-2xs text-muted-foreground uppercase"
+                            class="font-mono text-2xs text-muted-foreground lowercase"
                             >{{ pref.isAdmin ? 'ADMIN' : 'ON' }}</span
                           >
                         </label>

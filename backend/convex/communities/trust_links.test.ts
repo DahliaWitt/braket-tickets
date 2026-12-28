@@ -1,38 +1,9 @@
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import type {Id} from '../_generated/dataModel';
 import {api} from '../_generated/api';
 import {convexTest} from '../setup.testing';
-import {
-  AUTHZ_RELATION_QUERY_CAP,
-  addMember,
-  addTrustLink,
-  authz,
-  authzUserId,
-  type countOrganizerMembers,
-} from '../lib/authz';
+import {addMember, addTrustLink, authz, authzUserId} from '../lib/authz';
 import {MAX_TRUST_LINKS} from '../lib/trust_links';
-
-const authzMemberMocks = vi.hoisted(() => ({
-  countOrganizerMembers: vi.fn<typeof countOrganizerMembers>(),
-  reset: () => {},
-}));
-
-vi.mock('../lib/authz', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../lib/authz')>();
-  authzMemberMocks.reset = () => {
-    authzMemberMocks.countOrganizerMembers.mockReset();
-    authzMemberMocks.countOrganizerMembers.mockImplementation(
-      actual.countOrganizerMembers,
-    );
-  };
-  authzMemberMocks.reset();
-  return {
-    ...actual,
-    countOrganizerMembers: (
-      ...args: Parameters<typeof actual.countOrganizerMembers>
-    ) => authzMemberMocks.countOrganizerMembers(...args),
-  };
-});
 
 /**
  * Seed `count` member-role assignments on an organizer via the dedicated
@@ -85,10 +56,6 @@ async function assignCommunityAdmin(
 }
 
 describe('trust_links', () => {
-  afterEach(() => {
-    authzMemberMocks.reset();
-  });
-
   it('creates, lists, and removes outgoing trust links', async () => {
     const t = convexTest();
     const trustingOrganizerId = await createOrganizer(t, 'Trusting Org');
@@ -149,55 +116,86 @@ describe('trust_links', () => {
     expect(outgoingAfterRemoval).toEqual([]);
   });
 
-  it('returns the whole outgoing page even when a trusted organizer is at the member cap', async () => {
+  it('reports exact sharded member counts across multiple outgoing trust links', async () => {
     const t = convexTest();
     const trustingOrganizerId = await createOrganizer(t, 'Trusting Org');
-    const bigTrustedOrganizerId = await createOrganizer(t, 'Big Trusted Org');
-    const smallTrustedOrganizerId = await createOrganizer(
+    const firstTrustedOrganizerId = await createOrganizer(
       t,
-      'Small Trusted Org',
+      'First Trusted Org',
+    );
+    const secondTrustedOrganizerId = await createOrganizer(
+      t,
+      'Second Trusted Org',
     );
     const adminId = await createUser(t, 'Community Admin');
     await assignCommunityAdmin(t, adminId, trustingOrganizerId);
 
     await t.run(async (ctx) => {
-      await addTrustLink(ctx, trustingOrganizerId, bigTrustedOrganizerId);
-      await addTrustLink(ctx, trustingOrganizerId, smallTrustedOrganizerId);
+      await addTrustLink(ctx, trustingOrganizerId, firstTrustedOrganizerId);
+      await addTrustLink(ctx, trustingOrganizerId, secondTrustedOrganizerId);
     });
 
-    // The small org exercises the real authz query path. For the big org, stub
-    // `countOrganizerMembers` at the cap it clamps to (proven at real
-    // 1,000-row scale in `lib/authz.test.ts`).
-    await seedMembers(t, smallTrustedOrganizerId, 4);
-    const actualAuthz =
-      await vi.importActual<typeof import('../lib/authz')>('../lib/authz');
-    authzMemberMocks.countOrganizerMembers.mockImplementation(
-      async (ctx, organizerId) => {
-        if (organizerId === bigTrustedOrganizerId) {
-          return AUTHZ_RELATION_QUERY_CAP;
-        }
-        return actualAuthz.countOrganizerMembers(ctx, organizerId);
-      },
-    );
+    await seedMembers(t, firstTrustedOrganizerId, 6);
+    await seedMembers(t, secondTrustedOrganizerId, 4);
 
     const asAdmin = t.withIdentity({subject: adminId});
     const outgoing = await asAdmin.query(api.communities.trust_links.list, {
       organizerId: trustingOrganizerId,
     });
 
-    // Both links come back, each counted via countOrganizerMembers.
     expect(outgoing).toHaveLength(2);
-    expect(authzMemberMocks.countOrganizerMembers).toHaveBeenCalledTimes(2);
-
-    const bigRow = outgoing.find(
-      (row) => row.trustedOrganizerId === bigTrustedOrganizerId,
+    const firstRow = outgoing.find(
+      (row) => row.trustedOrganizerId === firstTrustedOrganizerId,
     );
-    const smallRow = outgoing.find(
-      (row) => row.trustedOrganizerId === smallTrustedOrganizerId,
+    const secondRow = outgoing.find(
+      (row) => row.trustedOrganizerId === secondTrustedOrganizerId,
     );
+    expect(firstRow?.trustedMemberCount).toBe(6);
+    expect(secondRow?.trustedMemberCount).toBe(4);
+  });
 
-    expect(bigRow?.trustedMemberCount).toBe(AUTHZ_RELATION_QUERY_CAP);
-    expect(smallRow?.trustedMemberCount).toBe(4);
+  it('checks outgoing trust link existence with hasOutgoing and enforces community-manage authz', async () => {
+    const t = convexTest();
+    const trustingOrganizerId = await createOrganizer(t, 'Trusting Org');
+    const trustedOrganizerId = await createOrganizer(t, 'Trusted Org');
+    const adminId = await createUser(t, 'Trusting Admin');
+    const trustedAdminId = await createUser(t, 'Trusted Admin');
+    const outsiderId = await createUser(t, 'Outsider');
+    await assignCommunityAdmin(t, adminId, trustingOrganizerId);
+    await assignCommunityAdmin(t, trustedAdminId, trustedOrganizerId);
+
+    const asAdmin = t.withIdentity({subject: adminId});
+    const asTrustedAdmin = t.withIdentity({subject: trustedAdminId});
+    const asOutsider = t.withIdentity({subject: outsiderId});
+
+    expect(
+      await asAdmin.query(api.communities.trust_links.hasOutgoing, {
+        organizerId: trustingOrganizerId,
+      }),
+    ).toBe(false);
+
+    await asAdmin.mutation(api.communities.trust_links.create, {
+      trustingOrganizerId,
+      trustedOrganizerId,
+    });
+
+    expect(
+      await asAdmin.query(api.communities.trust_links.hasOutgoing, {
+        organizerId: trustingOrganizerId,
+      }),
+    ).toBe(true);
+    // Incoming-only link must not report outgoing trust links.
+    expect(
+      await asTrustedAdmin.query(api.communities.trust_links.hasOutgoing, {
+        organizerId: trustedOrganizerId,
+      }),
+    ).toBe(false);
+
+    await expect(
+      asOutsider.query(api.communities.trust_links.hasOutgoing, {
+        organizerId: trustingOrganizerId,
+      }),
+    ).rejects.toThrow(/unauthorized|permission|not authorized/i);
   });
 
   it('denies trust-link creation for non-admins', async () => {
@@ -306,15 +304,16 @@ describe('trust_links', () => {
 
   it('returns organizerLogoUrl when an organizer has a logo', async () => {
     const t = convexTest();
-    const organizerId = await createOrganizer(t, 'Logo Org');
+    const logoStorageId = await t.run((ctx) =>
+      ctx.storage.store(new Blob(['fake-logo'], {type: 'image/png'})),
+    );
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Logo Org', logoStorageId},
+    );
     const userId = await createUser(t, 'Member');
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seeding logoStorageId to test URL resolution; no production mutation accepts unconfirmed uploads
     await t.run(async (ctx) => {
-      const id = await ctx.storage.store(
-        new Blob(['fake-logo'], {type: 'image/png'}),
-      );
-      await ctx.db.patch('organizers', organizerId, {logoStorageId: id});
       await addMember(ctx, userId, organizerId);
     });
 

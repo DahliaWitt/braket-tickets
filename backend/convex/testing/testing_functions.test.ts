@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {convexTest as baseConvexTest} from '../setup.testing';
 import {api} from '../_generated/api';
-import {authz, authzUserId} from '../lib/authz';
+import {authz, authzUserId, listDirectTrustedOrganizers} from '../lib/authz';
 
 const adapterFindOneMock = vi.hoisted(() => vi.fn());
 const adapterUpdateOneMock = vi.hoisted(() => vi.fn());
@@ -61,14 +61,13 @@ describe('testing/users_node.seedUserViaSignUp', () => {
 
   it('returns the app user linked to the Better Auth identity', async () => {
     const t = convexTest();
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests the seeding helpers themselves; raw insert sets up pre-existing user to verify seedUserViaSignUp linking */
-    const existingUserId = await t.run(async (ctx) =>
-      ctx.db.insert('users', {
+    const existingUserId = await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
         email: 'seeded@example.com',
         name: 'Seeded User',
-      }),
+      },
     );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
     const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'seeded@example.com',
@@ -98,14 +97,13 @@ describe('testing/users_node.seedUserViaSignUp', () => {
 
   it('retries Better Auth user lookup before falling back to an email-only app user', async () => {
     const t = convexTest();
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests seeding helpers; raw insert verifies retry/lookup behavior of seedUserViaSignUp */
-    const existingUserId = await t.run(async (ctx) =>
-      ctx.db.insert('users', {
+    const existingUserId = await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
         email: 'delayed@example.com',
         name: 'Delayed User',
-      }),
+      },
     );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
     adapterFindOneMock
       .mockResolvedValueOnce(null)
@@ -205,22 +203,19 @@ describe('testing/users.makeUserVetted', () => {
 
   it('syncs direct membership and approved marketing preference', async () => {
     const t = convexTest();
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests makeUserVetted helper; raw inserts set up inputs to verify helper output */
-    const userId = await t.run(async (ctx) =>
-      ctx.db.insert('users', {
-        email: 'member@example.com',
-        name: 'Member User',
-      }),
-    );
-    const organizerId = await t.run(async (ctx) =>
-      ctx.db.insert('organizers', {
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'member@example.com',
+      name: 'Member User',
+    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
         name: 'Member Organizer',
         slug: 'member-organizer',
         status: 'published',
         isPublicDirectory: true,
-      }),
+      },
     );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
     await t.mutation(api.testing.users.makeUserVetted, {
       userId,
@@ -252,16 +247,6 @@ describe('testing/users.makeUserVetted', () => {
         )
         .unique();
       expect(marketingPreference?.optedIn).toBe(true);
-
-      const directoryEntry = await ctx.db
-        .query('organizer_user_directory')
-        .withIndex('by_organizer_and_user', (q) =>
-          q.eq('organizerId', organizerId).eq('userId', userId),
-        )
-        .unique();
-      expect(directoryEntry?.communityAccessSource).toBe(
-        'approved_application',
-      );
     });
   });
 });
@@ -313,30 +298,34 @@ describe('testing function seed projections', () => {
       cherylId,
     });
 
+    const asSisterCityAdmin = t.withIdentity({subject: nomiId});
+    const sharedMembers = await asSisterCityAdmin.query(
+      api.users.profile.listWithApplications,
+      {
+        organizerId: result.communities.sisterCityId,
+        source: 'shared',
+        trustedOrganizerId: result.communities.lot45Id,
+        paginationOpts: {cursor: null, numItems: 20},
+      },
+    );
+    const sharedEntry = sharedMembers.page.find(
+      (row) => row.user._id === kimId,
+    );
+    expect(sharedEntry?.communityAccessSource).toBe('shared');
+    expect(sharedEntry?.trustedViaOrganizerName).toBe('Anfangszeit');
+
     await t.run(async (ctx) => {
-      const sharedEntry = await ctx.db
-        .query('organizer_user_directory')
-        .withIndex('by_organizer_and_user', (q) =>
-          q
-            .eq('organizerId', result.communities.sisterCityId)
-            .eq('userId', kimId),
-        )
-        .unique();
+      const lot45OutboundTrustLinks = await listDirectTrustedOrganizers(
+        ctx,
+        result.communities.lot45Id,
+      );
 
-      expect(sharedEntry?._id).toBeTruthy();
-      expect(sharedEntry?.communityAccessSource).toBe('shared');
-      expect(sharedEntry?.trustedViaOrganizerName).toBe('Anfangszeit');
-
-      const lot45OutboundTrustLink = await ctx.db
-        .query('organizer_trust_links')
-        .withIndex('by_trustingOrganizerId_and_trustedOrganizerId', (q) =>
-          q
-            .eq('trustingOrganizerId', result.communities.lot45Id)
-            .eq('trustedOrganizerId', result.communities.sisterCityId),
-        )
-        .unique();
-
-      expect(lot45OutboundTrustLink?._id).toBeTruthy();
+      expect(
+        lot45OutboundTrustLinks.some(
+          (relation) =>
+            relation.objectId === (result.communities.sisterCityId as string),
+        ),
+      ).toBe(true);
 
       const rooftopListening = await ctx.db.get(
         result.events.rooftopListeningId,
@@ -445,14 +434,11 @@ describe('token-gated seed facade', () => {
   it('allows authorized seed existence checks', async () => {
     enableSeedSession();
     const t = convexTest();
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Facade authorization test setup
-      await ctx.db.insert('organizers', {
-        name: 'Anfangszeit',
-        slug: 'anfangszeit',
-        status: 'draft',
-        isPublicDirectory: false,
-      });
+    await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Anfangszeit',
+      slug: 'anfangszeit',
+      status: 'draft',
+      isPublicDirectory: false,
     });
 
     await expect(
@@ -463,15 +449,15 @@ describe('token-gated seed facade', () => {
   it('allows authorized clearAll through the seed facade', async () => {
     enableSeedSession();
     const t = convexTest();
-    const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Facade clear test setup
-      return await ctx.db.insert('organizers', {
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
         name: 'Clear Me',
         slug: 'clear-me',
         status: 'draft',
         isPublicDirectory: false,
-      });
-    });
+      },
+    );
 
     await t.mutation(api.seed.ops.clearAll, {seedToken});
 
@@ -483,15 +469,15 @@ describe('token-gated seed facade', () => {
   it('rejects unauthorized clearAll before destructive work', async () => {
     enableSeedSession();
     const t = convexTest();
-    const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Facade rejection test setup
-      return await ctx.db.insert('organizers', {
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
         name: 'Do Not Clear',
         slug: 'do-not-clear',
         status: 'draft',
         isPublicDirectory: false,
-      });
-    });
+      },
+    );
 
     await expect(
       t.mutation(api.seed.ops.clearAll, {

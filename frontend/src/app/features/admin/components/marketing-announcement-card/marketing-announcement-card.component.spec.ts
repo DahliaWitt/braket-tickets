@@ -38,9 +38,11 @@ describe('MarketingAnnouncementCardComponent', () => {
   let convexMock: MockConvexClient;
   let marketingStatus: {
     _id: Id<'eventMarketingEmails'>;
-    status: 'scheduled' | 'sent' | 'cancelled';
+    status: 'scheduled' | 'sending' | 'sent' | 'partial' | 'cancelled';
     scheduledFor: number;
     recipientCount?: number;
+    failedBatchCount?: number;
+    lastFailureError?: string;
     sentAt?: number;
     totalClickCount: number;
     totalOpenCount: number;
@@ -54,15 +56,9 @@ describe('MarketingAnnouncementCardComponent', () => {
     trustLinkedCount: number;
     totalCount: number;
   };
-  let trustLinks: {
-    direction: 'outgoing' | 'incoming';
-    trustingOrganizerId: string;
-    trustedOrganizerId: string;
-    trustingOrganizerName: string;
-    trustedOrganizerName: string;
-    trustedMemberCount?: number;
-  }[];
+  let hasOutgoingTrustLinks: boolean;
   let announcementStatusQuery: () => Promise<typeof marketingStatus>;
+  let recipientCountQuery: (args: unknown) => Promise<typeof recipientCount>;
 
   const createComponent = async ({
     waitForStable = true,
@@ -88,20 +84,29 @@ describe('MarketingAnnouncementCardComponent', () => {
         } else if (
           functionReferenceMatches(
             queryRef,
-            api.marketing.emails.getRecipientCount,
+            api.communities.trust_links.hasOutgoing,
           )
         ) {
-          void Promise.resolve().then(() => onData(recipientCount));
-        } else if (
-          functionReferenceMatches(queryRef, api.communities.trust_links.list)
-        ) {
-          void Promise.resolve().then(() => onData(trustLinks));
+          void Promise.resolve().then(() => onData(hasOutgoingTrustLinks));
         }
         return () => undefined;
       },
     );
+    const action = vi.fn((actionRef: unknown, args: unknown) => {
+      if (
+        functionReferenceMatches(
+          actionRef,
+          api.marketing.emails.getRecipientCount,
+        )
+      ) {
+        return recipientCountQuery(args);
+      }
+      return Promise.resolve(undefined);
+    });
     convexMock.onUpdate = onUpdate;
     convexMock.client.onUpdate = onUpdate;
+    convexMock.action = action;
+    convexMock.client.action = action;
     convexMock.mutation.mockResolvedValue('record-1');
     convexMock.client.mutation = convexMock.mutation;
 
@@ -140,8 +145,9 @@ describe('MarketingAnnouncementCardComponent', () => {
       trustLinkedCount: 0,
       totalCount: 7,
     };
-    trustLinks = [];
+    hasOutgoingTrustLinks = false;
     announcementStatusQuery = () => Promise.resolve(marketingStatus);
+    recipientCountQuery = () => Promise.resolve(recipientCount);
   });
 
   afterEach(() => {
@@ -257,6 +263,31 @@ describe('MarketingAnnouncementCardComponent', () => {
     expect(await harness.hasQueueNowButton()).toBe(false);
   });
 
+  it('surfaces partial sends visibly with failed batch count and hides resend controls', async () => {
+    marketingStatus = {
+      _id: 'marketing-partial' as Id<'eventMarketingEmails'>,
+      status: 'partial',
+      scheduledFor: Date.now() - 5 * 60_000,
+      recipientCount: 150,
+      failedBatchCount: 1,
+      lastFailureError: 'Simulated batch 1 failure',
+      sentAt: Date.now() - 60_000,
+      totalClickCount: 0,
+      totalOpenCount: 0,
+      uniqueClickCount: 0,
+      uniqueOpenCount: 0,
+    };
+
+    await createComponent();
+
+    expect(await harness.getStatusText()).toContain('Partially sent');
+    expect(await harness.getPartialNoticeText()).toContain(
+      'Sent to 150 recipients, but 1 batch failed',
+    );
+    expect(await harness.hasScheduleForm()).toBe(false);
+    expect(await harness.hasQueueNowButton()).toBe(false);
+  });
+
   it('queues an announcement immediately', async () => {
     await createComponent();
     await component.queueNow();
@@ -314,22 +345,13 @@ describe('MarketingAnnouncementCardComponent', () => {
 
   describe('audience scope', () => {
     it('hides the audience scope fieldset when no trust links exist', async () => {
-      trustLinks = [];
+      hasOutgoingTrustLinks = false;
       await createComponent();
       expect(await harness.hasAudienceScopeFieldset()).toBe(false);
     });
 
     it('shows the audience scope fieldset when trust links exist', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       await createComponent();
       expect(await harness.hasAudienceScopeFieldset()).toBe(true);
       expect(await harness.isCommunityRadioChecked()).toBe(true);
@@ -337,16 +359,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     });
 
     it('passes community_and_trusted audienceScope to scheduleAnnouncement when selected', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       recipientCount = {
         count: 10,
         cappedAt500: false,
@@ -371,16 +384,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     });
 
     it('shows recipient breakdown when scope is community_and_trusted and trustLinkedCount > 0', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       recipientCount = {
         count: 10,
         cappedAt500: false,
@@ -399,16 +403,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     });
 
     it('does not show recipient breakdown when scope is community', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       recipientCount = {
         count: 10,
         cappedAt500: false,
@@ -423,16 +418,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     });
 
     async function selectLargeAudience() {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       recipientCount = {
         count: 50,
         cappedAt500: false,
@@ -516,6 +502,96 @@ describe('MarketingAnnouncementCardComponent', () => {
         },
         expect.anything(),
       );
+    });
+
+    it('blocks queueing and scheduling while the new audience count is still loading and confirms using the loaded count', async () => {
+      hasOutgoingTrustLinks = true;
+      const trustedCountDeferred = createDeferred<typeof recipientCount>();
+      recipientCountQuery = (args: unknown) => {
+        const scope: unknown =
+          args && typeof args === 'object'
+            ? Reflect.get(args, 'audienceScope')
+            : undefined;
+        if (scope === 'community_and_trusted') {
+          return trustedCountDeferred.promise;
+        }
+        return Promise.resolve({
+          count: 7,
+          cappedAt500: false,
+          directCount: 7,
+          trustLinkedCount: 0,
+          totalCount: 7,
+        });
+      };
+
+      await createComponent();
+      expect(await harness.isQueueNowButtonDisabled()).toBe(false);
+      expect(await harness.isScheduleButtonDisabled()).toBe(false);
+
+      // Switch audience while the new count action has not resolved.
+      component.audienceScope.set('community_and_trusted');
+      expect(component.isQueueNowDisabled()).toBe(true);
+      expect(component.isScheduleDisabled()).toBe(true);
+      await component.queueNow();
+      await component.scheduleForLater();
+      expect(convexMock.mutation).not.toHaveBeenCalled();
+
+      await fixture.whenStable();
+      expect(await harness.isQueueNowButtonDisabled()).toBe(true);
+      expect(await harness.isScheduleButtonDisabled()).toBe(true);
+      await component.queueNow();
+      await component.scheduleForLater();
+      expect(convexMock.mutation).not.toHaveBeenCalled();
+
+      // Once the new audience count resolves, confirmation uses that count.
+      trustedCountDeferred.resolve({
+        count: 60,
+        cappedAt500: false,
+        directCount: 10,
+        trustLinkedCount: 50,
+        totalCount: 60,
+      });
+      await fixture.whenStable();
+      expect(await harness.isQueueNowButtonDisabled()).toBe(false);
+
+      const loader = TestbedHarnessEnvironment.documentRootLoader(fixture);
+      const pending = component.queueNow();
+      const dialog = await loader.getHarness(BraAlertDialogComponentHarness);
+      expect(await dialog.getDescriptionText()).toContain('60');
+      expect(await dialog.getDescriptionText()).toContain('10');
+      expect(await dialog.getDescriptionText()).toContain('50');
+      await dialog.clickOk();
+      await pending;
+      expect(convexMock.mutation).toHaveBeenCalledTimes(1);
+    });
+
+    it('explains a recipient-count failure and lets the admin retry', async () => {
+      let attempt = 0;
+      recipientCountQuery = () => {
+        attempt += 1;
+        if (attempt === 1) {
+          return Promise.reject(new Error('Network down'));
+        }
+        return Promise.resolve({
+          count: 12,
+          cappedAt500: false,
+          directCount: 12,
+          trustLinkedCount: 0,
+          totalCount: 12,
+        });
+      };
+
+      await createComponent();
+      expect(await harness.isQueueNowButtonDisabled()).toBe(true);
+      expect(await harness.isScheduleButtonDisabled()).toBe(true);
+      expect(await harness.getRecipientErrorText()).toMatch(
+        /recipient count|marketing audience/i,
+      );
+
+      await harness.clickRecipientRetry();
+      await fixture.whenStable();
+      expect(await harness.getRecipientErrorText()).toBeNull();
+      expect(await harness.isQueueNowButtonDisabled()).toBe(false);
     });
   });
 });

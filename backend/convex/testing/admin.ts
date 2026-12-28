@@ -1,24 +1,10 @@
 import {v} from 'convex/values';
 import type {Doc, Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
-import {insertAdminAuditLog} from '../lib/admin_audit_log';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
 import {adminInviteStatusValidator} from '../lib/validators/admin_invites';
 import {adminNotificationPreferenceModeValidator} from '../lib/validators/admin_notification_preferences';
 import {testingMutation} from './wrappers';
-
-interface InsertSeedAuditLogArgs {
-  adminId: Id<'users'>;
-  action: Doc<'adminAuditLogs'>['action'];
-  organizerId?: Id<'organizers'>;
-  eventId?: Id<'events'>;
-  applicationId?: Id<'applications'>;
-  magicLinkId?: Id<'magic_links'>;
-  trustingOrganizerId?: Id<'organizers'>;
-  trustedOrganizerId?: Id<'organizers'>;
-  source?: string;
-  reason?: string;
-}
 
 interface InsertSeedAdminInviteArgs {
   email: string;
@@ -37,27 +23,6 @@ interface UpsertSeedAdminNotificationPreferenceArgs {
   organizerId: Id<'organizers'>;
   mode?: Doc<'adminNotificationPreferences'>['mode'];
   digestHour?: number;
-}
-
-export async function insertSeedAuditLog(
-  ctx: MutationCtx,
-  args: InsertSeedAuditLogArgs,
-): Promise<Id<'adminAuditLogs'>> {
-  return await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: args.adminId,
-      action: args.action,
-      organizerId: args.organizerId,
-      eventId: args.eventId,
-      applicationId: args.applicationId,
-      magicLinkId: args.magicLinkId,
-      trustingOrganizerId: args.trustingOrganizerId,
-      trustedOrganizerId: args.trustedOrganizerId,
-      source: args.source,
-      reason: args.reason,
-    },
-  );
 }
 
 export async function insertSeedAdminInvite(

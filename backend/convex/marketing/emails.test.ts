@@ -7,8 +7,13 @@ import {
 } from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import type {MutationCtx} from '../_generated/server';
 import {addMember, addTrustLink, authz} from '../lib/authz';
+import {resend} from '../lib/resend_component';
+import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
+import {insertSeedApplicationsOnly} from '../testing/applications';
+import {insertSeedUsers} from '../testing/users';
 
 const convexTest = createAutoDrainConvexTest();
 type T = ReturnType<typeof convexTest>;
@@ -36,23 +41,50 @@ async function seedUser(t: T, email: string) {
   return t.mutation(api.testing.users.createUserDirectly, {name: email, email});
 }
 
+/**
+ * Adds approved members who accept marketing. Skips the directory rows, which
+ * these tests do not read and which are slow to derive hundreds of times.
+ */
+async function insertSeedApprovedMembers(
+  ctx: MutationCtx,
+  organizerId: Id<'organizers'>,
+  prefix: string,
+  count: number,
+): Promise<void> {
+  const userIds = await insertSeedUsers(
+    ctx,
+    Array.from({length: count}, (_, index) => ({
+      name: `${prefix}-${index}`,
+      email: `${prefix}-${index}@test.com`,
+    })),
+  );
+  await insertSeedApplicationsOnly(
+    ctx,
+    userIds.map((userId) => ({userId, organizerId, status: 'approved'})),
+  );
+  for (const userId of userIds) {
+    await addMember(ctx, userId, organizerId);
+    await ensureApprovedMarketingPreference(ctx.db, {userId, organizerId});
+  }
+}
+
+/** Approves without the marketing preference `seedApplication` would add. */
 async function approveUser(
   t: T,
   userId: Id<'users'>,
   organizerId: Id<'organizers'>,
 ) {
-  /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- intentionally approves user without creating a marketing preference; seedApplication(approved) auto-creates preferences which would break tests asserting "no preference row exists" */
   return t.run(async (ctx) => {
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for applications
-    await ctx.db.insert('applications', {
-      userId,
-      organizerId,
-      status: 'approved',
-      answers: {},
-    });
+    await insertSeedApplicationsOnly(ctx, [
+      {
+        userId,
+        organizerId,
+        status: 'approved',
+        answers: {},
+      },
+    ]);
     await addMember(ctx, userId, organizerId);
   });
-  /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 }
 
 async function seedTrustLink(
@@ -70,7 +102,6 @@ async function seedCommunityAdmin(
   userId: Id<'users'>,
   organizerId: Id<'organizers'>,
 ) {
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production mutation assigns community_admin role + membership in one step; authz.assignRole is an internal lib call with no public API equivalent
   return t.run(async (ctx) => {
     await authz.assignRole(ctx, userId, 'community_admin', {
       type: 'organizer',
@@ -155,9 +186,12 @@ describe('marketing_emails.getRecipientCount', () => {
     const asAdmin = t.withIdentity({subject: adminId});
 
     // Baseline: exactly one marketing recipient (the vetted, opted-in member).
-    const before = await asAdmin.query(api.marketing.emails.getRecipientCount, {
-      eventId,
-    });
+    const before = await asAdmin.action(
+      api.marketing.emails.getRecipientCount,
+      {
+        eventId,
+      },
+    );
     expect(before.count).toBe(1);
 
     // Import external ticket holders — one whose email matches the vetted
@@ -175,7 +209,7 @@ describe('marketing_emails.getRecipientCount', () => {
 
     // The marketing audience is membership-based and never reads the imported
     // table, so the count is unchanged.
-    const after = await asAdmin.query(api.marketing.emails.getRecipientCount, {
+    const after = await asAdmin.action(api.marketing.emails.getRecipientCount, {
       eventId,
     });
     expect(after.count).toBe(1);
@@ -214,7 +248,7 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, org1);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {
+      .action(api.marketing.emails.getRecipientCount, {
         eventId,
         audienceScope: 'community_and_trusted',
       });
@@ -253,7 +287,7 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, orgId);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {eventId});
+      .action(api.marketing.emails.getRecipientCount, {eventId});
 
     expect(result.count).toBe(1);
   });
@@ -284,7 +318,7 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, orgId);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {eventId});
+      .action(api.marketing.emails.getRecipientCount, {eventId});
 
     expect(result.count).toBe(0);
   });
@@ -316,13 +350,13 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, orgId);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {eventId});
+      .action(api.marketing.emails.getRecipientCount, {eventId});
 
     expect(result.count).toBe(1);
   });
 
   it(
-    'returns full audience count when recipients exceed 500',
+    'returns full audience count across multiple pages when recipients exceed 500',
     {timeout: 120_000},
     async () => {
       const t = convexTest();
@@ -341,37 +375,18 @@ describe('marketing_emails.getRecipientCount', () => {
       });
 
       const recipientCount = 550;
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- bulk load: no production path for creating 550 users/applications/preferences in one transaction; individual mutation calls would exceed Convex limits and miss the batch-threshold boundary being tested */
       await t.run(async (ctx) => {
-        for (let index = 0; index < recipientCount; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for users
-          const userId = await ctx.db.insert('users', {
-            name: `large-audience-${index}`,
-            email: `large-audience-${index}@test.com`,
-          });
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for applications
-          await ctx.db.insert('applications', {
-            userId,
-            organizerId: orgId,
-            status: 'approved',
-            answers: {},
-          });
-          await addMember(ctx, userId, orgId);
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for marketingEmailPreferences
-          await ctx.db.insert('marketingEmailPreferences', {
-            userId,
-            organizerId: orgId,
-            optedIn: true,
-            unsubToken: `audience-token-${index}-${crypto.randomUUID()}`,
-            updatedAt: Date.now(),
-          });
-        }
+        await insertSeedApprovedMembers(
+          ctx,
+          orgId,
+          'large-audience',
+          recipientCount,
+        );
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const result = await t
         .withIdentity({subject: adminId})
-        .query(api.marketing.emails.getRecipientCount, {eventId});
+        .action(api.marketing.emails.getRecipientCount, {eventId});
 
       expect(result.count).toBe(recipientCount);
       expect(result.cappedAt500).toBe(false);
@@ -529,18 +544,17 @@ describe('marketing_emails.cancelAnnouncement', () => {
       visibility: 'public',
       organizerId: orgId,
     });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; pre-seeding a 'sent' record is the only way to test the cancellation guard
-    const recordId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      return ctx.db.insert('eventMarketingEmails', {
+    const recordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: Date.now() - 1000,
         status: 'sent',
         recipientCount: 5,
         sentAt: Date.now() - 500,
-      });
-    });
+      },
+    );
 
     await expect(
       t
@@ -568,15 +582,14 @@ describe('marketing_emails.sendAnnouncement', () => {
       visibility: 'public',
       organizerId: orgId,
     });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; a pre-scheduled record is required to test sendAnnouncement
-    const recordId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
+    const recordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: Date.now() - 1000,
         status: 'scheduled',
-      }),
+      },
     );
     return {orgId, adminId, eventId, recordId};
   }
@@ -585,15 +598,14 @@ describe('marketing_emails.sendAnnouncement', () => {
     const t = convexTest();
     const {adminId, eventId} = await setupScheduledRecord(t);
     // Seed a record pre-cancelled
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; pre-seeding a 'cancelled' record is required to test the no-op guard in sendAnnouncement
-    const recordId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
+    const recordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: Date.now() - 1000,
         status: 'cancelled',
-      }),
+      },
     );
 
     // Call sendAnnouncement directly — should no-op, not throw
@@ -632,6 +644,7 @@ describe('marketing_emails.sendAnnouncement', () => {
         eventMarketingEmailId: recordId,
       });
     });
+    await finishAllScheduledFunctions(t);
 
     const record = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),
@@ -649,33 +662,14 @@ describe('marketing_emails.sendAnnouncement', () => {
       const {orgId, recordId} = await setupScheduledRecord(t);
       const recipientCount = 550;
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- bulk load: no production path for creating 550 users/applications/preferences in one transaction; individual mutation calls would exceed Convex limits and miss the batch-threshold boundary being tested */
       await t.run(async (ctx) => {
-        for (let index = 0; index < recipientCount; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for users
-          const userId = await ctx.db.insert('users', {
-            name: `batched-recipient-${index}`,
-            email: `batched-recipient-${index}@test.com`,
-          });
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for applications
-          await ctx.db.insert('applications', {
-            userId,
-            organizerId: orgId,
-            status: 'approved',
-            answers: {},
-          });
-          await addMember(ctx, userId, orgId);
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for marketingEmailPreferences
-          await ctx.db.insert('marketingEmailPreferences', {
-            userId,
-            organizerId: orgId,
-            optedIn: true,
-            unsubToken: `batch-token-${index}-${crypto.randomUUID()}`,
-            updatedAt: Date.now(),
-          });
-        }
+        await insertSeedApprovedMembers(
+          ctx,
+          orgId,
+          'batched-recipient',
+          recipientCount,
+        );
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       await t.run(async (ctx) => {
         await ctx.runMutation(internal.marketing.emails.sendAnnouncement, {
@@ -683,25 +677,319 @@ describe('marketing_emails.sendAnnouncement', () => {
         });
       });
 
+      // sendAnnouncement transitions the campaign to 'sending' and dispatches
+      // page 0 through announcementPool rather than sending all 550 inline.
+      const inFlight = await t.run((ctx) =>
+        ctx.db.get('eventMarketingEmails', recordId),
+      );
+      expect(inFlight?.status).toBe('sending');
+
+      await finishAllScheduledFunctions(t);
+
       const record = await t.run((ctx) =>
         ctx.db.get('eventMarketingEmails', recordId),
       );
       expect(record?.status).toBe('sent');
       expect(record?.recipientCount).toBe(recipientCount);
 
-      const scheduledFunctions = await t.run((ctx) =>
-        ctx.db.system.query('_scheduled_functions').collect(),
+      const deliveries = await t.run((ctx) =>
+        ctx.db
+          .query('marketingEmailDeliveries')
+          .withIndex('by_eventMarketingEmail', (q) =>
+            q.eq('eventMarketingEmailId', recordId),
+          )
+          .collect(),
       );
-      const batchJobs = scheduledFunctions.filter((job) =>
-        JSON.stringify(job).includes('sendAnnouncementBatch'),
-      );
-      expect(batchJobs).toHaveLength(Math.ceil(recipientCount / 100));
+      expect(deliveries).toHaveLength(recipientCount);
+      expect(
+        deliveries.some(
+          (delivery) =>
+            delivery.recipient ===
+            `batched-recipient-${recipientCount - 1}@test.com`,
+        ),
+      ).toBe(true);
+    },
+  );
 
-      const serializedBatchJobs = JSON.stringify(batchJobs);
-      expect(serializedBatchJobs).toContain(
-        `batched-recipient-${recipientCount - 1}@test.com`,
-      );
-      expect(serializedBatchJobs).toContain('marketingPreference');
+  it(
+    'continues later pages, marks status partial, and never double-emails when one page throws',
+    {timeout: 120_000},
+    async () => {
+      const envKeys = [
+        'IS_TEST',
+        'CONVEX_CLOUD_URL',
+        'RESEND_API_KEY',
+        'EMAIL_FROM',
+      ] as const;
+      const env = snapshotEnv(envKeys);
+      process.env['IS_TEST'] = 'false';
+      process.env['CONVEX_CLOUD_URL'] = 'https://prod-sim.convex.cloud';
+      process.env['RESEND_API_KEY'] = 're_test_partial_failure';
+      process.env['EMAIL_FROM'] = 'events@braket.example';
+
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      type SendEmailReturn = Awaited<ReturnType<typeof resend.sendEmail>>;
+      const sendEmailSpy = vi.spyOn(resend, 'sendEmail').mockImplementation(((
+        _ctx: unknown,
+        optionsOrFrom: string | {to: string | string[]},
+        maybeTo?: string,
+      ) => {
+        const to =
+          typeof optionsOrFrom === 'string'
+            ? (maybeTo ?? '')
+            : Array.isArray(optionsOrFrom.to)
+              ? (optionsOrFrom.to[0] ?? '')
+              : optionsOrFrom.to;
+        // Force a developer error inside page 1 (recipients 100..199).
+        if (to === 'partial-recipient-150@test.com') {
+          return Promise.reject(new Error('Simulated batch 1 failure'));
+        }
+        return Promise.resolve(`resend-id-${to}` as SendEmailReturn);
+      }) as typeof resend.sendEmail);
+
+      try {
+        const t = convexTest();
+        const {orgId, adminId, eventId, recordId} =
+          await setupScheduledRecord(t);
+        const totalRecipients = 250; // 3 pages: 100, 100 (fails), 50
+
+        await t.run(async (ctx) => {
+          const userIds = await insertSeedUsers(
+            ctx,
+            Array.from({length: totalRecipients}, (_, index) => ({
+              name: `partial-recipient-${index}`,
+              email: `partial-recipient-${index}@test.com`,
+            })),
+          );
+          await insertSeedApplicationsOnly(
+            ctx,
+            userIds.map((userId) => ({
+              userId,
+              organizerId: orgId,
+              status: 'approved' as const,
+              answers: {},
+            })),
+          );
+          for (const userId of userIds) {
+            await addMember(ctx, userId, orgId);
+            await ensureApprovedMarketingPreference(ctx.db, {
+              userId,
+              organizerId: orgId,
+            });
+          }
+        });
+
+        await t.run(async (ctx) => {
+          await ctx.runMutation(internal.marketing.emails.sendAnnouncement, {
+            eventMarketingEmailId: recordId,
+          });
+        });
+
+        await finishAllScheduledFunctions(t);
+
+        const record = await t.run((ctx) =>
+          ctx.db.get('eventMarketingEmails', recordId),
+        );
+        // Page 0 (100) and Page 2 (50) succeeded; Page 1 (100) rolled back.
+        expect(record?.status).toBe('partial');
+        expect(record?.recipientCount).toBe(150);
+        expect(record?.failedBatchCount).toBe(1);
+        expect(record?.lastFailureError).toContain('Simulated batch 1 failure');
+
+        // Operators see the partial send via getAnnouncementStatus.
+        const status = await t
+          .withIdentity({subject: adminId})
+          .query(api.marketing.emails.getAnnouncementStatus, {eventId});
+        expect(status).toEqual(
+          expect.objectContaining({
+            _id: recordId,
+            status: 'partial',
+            recipientCount: 150,
+            failedBatchCount: 1,
+          }),
+        );
+        expect(status?.lastFailureError).toContain('Simulated batch 1 failure');
+
+        const deliveries = await t.run((ctx) =>
+          ctx.db
+            .query('marketingEmailDeliveries')
+            .withIndex('by_eventMarketingEmail', (q) =>
+              q.eq('eventMarketingEmailId', recordId),
+            )
+            .collect(),
+        );
+        expect(deliveries).toHaveLength(150);
+        // Zero duplicate recipients across pages.
+        const uniqueRecipients = new Set(deliveries.map((d) => d.recipient));
+        expect(uniqueRecipients.size).toBe(150);
+        // Page 0 and Page 2 recipients both received emails; Page 1 rolled back.
+        expect(uniqueRecipients.has('partial-recipient-0@test.com')).toBe(true);
+        expect(uniqueRecipients.has('partial-recipient-150@test.com')).toBe(
+          false,
+        );
+        expect(uniqueRecipients.has('partial-recipient-249@test.com')).toBe(
+          true,
+        );
+      } finally {
+        sendEmailSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+        restoreEnv(envKeys, env);
+      }
+    },
+  );
+
+  it(
+    'marks announcement partial instead of staying sending forever when a page lookup fails',
+    {timeout: 60_000},
+    async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      const originalListUsersWithRole = authz.listUsersWithRole.bind(authz);
+
+      try {
+        // Case 1: Next-page lookup fails after page 0 (100 recipients) succeeds.
+        {
+          const t = convexTest();
+          const {orgId, recordId} = await setupScheduledRecord(t);
+          await t.run(async (ctx) => {
+            const userIds = await insertSeedUsers(
+              ctx,
+              Array.from({length: 250}, (_, index) => ({
+                name: `lookup-fail-${index}`,
+                email: `lookup-fail-${index}@test.com`,
+              })),
+            );
+            await insertSeedApplicationsOnly(
+              ctx,
+              userIds.map((userId) => ({
+                userId,
+                organizerId: orgId,
+                status: 'approved' as const,
+                answers: {},
+              })),
+            );
+            for (const userId of userIds) {
+              await addMember(ctx, userId, orgId);
+              await ensureApprovedMarketingPreference(ctx.db, {
+                userId,
+                organizerId: orgId,
+              });
+            }
+          });
+
+          let pageCallCount = 0;
+          const paginateSpy = vi
+            .spyOn(authz, 'listUsersWithRole')
+            .mockImplementation((...args) => {
+              pageCallCount += 1;
+              if (pageCallCount === 2) {
+                return Promise.reject(
+                  new Error('Simulated next-page lookup failure'),
+                );
+              }
+              return originalListUsersWithRole(...args);
+            });
+
+          try {
+            await t.run(async (ctx) => {
+              await ctx.runMutation(
+                internal.marketing.emails.sendAnnouncement,
+                {
+                  eventMarketingEmailId: recordId,
+                },
+              );
+            });
+            await finishAllScheduledFunctions(t);
+          } finally {
+            paginateSpy.mockRestore();
+          }
+
+          const record = await t.run((ctx) =>
+            ctx.db.get('eventMarketingEmails', recordId),
+          );
+          // setupScheduledRecord adds the admin (not opted in) as member #0, so
+          // page 0 scans 100 members and delivers 99 opted-in recipients before
+          // page 1's lookup throws.
+          expect(record?.status).toBe('partial');
+          expect(record?.recipientCount).toBe(99);
+          expect(record?.failedBatchCount).toBe(1);
+          expect(record?.lastFailureError).toContain(
+            'Simulated next-page lookup failure',
+          );
+
+          const deliveries = await t.run((ctx) =>
+            ctx.db
+              .query('marketingEmailDeliveries')
+              .withIndex('by_eventMarketingEmail', (q) =>
+                q.eq('eventMarketingEmailId', recordId),
+              )
+              .collect(),
+          );
+          expect(deliveries).toHaveLength(99);
+          expect(new Set(deliveries.map((d) => d.recipient)).size).toBe(99);
+        }
+
+        // Case 2: First-page lookup fails before any recipients are delivered.
+        {
+          const t = convexTest();
+          const {orgId, recordId} = await setupScheduledRecord(t);
+          await t.run(async (ctx) => {
+            const [userId] = await insertSeedUsers(ctx, [
+              {name: 'first-page-user', email: 'first-page@test.com'},
+            ]);
+            await addMember(ctx, userId!, orgId);
+            await ensureApprovedMarketingPreference(ctx.db, {
+              userId: userId!,
+              organizerId: orgId,
+            });
+          });
+
+          const paginateSpy = vi
+            .spyOn(authz, 'listUsersWithRole')
+            .mockRejectedValueOnce(
+              new Error('Simulated first-page lookup failure'),
+            );
+
+          try {
+            await t.run(async (ctx) => {
+              await ctx.runMutation(
+                internal.marketing.emails.sendAnnouncement,
+                {
+                  eventMarketingEmailId: recordId,
+                },
+              );
+            });
+            await finishAllScheduledFunctions(t);
+          } finally {
+            paginateSpy.mockRestore();
+          }
+
+          const record = await t.run((ctx) =>
+            ctx.db.get('eventMarketingEmails', recordId),
+          );
+          expect(record?.status).toBe('partial');
+          expect(record?.recipientCount).toBe(0);
+          expect(record?.failedBatchCount).toBe(1);
+          expect(record?.lastFailureError).toContain(
+            'Simulated first-page lookup failure',
+          );
+
+          const deliveries = await t.run((ctx) =>
+            ctx.db
+              .query('marketingEmailDeliveries')
+              .withIndex('by_eventMarketingEmail', (q) =>
+                q.eq('eventMarketingEmailId', recordId),
+              )
+              .collect(),
+          );
+          expect(deliveries).toHaveLength(0);
+        }
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     },
   );
 
@@ -784,6 +1072,7 @@ describe('marketing_emails.sendAnnouncement', () => {
         eventMarketingEmailId: recordId,
       });
     });
+    await finishAllScheduledFunctions(t);
 
     const record = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),
@@ -791,17 +1080,16 @@ describe('marketing_emails.sendAnnouncement', () => {
     expect(record?.status).toBe('sent');
     expect(record?.recipientCount).toBe(1);
 
-    const scheduledFunctions = await t.run((ctx) =>
-      ctx.db.system.query('_scheduled_functions').collect(),
+    const deliveries = await t.run((ctx) =>
+      ctx.db
+        .query('marketingEmailDeliveries')
+        .withIndex('by_eventMarketingEmail', (q) =>
+          q.eq('eventMarketingEmailId', recordId),
+        )
+        .collect(),
     );
-    const batchJobs = scheduledFunctions.filter((job) =>
-      JSON.stringify(job).includes('sendAnnouncementBatch'),
-    );
-    expect(batchJobs).toHaveLength(1);
-
-    const sharedEmailOccurrences =
-      JSON.stringify(batchJobs).match(new RegExp(sharedEmail, 'g')) ?? [];
-    expect(sharedEmailOccurrences).toHaveLength(1);
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0]?.recipient).toBe(sharedEmail);
   });
 });
 
@@ -829,54 +1117,47 @@ describe('marketing email tracking', () => {
       organizerId: orgId,
     });
     const sentAt = Date.now() - 10 * 60_000;
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; a pre-sent record is required to seed delivery tracking rows
-    const recordId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
+    const recordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: sentAt,
         status: 'sent',
         recipientCount: 2,
         sentAt,
-      }),
+      },
     );
 
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- marketingEmailDeliveries has no seed helper; direct inserts are required to set up tracking rows */
-    const deliveryIds = await t.run((ctx) =>
-      Promise.all([
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for marketingEmailDeliveries
-        ctx.db.insert('marketingEmailDeliveries', {
-          eventMarketingEmailId: recordId,
-          eventId,
-          organizerId: orgId,
-          userId: userA,
-          recipient: 'tracked-a@example.com',
-          targetUrl: 'https://braket.gay/events/tracked-event',
-          openToken: 'open-token-a',
-          clickToken: 'click-token-a',
-          sentAt,
-          openCount: 0,
-          clickCount: 0,
-        }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for marketingEmailDeliveries
-        ctx.db.insert('marketingEmailDeliveries', {
-          eventMarketingEmailId: recordId,
-          eventId,
-          organizerId: orgId,
-          userId: userB,
-          recipient: 'tracked-b@example.com',
-          targetUrl: 'https://braket.gay/events/tracked-event',
-          openToken: 'open-token-b',
-          clickToken: 'click-token-b',
-          sentAt,
-          openCount: 0,
-          clickCount: 0,
-        }),
-      ]),
+    await t.mutation(api.testing.marketing.seedLegacyMarketingDelivery, {
+      eventMarketingEmailId: recordId,
+      eventId,
+      organizerId: orgId,
+      userId: userA,
+      recipient: 'tracked-a@example.com',
+      targetUrl: 'https://braket.gay/events/tracked-event',
+      openToken: 'open-token-a',
+      clickToken: 'click-token-a',
+      sentAt,
+      openCount: 0,
+      clickCount: 0,
+    });
+    const deliveryBId = await t.mutation(
+      api.testing.marketing.seedLegacyMarketingDelivery,
+      {
+        eventMarketingEmailId: recordId,
+        eventId,
+        organizerId: orgId,
+        userId: userB,
+        recipient: 'tracked-b@example.com',
+        targetUrl: 'https://braket.gay/events/tracked-event',
+        openToken: 'open-token-b',
+        clickToken: 'click-token-b',
+        sentAt,
+        openCount: 0,
+        clickCount: 0,
+      },
     );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-    const deliveryBId = deliveryIds[1];
 
     const redirectTarget = await t.run(async (ctx) => {
       // Recipient A opens twice, never clicks (+2 totalOpen, +1 uniqueOpen)
@@ -1647,6 +1928,10 @@ describe('marketing_emails.globalMarketingOptOut', () => {
       t,
       `reenable-other-${crypto.randomUUID()}@test.com`,
     );
+    // Opt out first: unsubscribing also turns off every existing preference.
+    await t
+      .withIdentity({subject: userId})
+      .mutation(api.marketing.emails.unsubscribeAll, {});
     const orgA = await seedOrg(t, `RA-${crypto.randomUUID()}`);
     const orgB = await seedOrg(t, `RB-${crypto.randomUUID()}`);
     await seedMarketingPreference(t, {
@@ -1664,11 +1949,6 @@ describe('marketing_emails.globalMarketingOptOut', () => {
       organizerId: orgA,
       optedIn: false,
     });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no narrower production mutation sets up this pre-existing global opt-out state
-    await t.run((ctx) =>
-      ctx.db.patch('users', userId, {globalMarketingOptOut: true}),
-    );
-
     await t
       .withIdentity({subject: userId})
       .mutation(api.marketing.emails.reEnableAll, {});
@@ -1707,10 +1987,9 @@ describe('marketing_emails.globalMarketingOptOut', () => {
       optedIn: true,
     });
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production mutation sets globalMarketingOptOut directly; this simulates a user record already in the opted-out state to test query read behavior
-    await t.run((ctx) =>
-      ctx.db.patch('users', userId, {globalMarketingOptOut: true}),
-    );
+    await t
+      .withIdentity({subject: userId})
+      .mutation(api.marketing.emails.unsubscribeAll, {});
 
     const result = await t.run((ctx) =>
       ctx.runQuery(internal.marketing.emails.getPreferencesByToken, {token}),
@@ -1728,23 +2007,20 @@ describe('preference hooks seed direct recipients as opted in', () => {
     const orgId = await seedOrg(t, `Org-${crypto.randomUUID()}`);
 
     const adminId = await seedRootAdmin(t);
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- createUserDirectly does not support globalMarketingOptOut; raw insert is required to set up a user with this field pre-set
-    const applicantId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- omit email so approval tests stay focused on marketing-preference side effects, not queued decision emails
-      ctx.db.insert('users', {
-        name: 'Opted Out Applicant',
-        globalMarketingOptOut: true,
-      }),
-    );
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no seed helper creates a pending application; raw insert required to set up state for api.communities.applications.review to process
-    const applicationId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for applications
-      ctx.db.insert('applications', {
+    const applicantId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'Opted Out Applicant',
+    });
+    await t
+      .withIdentity({subject: applicantId})
+      .mutation(api.marketing.emails.unsubscribeAll, {});
+    const applicationId = await t.mutation(
+      api.testing.applications.seedApplication,
+      {
         userId: applicantId,
         organizerId: orgId,
         status: 'pending',
         answers: {},
-      }),
+      },
     );
 
     await t
@@ -1770,34 +2046,26 @@ describe('preference hooks seed direct recipients as opted in', () => {
     const t = convexTest();
     const orgId = await seedOrg(t, `Org-${crypto.randomUUID()}`);
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- createUserDirectly requires a name field; promoter here is just an identity for magic link creation with no name needed
-    const promoterId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for users
-      ctx.db.insert('users', {
-        email: `promoter-${crypto.randomUUID()}@test.com`,
-      }),
+    const promoterId = await seedUser(
+      t,
+      `promoter-${crypto.randomUUID()}@test.com`,
     );
     await seedCommunityAdmin(t, promoterId, orgId);
     const token = `ml-optout-${crypto.randomUUID()}`;
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- magic_links has no seed helper; direct insert is the only way to set up an active magic link for redemption testing
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links
-      ctx.db.insert('magic_links', {
-        token,
-        createdBy: promoterId,
-        organizerId: orgId,
-        status: 'active',
-      }),
-    );
+    await t.mutation(api.testing.magic_links.seedMagicLink, {
+      token,
+      createdBy: promoterId,
+      organizerId: orgId,
+      status: 'active',
+    });
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- createUserDirectly does not support globalMarketingOptOut; raw insert required to test behavior when redeemer has this flag set
-    const redeemerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for users
-      ctx.db.insert('users', {
-        email: `redeemer-optout-${crypto.randomUUID()}@test.com`,
-        globalMarketingOptOut: true,
-      }),
+    const redeemerId = await seedUser(
+      t,
+      `redeemer-optout-${crypto.randomUUID()}@test.com`,
     );
+    await t
+      .withIdentity({subject: redeemerId})
+      .mutation(api.marketing.emails.unsubscribeAll, {});
 
     await t
       .withIdentity({subject: redeemerId})
@@ -1820,33 +2088,24 @@ describe('preference hooks seed direct recipients as opted in', () => {
     const orgId = await seedOrg(t, `Org-${crypto.randomUUID()}`);
 
     const adminId = await seedRootAdmin(t);
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- omit email so approval tests stay focused on marketing-preference side effects, not queued decision emails
-    const applicantId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for users
-      ctx.db.insert('users', {
-        name: 'Existing Opt-Out Applicant',
-      }),
-    );
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- no seed helper creates a pending application with a pre-existing opted-out preference row; this multi-step setup in one t.run is required to test the flip-back behavior */
-    const applicationId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for marketingEmailPreferences
-      await ctx.db.insert('marketingEmailPreferences', {
-        userId: applicantId,
-        organizerId: orgId,
-        optedIn: false,
-        unsubToken: 'existing-opt-out-token',
-        updatedAt: 0,
-      });
-
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for applications
-      return ctx.db.insert('applications', {
+    const applicantId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'Existing Opt-Out Applicant',
+    });
+    await t.mutation(api.testing.marketing.seedMarketingPreference, {
+      userId: applicantId,
+      organizerId: orgId,
+      optedIn: false,
+      unsubToken: 'existing-opt-out-token',
+    });
+    const applicationId = await t.mutation(
+      api.testing.applications.seedApplication,
+      {
         userId: applicantId,
         organizerId: orgId,
         status: 'pending',
         answers: {},
-      });
-    });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+      },
+    );
 
     await t
       .withIdentity({subject: adminId})
@@ -1865,7 +2124,12 @@ describe('preference hooks seed direct recipients as opted in', () => {
     );
     expect(pref).not.toBeNull();
     expect(pref?.optedIn).toBe(true);
-    expect(pref?.unsubToken).toBe('existing-opt-out-token');
+    expect(pref?.unsubTokenDigest).toBe(
+      await digestBearerToken(
+        'marketing_unsubscribe_user',
+        'existing-opt-out-token',
+      ),
+    );
   });
 });
 
@@ -1909,28 +2173,20 @@ describe('marketing_emails.getAnnouncementStatus', () => {
     const {adminId, eventId, asAdmin} = await setupEventWithAdmin(t);
 
     // Insert an older cancelled record first
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; direct inserts required to test ordering when multiple records exist
-    const olderId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
-        eventId,
-        adminId,
-        scheduledFor: Date.now() + 2 * 60 * 1000,
-        status: 'cancelled',
-      }),
-    );
+    await t.mutation(api.testing.marketing.seedEventMarketingEmail, {
+      eventId,
+      adminId,
+      scheduledFor: Date.now() + 2 * 60 * 1000,
+      status: 'cancelled',
+    });
 
     // Insert a newer scheduled record
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; direct inserts required to test ordering when multiple records exist
-    await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
-        eventId,
-        adminId,
-        scheduledFor: Date.now() + 3 * 60 * 1000,
-        status: 'scheduled',
-      }),
-    );
+    await t.mutation(api.testing.marketing.seedEventMarketingEmail, {
+      eventId,
+      adminId,
+      scheduledFor: Date.now() + 3 * 60 * 1000,
+      status: 'scheduled',
+    });
 
     const result = await asAdmin.query(
       api.marketing.emails.getAnnouncementStatus,
@@ -1943,24 +2199,51 @@ describe('marketing_emails.getAnnouncementStatus', () => {
     expect(result?.uniqueClickCount).toBe(0);
     expect(result?.lastSent).toBeNull();
 
+    // Same order on another event, with the older record sent.
+    const sentEvent = await setupEventWithAdmin(t);
     const sentAt = Date.now() - 60 * 1000;
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; the older record becomes a sent one
-    await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.patch('eventMarketingEmails', olderId, {
-        status: 'sent',
-        sentAt,
-        recipientCount: 4,
-      }),
-    );
+    await t.mutation(api.testing.marketing.seedEventMarketingEmail, {
+      eventId: sentEvent.eventId,
+      adminId: sentEvent.adminId,
+      scheduledFor: sentAt,
+      status: 'sent',
+      sentAt,
+      recipientCount: 4,
+    });
+    await t.mutation(api.testing.marketing.seedEventMarketingEmail, {
+      eventId: sentEvent.eventId,
+      adminId: sentEvent.adminId,
+      scheduledFor: Date.now() + 3 * 60 * 1000,
+      status: 'scheduled',
+    });
     expect(
-      await asAdmin.query(api.marketing.emails.getAnnouncementStatus, {
-        eventId,
-      }),
+      await sentEvent.asAdmin.query(
+        api.marketing.emails.getAnnouncementStatus,
+        {
+          eventId: sentEvent.eventId,
+        },
+      ),
     ).toMatchObject({
       status: 'scheduled',
       lastSent: {sentAt, recipientCount: 4},
     });
+
+    // One that is still going out already counts as sent.
+    const sendingEvent = await setupEventWithAdmin(t);
+    await t.mutation(api.testing.marketing.seedEventMarketingEmail, {
+      eventId: sendingEvent.eventId,
+      adminId: sendingEvent.adminId,
+      scheduledFor: sentAt,
+      status: 'sending',
+      sentAt,
+      recipientCount: 2,
+    });
+    expect(
+      await sendingEvent.asAdmin.query(
+        api.marketing.emails.getAnnouncementStatus,
+        {eventId: sendingEvent.eventId},
+      ),
+    ).toMatchObject({status: 'sending', lastSent: {sentAt}});
   });
 });
 
@@ -2095,7 +2378,7 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
     await approveUser(t, trustLinkedUser, trustedOrgId);
     // No preference row for trustLinkedUser at orgId — included by default in C&T scope
 
-    // Also seed a direct user
+    // Also seed a direct user who is opted in
     const directUser = await seedUser(
       t,
       `direct-send-${crypto.randomUUID()}@test.com`,
@@ -2107,16 +2390,29 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
       optedIn: true,
     });
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; pre-seeding a scheduled record with audienceScope is required to test the scope-threading behavior
-    const recordId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
+    // Seed a direct member who opted OUT of host marketing AND belongs to the
+    // trusted community — direct opt-out must win over the trusted opt-out lane.
+    const directOptedOutAlsoTrusted = await seedUser(
+      t,
+      `direct-optout-trusted-${crypto.randomUUID()}@test.com`,
+    );
+    await approveUser(t, directOptedOutAlsoTrusted, orgId);
+    await approveUser(t, directOptedOutAlsoTrusted, trustedOrgId);
+    await seedMarketingPreference(t, {
+      userId: directOptedOutAlsoTrusted,
+      organizerId: orgId,
+      optedIn: false,
+    });
+
+    const recordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: Date.now() - 1000,
         status: 'scheduled',
         audienceScope: 'community_and_trusted',
-      }),
+      },
     );
 
     await t.run(async (ctx) => {
@@ -2124,23 +2420,35 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
         eventMarketingEmailId: recordId,
       });
     });
+    await finishAllScheduledFunctions(t);
 
     const record = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),
     );
     expect(record?.status).toBe('sent');
-    // Both direct + trust-linked user should be in recipientCount
+    // Both direct + trust-linked user should be in recipientCount; opted-out
+    // direct member must be excluded even though they belong to trustedOrgId.
     expect(record?.recipientCount).toBe(2);
 
-    // Confirm the trust-linked user appears in the scheduled batch args
-    const scheduledFunctions = await t.run((ctx) =>
-      ctx.db.system.query('_scheduled_functions').collect(),
+    // Confirm the trust-linked user received a delivery row with attribution
+    // and the opted-out direct member did not.
+    const deliveries = await t.run((ctx) =>
+      ctx.db
+        .query('marketingEmailDeliveries')
+        .withIndex('by_eventMarketingEmail', (q) =>
+          q.eq('eventMarketingEmailId', recordId),
+        )
+        .collect(),
     );
-    const batchJobs = scheduledFunctions.filter((job) =>
-      JSON.stringify(job).includes('sendAnnouncementBatch'),
+    expect(
+      deliveries.some(
+        (delivery) => delivery.userId === directOptedOutAlsoTrusted,
+      ),
+    ).toBe(false);
+    const trustDelivery = deliveries.find(
+      (delivery) => delivery.userId === trustLinkedUser,
     );
-    const serialized = JSON.stringify(batchJobs);
-    expect(serialized).toContain(trustLinkedUser);
+    expect(trustDelivery?.vettedViaOrganizerIds).toEqual([trustedOrgId]);
   });
 
   it('defaults to community scope when audienceScope is absent on record', async () => {
@@ -2185,15 +2493,14 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
     });
 
     // Record has NO audienceScope — defaults to 'community'
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; pre-seeding a scheduled record without audienceScope is required to test backward-compat community-scope default
-    const recordId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
+    const recordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: Date.now() - 1000,
         status: 'scheduled',
-      }),
+      },
     );
 
     await t.run(async (ctx) => {
@@ -2201,6 +2508,7 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
         eventMarketingEmailId: recordId,
       });
     });
+    await finishAllScheduledFunctions(t);
 
     const record = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),
@@ -2209,14 +2517,15 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
     // Only 1 — the direct user; trust-linked excluded by default community scope
     expect(record?.recipientCount).toBe(1);
 
-    const scheduledFunctions = await t.run((ctx) =>
-      ctx.db.system.query('_scheduled_functions').collect(),
+    const deliveries = await t.run((ctx) =>
+      ctx.db
+        .query('marketingEmailDeliveries')
+        .withIndex('by_eventMarketingEmail', (q) =>
+          q.eq('eventMarketingEmailId', recordId),
+        )
+        .collect(),
     );
-    const batchJobs = scheduledFunctions.filter((job) =>
-      JSON.stringify(job).includes('sendAnnouncementBatch'),
-    );
-    const serialized = JSON.stringify(batchJobs);
-    expect(serialized).not.toContain(trustLinkedUser);
+    expect(deliveries.map((delivery) => delivery.userId)).toEqual([directUser]);
   });
 });
 
@@ -2237,17 +2546,16 @@ describe('sendAnnouncementBatch stores vettedViaOrganizerIds on delivery rows', 
       visibility: 'public',
       organizerId: orgId,
     });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; a pre-sent record is required to seed delivery batch rows
-    const emailRecordId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
+    const emailRecordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: Date.now() - 1000,
         status: 'sent',
         recipientCount: 1,
         sentAt: Date.now() - 500,
-      }),
+      },
     );
 
     const trustedOrgId = await seedPublishedOrg(
@@ -2305,17 +2613,16 @@ describe('sendAnnouncementBatch stores vettedViaOrganizerIds on delivery rows', 
       visibility: 'public',
       organizerId: orgId,
     });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; a pre-sent record is required to seed delivery batch rows for direct recipients
-    const emailRecordId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-      ctx.db.insert('eventMarketingEmails', {
+    const emailRecordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: Date.now() - 1000,
         status: 'sent',
         recipientCount: 1,
         sentAt: Date.now() - 500,
-      }),
+      },
     );
 
     const directUser = await seedUser(

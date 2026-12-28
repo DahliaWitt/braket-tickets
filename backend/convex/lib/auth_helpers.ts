@@ -28,7 +28,7 @@ export {
  */
 export const getAuthUserIdInternal = internalQuery({
   args: {},
-  returns: v.union(v.id('users'), v.null()),
+  returns: v.nullable(v.id('users')),
   handler: async (ctx) => {
     return await getAuthUserId(ctx);
   },

@@ -1,7 +1,7 @@
 import {signal, type WritableSignal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {ActivatedRoute, provideRouter, Router} from '@angular/router';
+import {provideRouter, Router} from '@angular/router';
 import {describe, it, expect, vi} from 'vitest';
 import {CommunitySelectorComponent} from './community-selector.component';
 import {CommunitySelectorHarness} from './community-selector.harness';
@@ -70,16 +70,6 @@ async function setup(options: {
   isSelectedDefault?: boolean;
   convexAuthReady?: WritableSignal<boolean>;
 }) {
-  const activatedRouteStub = {
-    snapshot: {
-      queryParams: {},
-      params: {},
-      data: {},
-      fragment: null,
-      url: [],
-    },
-  };
-
   const ctxMock = makeCommunityContextMock({
     ...options,
     isAdminOverride: options.isAdminOverride ?? false,
@@ -134,7 +124,6 @@ async function setup(options: {
       {provide: AuthService, useValue: authServiceMock},
       {provide: CommunityAdminDefaultService, useValue: defaultServiceMock},
       {provide: CONVEX, useValue: convexClientMock},
-      {provide: ActivatedRoute, useValue: activatedRouteStub},
       ...(options.convexAuthReady
         ? [{provide: CONVEX_AUTH_READY, useValue: options.convexAuthReady}]
         : []),
@@ -160,7 +149,6 @@ async function setup(options: {
     ctxMock,
     authServiceMock,
     defaultServiceMock,
-    activatedRouteStub,
     onUpdate,
   };
 }
@@ -292,7 +280,7 @@ describe('CommunitySelectorComponent', () => {
     });
 
     it('navigates with the selected community slug when the user switches communities', async () => {
-      const {fixture, harness, activatedRouteStub} = await setup({
+      const {fixture, harness} = await setup({
         communities: [communityA, communityB],
         selectedId: communityA,
         selectedName: null,
@@ -304,16 +292,16 @@ describe('CommunitySelectorComponent', () => {
       });
 
       const router = TestBed.inject(Router);
-      const navigateSpy = vi.spyOn(router, 'navigate');
+      await router.navigateByUrl(
+        '/settings?communityId=alpha&stripeOnboardingReturn=1&stripeOnboardingRefresh=1&tab=profile',
+      );
 
       await harness.selectCommunity(communityB);
       await fixture.whenStable();
 
-      expect(navigateSpy).toHaveBeenCalledWith([], {
-        relativeTo: activatedRouteStub,
-        queryParams: {community: 'beta-squad'},
-        queryParamsHandling: 'merge',
-        replaceUrl: true,
+      expect(router.parseUrl(router.url).queryParams).toEqual({
+        community: 'beta-squad',
+        tab: 'profile',
       });
     });
 

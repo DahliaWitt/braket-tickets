@@ -4,17 +4,10 @@ import {
 } from '../setup.testing';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {api} from '../_generated/api';
-import type {Doc, Id} from '../_generated/dataModel';
-import type {MutationCtx} from '../_generated/server';
 import {ErrorMessages} from '../lib/errors';
 import {getCommunityMembers} from '../lib/authz';
 import {authz} from '../lib/authz';
-
-type OrganizerInsert = Omit<
-  Doc<'organizers'>,
-  '_id' | '_creationTime' | 'isPublicDirectory'
-> &
-  Partial<Pick<Doc<'organizers'>, 'isPublicDirectory'>>;
+import {auditLog} from '../lib/audit_log';
 
 const activeTests: Array<ReturnType<typeof baseConvexTest>> = [];
 
@@ -38,41 +31,26 @@ afterEach(async () => {
   }
 });
 
-async function insertOrganizer(
-  ctx: MutationCtx,
-  organizer: OrganizerInsert,
-): Promise<Id<'organizers'>> {
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- helper preserves historical test fixture semantics while supplying the required schema field
-  return await ctx.db.insert('organizers', {
-    isPublicDirectory: false,
-    ...organizer,
-  });
-}
-
 describe('community_admins', () => {
   // Helper: create root admin, org, and regular user
   async function setupTestData() {
     const t = convexTest();
-    const rootAdminId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {
-        name: 'Root Admin',
-        email: 'root@test.com',
-      }),
-    );
+    const rootAdminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Root Admin',
+      email: 'root@test.com',
+    });
     await t.run(async (ctx) =>
       authz.assignRole(ctx, rootAdminId, 'root_admin'),
     );
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Test Org'}),
-    );
-    const regularUserId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Test Org',
+    });
+    const regularUserId = await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
         name: 'Regular User',
         email: 'user@test.com',
-      }),
+      },
     );
     return {t, rootAdminId, orgId, regularUserId};
   }
@@ -110,9 +88,9 @@ describe('community_admins', () => {
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
       // Make a community admin
-      const commAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Comm Admin', email: 'ca@test.com'}),
+      const commAdminId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Comm Admin', email: 'ca@test.com'},
       );
       await asAdmin.mutation(api.communities.admins.grant, {
         userId: commAdminId,
@@ -120,10 +98,10 @@ describe('community_admins', () => {
       });
 
       // Community admin grants another user
-      const newUserId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'New User', email: 'new@test.com'}),
-      );
+      const newUserId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'New User',
+        email: 'new@test.com',
+      });
       const asCommAdmin = t.withIdentity({subject: commAdminId});
       await asCommAdmin.mutation(api.communities.admins.grant, {
         userId: newUserId,
@@ -144,9 +122,9 @@ describe('community_admins', () => {
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
       // Make a community admin for Org A
-      const commAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Comm Admin', email: 'ca@test.com'}),
+      const commAdminId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Comm Admin', email: 'ca@test.com'},
       );
       await asAdmin.mutation(api.communities.admins.grant, {
         userId: commAdminId,
@@ -154,15 +132,14 @@ describe('community_admins', () => {
       });
 
       // Create Org B
-      const orgB = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        insertOrganizer(ctx, {name: 'Org B'}),
-      );
+      const orgB = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Org B',
+      });
 
-      const targetId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Target', email: 'target@test.com'}),
-      );
+      const targetId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Target',
+        email: 'target@test.com',
+      });
 
       const asCommAdmin = t.withIdentity({subject: commAdminId});
       await expect(
@@ -175,10 +152,10 @@ describe('community_admins', () => {
 
     it('regular user cannot grant', async () => {
       const {t, orgId, regularUserId} = await setupTestData();
-      const targetId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Target', email: 'target@test.com'}),
-      );
+      const targetId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Target',
+        email: 'target@test.com',
+      });
 
       const asUser = t.withIdentity({subject: regularUserId});
       await expect(
@@ -198,14 +175,10 @@ describe('community_admins', () => {
         organizerId: orgId,
       });
 
-      const logs = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logs = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logs).toHaveLength(1);
-      expect(logs[0].action).toBe('community_admin.grant');
-      expect(logs[0].adminId).toBe(rootAdminId);
-      expect(logs[0].organizerId).toBe(orgId);
-      expect(logs[0].targetUserId).toBe(regularUserId);
+      expect(logs[0].type).toBe('community_admin.grant');
+      expect(logs[0].actorRef).toBe(rootAdminId);
     });
 
     it('removes explicit scanner role when promoting scanner to admin', async () => {
@@ -254,12 +227,12 @@ describe('community_admins', () => {
       });
 
       // Outsider with no platform- or community-level access.
-      const outsiderId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const outsiderId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Outsider',
           email: 'outsider-grant@test.com',
-        }),
+        },
       );
       const asOutsider = t.withIdentity({subject: outsiderId});
 
@@ -280,9 +253,7 @@ describe('community_admins', () => {
         organizerId: orgId,
       });
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       const result = await asAdmin.mutation(api.communities.admins.grant, {
         userId: regularUserId,
@@ -290,9 +261,7 @@ describe('community_admins', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
 
       const admins = await asAdmin.query(
@@ -304,16 +273,10 @@ describe('community_admins', () => {
       expect(admins).toHaveLength(1);
     });
 
-    it('partial-state recovery: target has community_admin role but not member — grant re-adds member and writes member_repair audit (not grant)', async () => {
+    it('partial-state recovery: target has community_admin role but not member — grant re-adds member', async () => {
       // Regression: if a prior grant assigned the role but the member relation was
       // lost (e.g., manual membership removal, interrupted prior call), a repeat
       // grant must proceed and reinstate the member edge rather than short-circuit.
-      //
-      // Bug fix: previously this path wrote a community_admin.grant audit-log entry
-      // even though the role was not newly granted — misleading operators into
-      // thinking a new admin was created. The repair path now writes a distinct
-      // community_admin.member_repair action so the audit trail reflects what
-      // actually happened.
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
@@ -325,10 +288,6 @@ describe('community_admins', () => {
         }),
       );
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-
       await asAdmin.mutation(api.communities.admins.grant, {
         userId: regularUserId,
         organizerId: orgId,
@@ -338,16 +297,6 @@ describe('community_admins', () => {
         getCommunityMembers(ctx, orgId),
       );
       expect(members.map((m) => m._id)).toContain(regularUserId);
-
-      // Repair path writes a distinct member_repair audit entry — NOT a grant.
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-      const newLogs = logsAfter.slice(logsBefore.length);
-      expect(newLogs).toHaveLength(1);
-      expect(newLogs[0].action).toBe('community_admin.member_repair');
-      expect(newLogs[0].adminId).toBe(rootAdminId);
-      expect(newLogs[0].organizerId).toBe(orgId);
     });
 
     it('grant grants role when member already exists (member-only → admin promotion)', async () => {
@@ -362,9 +311,7 @@ describe('community_admins', () => {
         }),
       );
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       await asAdmin.mutation(api.communities.admins.grant, {
         userId: regularUserId,
@@ -372,12 +319,10 @@ describe('community_admins', () => {
       });
 
       // Role was added — audit log should record the grant.
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter.length).toBe(logsBefore.length + 1);
       const grantLogs = logsAfter.filter(
-        (log) => log.action === 'community_admin.grant',
+        (log) => log.type === 'community_admin.grant',
       );
       expect(grantLogs).toHaveLength(1);
 
@@ -420,14 +365,14 @@ describe('community_admins', () => {
     it('leaves a pending application unchanged', async () => {
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
 
-      const applicationId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup requires specific application state not achievable via seedApplication
-        ctx.db.insert('applications', {
+      const applicationId = await t.mutation(
+        api.testing.applications.seedApplication,
+        {
           userId: regularUserId,
           organizerId: orgId,
           status: 'pending',
           answers: {q1: 'yes'},
-        }),
+        },
       );
 
       const asAdmin = t.withIdentity({subject: rootAdminId});
@@ -629,14 +574,13 @@ describe('community_admins', () => {
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
       // Create Org B with an admin
-      const orgB = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        insertOrganizer(ctx, {name: 'Org B'}),
-      );
-      const orgBAdmin = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Org B Admin', email: 'b@test.com'}),
-      );
+      const orgB = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Org B',
+      });
+      const orgBAdmin = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Org B Admin',
+        email: 'b@test.com',
+      });
       await asAdmin.mutation(api.communities.admins.grant, {
         userId: orgBAdmin,
         organizerId: orgB,
@@ -648,10 +592,10 @@ describe('community_admins', () => {
       });
 
       // Create Org A admin
-      const orgAAdmin = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Org A Admin', email: 'a@test.com'}),
-      );
+      const orgAAdmin = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Org A Admin',
+        email: 'a@test.com',
+      });
       await asAdmin.mutation(api.communities.admins.grant, {
         userId: orgAAdmin,
         organizerId: orgId,
@@ -681,24 +625,17 @@ describe('community_admins', () => {
         organizerId: orgId,
       });
 
-      // Clear audit logs from grants
-      await t.run(async (ctx) => {
-        const logs = await ctx.db.query('adminAuditLogs').collect();
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- cleanup of test data; no production delete mutation for this entity
-        for (const log of logs) await ctx.db.delete(log._id);
-      });
-
       await asAdmin.mutation(api.communities.admins.revoke, {
         userId: regularUserId,
         organizerId: orgId,
       });
 
-      const logs = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-      expect(logs).toHaveLength(1);
-      expect(logs[0].action).toBe('community_admin.revoke');
-      expect(logs[0].organizerId).toBe(orgId);
+      const logs = await t.run(async (ctx) => auditLog.list(ctx, orgId));
+      expect(logs.map((log) => log.type)).toEqual([
+        'community_admin.revoke',
+        'community_admin.grant',
+        'community_admin.grant',
+      ]);
     });
 
     it('leaves user.roles untouched when other assignments remain', async () => {
@@ -706,10 +643,9 @@ describe('community_admins', () => {
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
       // Create a second org
-      const orgB = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        insertOrganizer(ctx, {name: 'Org B'}),
-      );
+      const orgB = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Org B',
+      });
 
       // Grant regularUser as admin of BOTH orgs
       await asAdmin.mutation(api.communities.admins.grant, {
@@ -757,12 +693,12 @@ describe('community_admins', () => {
       // not hold the role vs. a FORBIDDEN throw when they do.
       const {t, orgId, regularUserId} = await setupTestData();
 
-      const outsiderId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const outsiderId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Outsider',
           email: 'outsider-revoke@test.com',
-        }),
+        },
       );
       const asOutsider = t.withIdentity({subject: outsiderId});
 
@@ -778,9 +714,7 @@ describe('community_admins', () => {
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       // regularUserId has never been granted; revoke should be a no-op.
       const result = await asAdmin.mutation(api.communities.admins.revoke, {
@@ -789,9 +723,7 @@ describe('community_admins', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
     });
   });
@@ -799,25 +731,24 @@ describe('community_admins', () => {
   describe('community_admins.revoke — notification preference cleanup', () => {
     it('deletes adminNotificationPreferences row when admin is revoked', async () => {
       const t = convexTest();
-      const rootAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Root'}),
+      const rootAdminId = await t.mutation(
+        api.testing.users.seedEmaillessUser,
+        {name: 'Root'},
       );
       await t.run(async (ctx) =>
         authz.assignRole(ctx, rootAdminId, 'root_admin'),
       );
-      const adminUserId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Admin'}),
+      const adminUserId = await t.mutation(
+        api.testing.users.seedEmaillessUser,
+        {name: 'Admin'},
       );
-      const secondAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Second Admin'}),
+      const secondAdminId = await t.mutation(
+        api.testing.users.seedEmaillessUser,
+        {name: 'Second Admin'},
       );
-      const orgId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        insertOrganizer(ctx, {name: 'Community'}),
-      );
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Community',
+      });
       const asRoot = t.withIdentity({subject: rootAdminId});
       await asRoot.mutation(api.communities.admins.grant, {
         userId: adminUserId,
@@ -827,14 +758,11 @@ describe('community_admins', () => {
         userId: secondAdminId,
         organizerId: orgId,
       });
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seeding notification preference for revocation test; seedAdminNotificationPreference not used to keep test focused
-        await ctx.db.insert('adminNotificationPreferences', {
-          userId: adminUserId,
-          organizerId: orgId,
-          mode: 'all',
-          digestHour: 9,
-        });
+      await t.mutation(api.testing.admin.seedAdminNotificationPreference, {
+        userId: adminUserId,
+        organizerId: orgId,
+        mode: 'all',
+        digestHour: 9,
       });
 
       await asRoot.mutation(api.communities.admins.revoke, {
@@ -881,10 +809,9 @@ describe('community_admins', () => {
         organizerId: orgId,
       });
 
-      const orgB = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        insertOrganizer(ctx, {name: 'Org B'}),
-      );
+      const orgB = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Org B',
+      });
 
       const asCommAdmin = t.withIdentity({subject: regularUserId});
       await expect(
@@ -953,10 +880,9 @@ describe('community_admins', () => {
 
     it('returns all organizer IDs for root admin', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      const org2Id = await t.run(async (ctx) =>
-        insertOrganizer(ctx, {name: 'Other Crew'}),
-      );
+      const org2Id = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Other Crew',
+      });
 
       const asRootAdmin = t.withIdentity({subject: rootAdminId});
       const result = await asRootAdmin.query(
@@ -972,9 +898,9 @@ describe('community_admins', () => {
   describe('isMemberOf', () => {
     it('returns false for unassigned user', async () => {
       const {t, orgId} = await setupTestData();
-      const unassignedId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Outsider', email: 'outsider@test.com'}),
+      const unassignedId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Outsider', email: 'outsider@test.com'},
       );
       const asUnassigned = t.withIdentity({subject: unassignedId});
       const result = await asUnassigned.query(
@@ -986,10 +912,9 @@ describe('community_admins', () => {
 
     it('returns false for root admin without junction row', async () => {
       const {t, rootAdminId} = await setupTestData();
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      const org2Id = await t.run(async (ctx) =>
-        insertOrganizer(ctx, {name: 'Other Crew'}),
-      );
+      const org2Id = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Other Crew',
+      });
       const asRootAdmin = t.withIdentity({subject: rootAdminId});
       const result = await asRootAdmin.query(
         api.communities.admins.isMemberOf,

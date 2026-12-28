@@ -190,62 +190,77 @@ export declare const api: {
         "query",
         "public",
         {
+          excludeStatus?: "pending" | "approved" | "rejected" | "revoked";
           organizerId?: Id<"organizers">;
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
           status?: "pending" | "approved" | "rejected" | "revoked";
         },
-        Array<{
-          _creationTime: number;
-          _id: Id<"applications">;
-          answers: Record<string, string | Array<string> | boolean | number>;
-          denyReason?: string;
-          organizer: {
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
             _creationTime: number;
-            _id: Id<"organizers">;
-            contactInfo?: string;
-            email?: string;
-            name: string;
-            vettingQuestions?: Array<{
-              id: string;
-              options?: Array<string>;
-              question: string;
-              required: boolean;
-              type: "text" | "long_text" | "boolean" | "select" | "checkbox";
-            }>;
-          } | null;
-          organizerId?: Id<"organizers">;
-          processedBy?: Id<"users">;
-          processor: {
-            _creationTime: number;
-            _id: Id<"users">;
-            authEmailVerified?: boolean;
-            betterAuthUserId?: string;
-            email?: string;
-            emailVerificationTime?: number;
-            globalMarketingOptOut?: boolean;
-            image?: string;
-            name?: string;
-            pendingEmail?: string;
-            socialSignupCompletionRequired?: boolean;
-            termsAcceptedAt?: number;
-          } | null;
-          reason?: string;
-          status: "pending" | "approved" | "rejected" | "revoked";
-          user: {
-            _creationTime: number;
-            _id: Id<"users">;
-            authEmailVerified?: boolean;
-            betterAuthUserId?: string;
-            email?: string;
-            emailVerificationTime?: number;
-            globalMarketingOptOut?: boolean;
-            image?: string;
-            name?: string;
-            pendingEmail?: string;
-            socialSignupCompletionRequired?: boolean;
-            termsAcceptedAt?: number;
-          } | null;
-          userId: Id<"users">;
-        }>
+            _id: Id<"applications">;
+            answers: Record<string, string | Array<string> | boolean | number>;
+            denyReason?: string;
+            organizer: {
+              _creationTime: number;
+              _id: Id<"organizers">;
+              contactInfo?: string;
+              email?: string;
+              name: string;
+              vettingQuestions?: Array<{
+                id: string;
+                options?: Array<string>;
+                question: string;
+                required: boolean;
+                type: "text" | "long_text" | "boolean" | "select" | "checkbox";
+              }>;
+            } | null;
+            organizerId?: Id<"organizers">;
+            processedBy?: Id<"users">;
+            processor: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            } | null;
+            reason?: string;
+            status: "pending" | "approved" | "rejected" | "revoked";
+            user: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            } | null;
+            userId: Id<"users">;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
       >;
       reinstate: FunctionReference<
         "mutation",
@@ -272,6 +287,73 @@ export declare const api: {
         "public",
         { applicationId: Id<"applications">; reason?: string },
         null
+      >;
+      search: FunctionReference<
+        "query",
+        "public",
+        {
+          excludeStatus?: "pending" | "approved" | "rejected" | "revoked";
+          limit?: number;
+          organizerId?: Id<"organizers">;
+          searchTerm: string;
+          status?: "pending" | "approved" | "rejected" | "revoked";
+        },
+        {
+          results: Array<{
+            _creationTime: number;
+            _id: Id<"applications">;
+            answers: Record<string, string | Array<string> | boolean | number>;
+            denyReason?: string;
+            organizer: {
+              _creationTime: number;
+              _id: Id<"organizers">;
+              contactInfo?: string;
+              email?: string;
+              name: string;
+              vettingQuestions?: Array<{
+                id: string;
+                options?: Array<string>;
+                question: string;
+                required: boolean;
+                type: "text" | "long_text" | "boolean" | "select" | "checkbox";
+              }>;
+            } | null;
+            organizerId?: Id<"organizers">;
+            processedBy?: Id<"users">;
+            processor: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            } | null;
+            reason?: string;
+            status: "pending" | "approved" | "rejected" | "revoked";
+            user: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            } | null;
+            userId: Id<"users">;
+          }>;
+          searchCapped: boolean;
+        }
       >;
       submit: FunctionReference<
         "mutation",
@@ -412,16 +494,6 @@ export declare const api: {
           "query",
           "public",
           {
-            actionCategory?:
-              | "event"
-              | "application"
-              | "check-in"
-              | "payment"
-              | "trust-link"
-              | "role"
-              | "magic-link"
-              | "account"
-              | "email";
             organizerId: Id<"organizers">;
             paginationOpts: {
               cursor: string | null;
@@ -437,92 +509,11 @@ export declare const api: {
             continueCursor: string;
             isDone: boolean;
             page: Array<{
-              _creationTime: number;
-              _id: Id<"adminAuditLogs">;
-              action:
-                | "account.email_change.cancelled"
-                | "account.email_change.completed"
-                | "account.email_change.failed"
-                | "account.email_change.requested"
-                | "account.email_change.verification_queued"
-                | "account.password.created"
-                | "account.provider.linked"
-                | "account.provider.unlinked"
-                | "admin_invite.cancel"
-                | "admin_invite.create"
-                | "admin_invite.redeem"
-                | "application.reinstate"
-                | "application.review"
-                | "application.revoke"
-                | "auth.social_signin.blocked"
-                | "auth.social_signin.linked_existing"
-                | "auth.social_signup.completed"
-                | "auth_sync.backfill.collision"
-                | "auth_sync.backfill.linked"
-                | "auth_sync.backfill.skipped"
-                | "community_admin.grant"
-                | "community_admin.member_repair"
-                | "community_admin.revoke"
-                | "community_scanner.grant"
-                | "community_scanner.revoke"
-                | "event.broadcast-email.send.all_holders"
-                | "event.create"
-                | "event.delete"
-                | "event.management.view"
-                | "event.marketing-email.auto-cancelled"
-                | "event.organizer_reassign.from"
-                | "event.organizer_reassign.to"
-                | "event.reminder-email.send.approved_no_ticket"
-                | "event_roster_exported"
-                | "event.update"
-                | "guest.add"
-                | "guest.check-in"
-                | "guest.import"
-                | "guest.update"
-                | "imported_tickets.import"
-                | "imported_tickets.remove"
-                | "imported_tickets.batch_remove"
-                | "imported_tickets.redact"
-                | "imported_tickets.check-in"
-                | "magic_link.create"
-                | "magic_link.delete"
-                | "magic_link.disable"
-                | "magic_link.pause"
-                | "magic_link.redemption"
-                | "magic_link.resume"
-                | "marketing_email.cancelled"
-                | "marketing_email.scheduled"
-                | "marketing_email.sent"
-                | "organizer.cascadeUnpublishEvents"
-                | "organizer.cleanupOrphanedAnswers"
-                | "organizer.setPlatformOrganizer:false"
-                | "organizer.setPlatformOrganizer:true"
-                | "organizer.update"
-                | "payment.force-refund-all"
-                | "payment.refund"
-                | "ticket.check-in"
-                | "ticket.check-in.revert"
-                | "ticket.refund"
-                | "trust_link_cascade_deleted"
-                | "trust_link_created"
-                | "trust_link_paused"
-                | "trust_link_resumed"
-                | "trust_link_revoked"
-                | "user.revoke"
-                | "vetting.reminder-email.send.no_application"
-                | "event.organizer_reassign.from"
-                | "event.organizer_reassign.to";
-              adminName: string;
-              applicationId?: Id<"applications">;
-              applicationUserName?: string;
-              deletedEventName?: string;
+              _id: string;
+              actorName: string;
+              createdAt: number;
               eventId?: Id<"events">;
-              eventName?: string;
-              magicLinkLabel?: string;
-              reason?: string;
-              source?: string;
-              targetUserName?: string;
-              trustLinkLabel?: string;
+              summary: string;
             }>;
             pageStatus?: "SplitRecommended" | "SplitRequired" | null;
             splitCursor?: string | null;
@@ -792,12 +783,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -832,13 +821,16 @@ export declare const api: {
         "query",
         "public",
         { organizerId: Id<"organizers">; searchTerm: string },
-        Array<{
-          _id: Id<"users">;
-          displayName: string;
-          email?: string;
-          organizerId: Id<"organizers">;
-          userId: Id<"users">;
-        }>
+        {
+          results: Array<{
+            _id: Id<"users">;
+            displayName: string;
+            email?: string;
+            organizerId: Id<"organizers">;
+            userId: Id<"users">;
+          }>;
+          searchCapped: boolean;
+        }
       >;
     };
     trust_links: {
@@ -873,6 +865,12 @@ export declare const api: {
           viaOrganizerId?: Id<"organizers">;
           viaOrganizerName?: string;
         }>
+      >;
+      hasOutgoing: FunctionReference<
+        "query",
+        "public",
+        { organizerId: Id<"organizers"> },
+        boolean
       >;
       list: FunctionReference<
         "query",
@@ -1302,8 +1300,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1346,7 +1343,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           status: "draft" | "published" | "cancelled";
           ticketTiers: Array<{
             description?: string;
@@ -1389,8 +1386,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1439,8 +1435,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1504,8 +1499,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1591,7 +1585,7 @@ export declare const api: {
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
             paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1682,7 +1676,7 @@ export declare const api: {
           location?: string | null;
           maxTicketsPerUser?: number | null;
           organizerId?: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status?: "draft" | "published" | "cancelled";
@@ -1722,8 +1716,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1787,7 +1780,6 @@ export declare const api: {
           date: string;
           description?: string;
           endDate?: string;
-          guestCount: number;
           inventoryId?: Id<"event_inventory">;
           isPlatformOrganizer: boolean;
           lastCheckInAt?: number | null;
@@ -1804,8 +1796,7 @@ export declare const api: {
           } | null;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1985,12 +1976,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -2037,12 +2026,10 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             posterUrl: string | null;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            soldCount?: number;
             status: "draft" | "published" | "cancelled";
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
@@ -2089,12 +2076,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -2121,15 +2106,34 @@ export declare const api: {
       >;
     };
     reminders: {
-      getTicketReminderAudience: FunctionReference<
+      getLatestTicketReminder: FunctionReference<
         "query",
         "public",
         { eventId: Id<"events"> },
         {
+          _id: Id<"ticketReminderSends">;
+          recipientCount: number;
+          sentAt: number;
+          status: "sending" | "sent" | "partial";
+          subject: string;
+        } | null
+      >;
+      getTicketReminderAudience: FunctionReference<
+        "action",
+        "public",
+        { eventId: Id<"events"> },
+        {
+          missedCount: number;
           missingOrganizer: boolean;
           recipientCount: number;
           segment: "approved_no_ticket";
         }
+      >;
+      retryTicketPurchaseReminder: FunctionReference<
+        "mutation",
+        "public",
+        { sendId: Id<"ticketReminderSends"> },
+        null
       >;
       sendTicketPurchaseReminder: FunctionReference<
         "mutation",
@@ -2140,7 +2144,7 @@ export declare const api: {
           message: string;
           subject: string;
         },
-        { recipientCount: number; segment: "approved_no_ticket" }
+        { outcome: "started" | "duplicate"; segment: "approved_no_ticket" }
       >;
     };
   };
@@ -2179,11 +2183,13 @@ export declare const api: {
         { eventId: Id<"events"> },
         {
           _id: Id<"eventMarketingEmails">;
+          failedBatchCount?: number;
+          lastFailureError?: string;
           lastSent: null | { recipientCount?: number; sentAt: number };
           recipientCount?: number;
           scheduledFor: number;
           sentAt?: number;
-          status: "scheduled" | "sent" | "cancelled";
+          status: "scheduled" | "sending" | "sent" | "partial" | "cancelled";
           totalClickCount: number;
           totalOpenCount: number;
           uniqueClickCount: number;
@@ -2192,7 +2198,7 @@ export declare const api: {
       >;
       getGlobalOptOutStatus: FunctionReference<"query", "public", {}, boolean>;
       getRecipientCount: FunctionReference<
-        "query",
+        "action",
         "public",
         {
           audienceScope?: "community" | "community_and_trusted";
@@ -2571,6 +2577,36 @@ export declare const api: {
         }
       >;
     };
+    stats: {
+      getPlatformStats: FunctionReference<
+        "query",
+        "public",
+        { weeksEndAt: number },
+        {
+          activeTickets: number;
+          draftCommunities: number;
+          total: {
+            communities: number;
+            events: number;
+            grossCents: number;
+            people: number;
+            platformFeeCents: number;
+            refundedCents: number;
+            ticketsSold: number;
+          };
+          upcomingEvents: number;
+          weeks: Array<{
+            communities: number;
+            events: number;
+            grossCents: number;
+            people: number;
+            platformFeeCents: number;
+            refundedCents: number;
+            ticketsSold: number;
+          }>;
+        }
+      >;
+    };
   };
   seed: {
     actions: {
@@ -2628,11 +2664,11 @@ export declare const api: {
           };
           nomiId: Id<"users">;
           posterIds?: {
-            concreteWax: string;
-            lowFrequency: string;
-            nightMarket: string;
-            rooftopListening: string;
-            springFundraiser: string;
+            concreteWax: Id<"_storage">;
+            lowFrequency: Id<"_storage">;
+            nightMarket: Id<"_storage">;
+            rooftopListening: Id<"_storage">;
+            springFundraiser: Id<"_storage">;
           };
           seedToken: string;
           stripeAccountLot45?: string;
@@ -2702,28 +2738,6 @@ export declare const api: {
           organizerCreated: boolean;
           organizerId: Id<"organizers">;
         }
-      >;
-    };
-  };
-  storage: {
-    files: {
-      confirmUpload: FunctionReference<
-        "action",
-        "public",
-        { mimeType: string; storageId: Id<"_storage"> },
-        {
-          error?: string;
-          storageId?: Id<"_storage">;
-          url?: string;
-          valid: boolean;
-        }
-      >;
-      generateUploadUrl: FunctionReference<"mutation", "public", {}, string>;
-      validateUpload: FunctionReference<
-        "mutation",
-        "public",
-        { fileName: string; fileSize: number; mimeType: string },
-        { error?: string; valid: boolean }
       >;
     };
   };
@@ -2809,6 +2823,12 @@ export declare const api: {
       >;
     };
     applications: {
+      deleteApplication: FunctionReference<
+        "mutation",
+        "public",
+        { applicationId: Id<"applications"> },
+        null
+      >;
       seedApplication: FunctionReference<
         "mutation",
         "public",
@@ -2900,7 +2920,12 @@ export declare const api: {
       seedOrganizerNoVetting: FunctionReference<
         "mutation",
         "public",
-        { name: string },
+        {
+          email?: string;
+          isPublicDirectory?: boolean;
+          name: string;
+          omitStatus?: boolean;
+        },
         Id<"organizers">
       >;
       seedOrganizerStatusDirect: FunctionReference<
@@ -2927,11 +2952,11 @@ export declare const api: {
           };
           nomiId: Id<"users">;
           posterIds?: {
-            concreteWax: string;
-            lowFrequency: string;
-            nightMarket: string;
-            rooftopListening: string;
-            springFundraiser: string;
+            concreteWax: Id<"_storage">;
+            lowFrequency: Id<"_storage">;
+            nightMarket: Id<"_storage">;
+            rooftopListening: Id<"_storage">;
+            springFundraiser: Id<"_storage">;
           };
           stripeAccountLot45?: string;
           stripeAccountLot45Status?: {
@@ -3038,8 +3063,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status: "draft" | "published" | "cancelled";
@@ -3065,6 +3089,18 @@ export declare const api: {
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
         } | null
+      >;
+      overrideCheckedInBaseline: FunctionReference<
+        "mutation",
+        "public",
+        { checkedInCount: number; eventId: Id<"events"> },
+        null
+      >;
+      overrideEventDates: FunctionReference<
+        "mutation",
+        "public",
+        { date?: string; endDate?: string; eventId: Id<"events"> },
+        null
       >;
       overrideInventoryCounts: FunctionReference<
         "mutation",
@@ -3094,7 +3130,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -3128,6 +3164,19 @@ export declare const api: {
         },
         Id<"events">
       >;
+      seedEventBroadcast: FunctionReference<
+        "mutation",
+        "public",
+        {
+          adminId: Id<"users">;
+          eventId: Id<"events">;
+          message: string;
+          recipientCount: number;
+          sentAt?: number;
+          subject: string;
+        },
+        Id<"eventBroadcasts">
+      >;
       seedEventsBatch: FunctionReference<
         "mutation",
         "public",
@@ -3140,7 +3189,7 @@ export declare const api: {
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
             paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -3215,8 +3264,20 @@ export declare const api: {
         },
         Id<"events">
       >;
+      setResaleEnabled: FunctionReference<
+        "mutation",
+        "public",
+        { eventId: Id<"events">; resaleEnabled: boolean },
+        null
+      >;
     };
     guest_sessions: {
+      deleteGuestSessionLeavingReferences: FunctionReference<
+        "mutation",
+        "public",
+        { sessionId: Id<"guest_sessions"> },
+        null
+      >;
       getGuestSessionByEmail: FunctionReference<
         "query",
         "public",
@@ -3267,6 +3328,14 @@ export declare const api: {
         Id<"guests">
       >;
     };
+    images: {
+      seedImage: FunctionReference<
+        "mutation",
+        "public",
+        { contentType?: string; uploaderUserId?: Id<"users"> },
+        Id<"_storage">
+      >;
+    };
     magic_links: {
       seedMagicLink: FunctionReference<
         "mutation",
@@ -3292,6 +3361,12 @@ export declare const api: {
         },
         Id<"magic_link_redemption_log">
       >;
+      seedRedemptionWithoutOrganizer: FunctionReference<
+        "mutation",
+        "public",
+        { magicLinkId: Id<"magic_links">; userId: Id<"users"> },
+        Id<"magic_link_redemption_log">
+      >;
     };
     marketing: {
       seedAddressMarketingPreference: FunctionReference<
@@ -3304,6 +3379,40 @@ export declare const api: {
           unsubToken: string;
         },
         Id<"emailAddressMarketingPreferences">
+      >;
+      seedEventMarketingEmail: FunctionReference<
+        "mutation",
+        "public",
+        {
+          adminId: Id<"users">;
+          audienceScope?: "community" | "community_and_trusted";
+          eventId: Id<"events">;
+          recipientCount?: number;
+          scheduledFor: number;
+          sentAt?: number;
+          status: "scheduled" | "sending" | "sent" | "partial" | "cancelled";
+        },
+        Id<"eventMarketingEmails">
+      >;
+      seedLegacyMarketingDelivery: FunctionReference<
+        "mutation",
+        "public",
+        {
+          clickCount: number;
+          clickToken: string;
+          clickedAt?: number;
+          eventId: Id<"events">;
+          eventMarketingEmailId: Id<"eventMarketingEmails">;
+          openCount: number;
+          openToken: string;
+          openedAt?: number;
+          organizerId: Id<"organizers">;
+          recipient: string;
+          sentAt: number;
+          targetUrl: string;
+          userId: Id<"users">;
+        },
+        Id<"marketingEmailDeliveries">
       >;
       seedMarketingPreference: FunctionReference<
         "mutation",
@@ -3318,6 +3427,26 @@ export declare const api: {
       >;
     };
     orders: {
+      overrideOrder: FunctionReference<
+        "mutation",
+        "public",
+        {
+          connectedAccountId?: string;
+          expiresAt?: number;
+          orderId: Id<"ticket_orders">;
+          quantity?: number;
+          stripeCheckoutSessionId?: string;
+          stripeCheckoutSessionState?: "needs_review";
+          stripePaymentIntentId?: null;
+        },
+        null
+      >;
+      overridePaidOrderTotal: FunctionReference<
+        "mutation",
+        "public",
+        { amountCents: number; orderId: Id<"ticket_orders"> },
+        null
+      >;
       seedPayment: FunctionReference<
         "mutation",
         "public",
@@ -3395,6 +3524,12 @@ export declare const api: {
       >;
     };
     tickets: {
+      deleteTicketLeavingReferences: FunctionReference<
+        "mutation",
+        "public",
+        { ticketId: Id<"tickets"> },
+        null
+      >;
       seedGuestTicketWithoutOrder: FunctionReference<
         "mutation",
         "public",
@@ -3478,12 +3613,19 @@ export declare const api: {
           authEmailVerified?: boolean;
           betterAuthUserId?: string;
           email: string;
+          emailVerificationTime?: number;
           isRootAdmin?: boolean;
           name: string;
           socialSignupCompletionRequired?: boolean;
           termsAcceptedAt?: number;
         },
         Id<"users">
+      >;
+      deleteUserLeavingReferences: FunctionReference<
+        "mutation",
+        "public",
+        { userId: Id<"users"> },
+        null
       >;
       getByEmail: FunctionReference<
         "query",
@@ -3539,6 +3681,28 @@ export declare const api: {
         "mutation",
         "public",
         { name: string },
+        Id<"users">
+      >;
+      seedUsersBatch: FunctionReference<
+        "mutation",
+        "public",
+        { users: Array<{ email?: string; name?: string }> },
+        Array<Id<"users">>
+      >;
+      seedUserWithLegacyEmailChange: FunctionReference<
+        "mutation",
+        "public",
+        {
+          authEmailVerified?: boolean;
+          betterAuthUserId?: string;
+          email: string;
+          emailChangeToken: string;
+          emailChangeTokenExpiry: number;
+          emailVerificationTime?: number;
+          image?: string;
+          name: string;
+          pendingEmail?: string;
+        },
         Id<"users">
       >;
       setRootAdminStatus: FunctionReference<
@@ -3635,8 +3799,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -3800,25 +3963,16 @@ export declare const api: {
             maximumRowsRead?: number;
             numItems: number;
           };
-          search?: string;
+          source?: "ours" | "shared";
+          trustedOrganizerId?: Id<"organizers">;
         },
         {
           continueCursor: string;
           isDone: boolean;
           page: Array<{
             application: {
-              _creationTime: number;
               _id: Id<"applications">;
-              answers: Record<
-                string,
-                string | Array<string> | boolean | number
-              >;
-              denyReason?: string;
-              organizerId?: Id<"organizers">;
-              processedBy?: Id<"users">;
-              reason?: string;
               status: "pending" | "approved" | "rejected" | "revoked";
-              userId: Id<"users">;
             } | null;
             communityAccessSource?:
               | "approved_application"
@@ -3849,6 +4003,46 @@ export declare const api: {
         "public",
         { organizerId: Id<"organizers">; userId: Id<"users"> },
         null
+      >;
+      searchMembers: FunctionReference<
+        "query",
+        "public",
+        {
+          organizerId: Id<"organizers">;
+          search: string;
+          source?: "ours" | "shared";
+          trustedOrganizerId?: Id<"organizers">;
+        },
+        {
+          results: Array<{
+            application: {
+              _id: Id<"applications">;
+              status: "pending" | "approved" | "rejected" | "revoked";
+            } | null;
+            communityAccessSource?:
+              | "approved_application"
+              | "magic_link"
+              | "direct_member"
+              | "shared";
+            isCommunityAdmin?: boolean;
+            trustedViaOrganizerName?: string;
+            user: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            };
+          }>;
+          searchCapped: boolean;
+        }
       >;
       setDefaultCommunityAdminOrganizer: FunctionReference<
         "mutation",
@@ -3903,7 +4097,7 @@ export declare const internal: {
       backfillAuthUserLinks: FunctionReference<
         "mutation",
         "internal",
-        { actorUserId?: Id<"users">; cursor?: string | null },
+        { cursor?: string | null },
         {
           collisionSample: Array<string>;
           collisions: number;
@@ -3966,153 +4160,32 @@ export declare const internal: {
           website?: string;
         }>
       >;
-      users: {
-        propagateMembershipChangeToTrustingOrganizersInternal: FunctionReference<
-          "mutation",
-          "internal",
-          {
-            organizerId: Id<"organizers">;
-            paginationOpts?: {
-              cursor: string | null;
-              endCursor?: string | null;
-              id?: number;
-              maximumBytesRead?: number;
-              maximumRowsRead?: number;
-              numItems: number;
-            };
-            userId: Id<"users">;
-          },
-          {
-            continueCursor: string;
-            isDone: boolean;
-            processedOrganizers: number;
-          }
-        >;
-        runOrganizerDirectoryRebuildInternal: FunctionReference<
-          "mutation",
-          "internal",
-          { organizerId: Id<"organizers"> },
-          {
-            continueCursor: string;
-            isDone: boolean;
-            processedUsers: number;
-            restarted: boolean;
-          }
-        >;
-      };
     };
     management: {
       audit: {
-        cleanupOldAuditLogs: FunctionReference<
-          "mutation",
+        configureRetention: FunctionReference<"mutation", "internal", {}, null>;
+      };
+      audit_backfill: {
+        exportPage: FunctionReference<
+          "query",
           "internal",
-          { cutoffTimestamp?: number },
-          number
-        >;
-        logAdminAccess: FunctionReference<
-          "mutation",
-          "internal",
+          { cursor: string | null; since: number },
           {
-            action:
-              | "account.email_change.cancelled"
-              | "account.email_change.completed"
-              | "account.email_change.failed"
-              | "account.email_change.requested"
-              | "account.email_change.verification_queued"
-              | "account.password.created"
-              | "account.provider.linked"
-              | "account.provider.unlinked"
-              | "admin_invite.cancel"
-              | "admin_invite.create"
-              | "admin_invite.redeem"
-              | "application.reinstate"
-              | "application.review"
-              | "application.revoke"
-              | "auth.social_signin.blocked"
-              | "auth.social_signin.linked_existing"
-              | "auth.social_signup.completed"
-              | "auth_sync.backfill.collision"
-              | "auth_sync.backfill.linked"
-              | "auth_sync.backfill.skipped"
-              | "community_admin.grant"
-              | "community_admin.member_repair"
-              | "community_admin.revoke"
-              | "community_scanner.grant"
-              | "community_scanner.revoke"
-              | "event.broadcast-email.send.all_holders"
-              | "event.create"
-              | "event.delete"
-              | "event.management.view"
-              | "event.marketing-email.auto-cancelled"
-              | "event.organizer_reassign.from"
-              | "event.organizer_reassign.to"
-              | "event.reminder-email.send.approved_no_ticket"
-              | "event_roster_exported"
-              | "event.update"
-              | "guest.add"
-              | "guest.check-in"
-              | "guest.import"
-              | "guest.update"
-              | "imported_tickets.import"
-              | "imported_tickets.remove"
-              | "imported_tickets.batch_remove"
-              | "imported_tickets.redact"
-              | "imported_tickets.check-in"
-              | "magic_link.create"
-              | "magic_link.delete"
-              | "magic_link.disable"
-              | "magic_link.pause"
-              | "magic_link.redemption"
-              | "magic_link.resume"
-              | "marketing_email.cancelled"
-              | "marketing_email.scheduled"
-              | "marketing_email.sent"
-              | "organizer.cascadeUnpublishEvents"
-              | "organizer.cleanupOrphanedAnswers"
-              | "organizer.setPlatformOrganizer:false"
-              | "organizer.setPlatformOrganizer:true"
-              | "organizer.update"
-              | "payment.force-refund-all"
-              | "payment.refund"
-              | "ticket.check-in"
-              | "ticket.check-in.revert"
-              | "ticket.refund"
-              | "trust_link_cascade_deleted"
-              | "trust_link_created"
-              | "trust_link_paused"
-              | "trust_link_resumed"
-              | "trust_link_revoked"
-              | "user.revoke"
-              | "vetting.reminder-email.send.no_application"
-              | "event.organizer_reassign.from"
-              | "event.organizer_reassign.to";
-            adminId: Id<"users">;
-            applicationId?: Id<"applications">;
-            eventId?: Id<"events">;
-            ipAddress?: string;
-            organizerId?: Id<"organizers">;
-            source?: string;
-            targetUserId?: Id<"users">;
-            userAgent?: string;
-          },
-          null
-        >;
-        recordCheckIn: FunctionReference<
-          "mutation",
-          "internal",
-          {
-            action:
-              | "ticket.check-in"
-              | "guest.check-in"
-              | "imported_tickets.check-in";
-            adminId: Id<"users">;
-            eventId?: Id<"events">;
-            ipAddress?: string;
-            organizerId?: Id<"organizers">;
-            source?: string;
-            userAgent?: string;
-          },
-          null
+            continueCursor: string;
+            isDone: boolean;
+            rows: Array<{
+              actorRef: string;
+              createdAt: number;
+              idempotencyKey: string;
+              metadata: {
+                actorName: string;
+                eventId?: Id<"events">;
+                summary: string;
+              };
+              subjectRef: string;
+              type: string;
+            }>;
+          }
         >;
       };
     };
@@ -4617,8 +4690,7 @@ export declare const internal: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status: "draft" | "published" | "cancelled";
@@ -4675,7 +4747,6 @@ export declare const internal: {
           location?: string;
           organizerId?: Id<"organizers"> | null;
           posterUrl: string | null;
-          soldCount: number;
           soldOutTierIds?: Array<string>;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -4699,6 +4770,48 @@ export declare const internal: {
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
         }>
+      >;
+    };
+    reminders: {
+      loadTicketReminderAudiencePage: FunctionReference<
+        "query",
+        "internal",
+        { cursor: string | null; eventId: Id<"events"> },
+        {
+          continueCursor: string;
+          emails: Array<string>;
+          isDone: boolean;
+          missedEmails: Array<string>;
+        }
+      >;
+      onTicketReminderPageFailed: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          context: {
+            actorId: Id<"users">;
+            cursor: string | null;
+            emailedBefore: number;
+            sendId: Id<"ticketReminderSends">;
+          };
+          result:
+            | { kind: "success"; returnValue: null }
+            | { error: string; errorData?: any; kind: "failed" }
+            | { kind: "canceled" };
+          workId: string;
+        },
+        any
+      >;
+      sendTicketReminderPage: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actorId: Id<"users">;
+          cursor: string | null;
+          emailedBefore: number;
+          sendId: Id<"ticketReminderSends">;
+        },
+        null
       >;
     };
   };
@@ -4950,6 +5063,46 @@ export declare const internal: {
       >;
     };
     emails: {
+      deliverAnnouncementPage: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          batchIndex: number;
+          eventId: Id<"events">;
+          eventMarketingEmailId: Id<"eventMarketingEmails">;
+          organizerId: Id<"organizers">;
+          recipients: Array<{
+            email: string;
+            globalMarketingOptOut?: boolean;
+            marketingPreference?: {
+              _id: Id<"marketingEmailPreferences">;
+              organizerId: Id<"organizers">;
+              userId: Id<"users">;
+            };
+            userId: Id<"users">;
+            vettedViaOrganizerIds?: Array<Id<"organizers">>;
+          }>;
+          sentAt: number;
+        },
+        null
+      >;
+      dispatchAnnouncementPage: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          audienceScope?: "community" | "community_and_trusted";
+          batchIndex: number;
+          cursor: string | null;
+          delayMs?: number;
+          eventId: Id<"events">;
+          eventMarketingEmailId: Id<"eventMarketingEmails">;
+          laneIndex: number;
+          organizerId: Id<"organizers">;
+          sentAt: number;
+          trustedOrganizerIds?: Array<Id<"organizers">>;
+        },
+        null
+      >;
       getPreferencesByToken: FunctionReference<
         "query",
         "internal",
@@ -4968,6 +5121,59 @@ export declare const internal: {
           } | null;
         } | null
       >;
+      loadRecipientCountPageInternal: FunctionReference<
+        "query",
+        "internal",
+        {
+          cursor: string | null;
+          hostOrganizerId: Id<"organizers">;
+          lane: "direct" | "trusted";
+          laneOrganizerId: Id<"organizers">;
+          numItems: number;
+        },
+        { continueCursor: string; emails: Array<string>; isDone: boolean }
+      >;
+      onAnnouncementDispatchComplete: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          context: {
+            batchIndex: number;
+            eventId: Id<"events">;
+            eventMarketingEmailId: Id<"eventMarketingEmails">;
+          };
+          result:
+            | { kind: "success"; returnValue: null }
+            | { error: string; errorData?: any; kind: "failed" }
+            | { kind: "canceled" };
+          workId: string;
+        },
+        any
+      >;
+      onAnnouncementPageComplete: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          context: {
+            audienceScope?: "community" | "community_and_trusted";
+            batchIndex: number;
+            eventId: Id<"events">;
+            eventMarketingEmailId: Id<"eventMarketingEmails">;
+            hasMore: boolean;
+            nextCursor: string | null;
+            nextLaneIndex: number;
+            organizerId: Id<"organizers">;
+            sentAt: number;
+            trustedOrganizerIds: Array<Id<"organizers">>;
+          };
+          result:
+            | { kind: "success"; returnValue: null }
+            | { error: string; errorData?: any; kind: "failed" }
+            | { kind: "canceled" };
+          workId: string;
+        },
+        any
+      >;
       recordDeliveryClick: FunctionReference<
         "mutation",
         "internal",
@@ -4979,6 +5185,19 @@ export declare const internal: {
         "internal",
         { token: string },
         boolean
+      >;
+      resolveRecipientCountScopeInternal: FunctionReference<
+        "query",
+        "internal",
+        {
+          audienceScope?: "community" | "community_and_trusted";
+          eventId?: Id<"events">;
+          organizerId?: Id<"organizers">;
+        },
+        {
+          hostOrganizerId: Id<"organizers">;
+          trustedOrganizerIds: Array<Id<"organizers">>;
+        }
       >;
       sendAnnouncement: FunctionReference<
         "mutation",
@@ -5128,6 +5347,20 @@ export declare const internal: {
       },
       any
     >;
+    backfillMagicLinkRedemptionOrganizers: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillMagicLinkTokenDigests: FunctionReference<
       "mutation",
       "internal",
@@ -5170,6 +5403,20 @@ export declare const internal: {
       },
       any
     >;
+    backfillOrganizerMemberCounts: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillUserMarketingUnsubscribeTokenDigests: FunctionReference<
       "mutation",
       "internal",
@@ -5185,6 +5432,48 @@ export declare const internal: {
       any
     >;
     clearLegacyUserEmailChangeTokens: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    clearOrganizerUserDirectory: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    clearOrganizerUserDirectoryMembershipPropagations: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    clearOrganizerUserDirectoryRebuilds: FunctionReference<
       "mutation",
       "internal",
       {
@@ -5261,6 +5550,22 @@ export declare const internal: {
   };
   orders: {
     core: {
+      applyChargeRefunds: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          orderId: Id<"ticket_orders">;
+          refunds: Array<{
+            amountCents: number;
+            connectedAccountNetCents: number;
+            platformFeeCents: number;
+            preferredTicketIds: Array<string>;
+            processorFeeCents: number;
+            stripeRefundId: string;
+          }>;
+        },
+        null
+      >;
       applyExternalRefund: FunctionReference<
         "mutation",
         "internal",
@@ -5276,7 +5581,6 @@ export declare const internal: {
           processorFeeCents?: number;
           refundedAmountCents: number;
           refundedBy?: Id<"users">;
-          stripeEventId?: string;
           stripeRefundId?: string;
           ticketIdsToRefund?: Array<Id<"tickets">>;
         },
@@ -5821,13 +6125,7 @@ export declare const internal: {
         { afterCreationTime?: number; nowMs?: number },
         null
       >;
-      _deleteStoredFile: FunctionReference<
-        "mutation",
-        "internal",
-        { storageId: Id<"_storage"> },
-        null
-      >;
-      _markUploadConfirmed: FunctionReference<
+      _recordImageUpload: FunctionReference<
         "mutation",
         "internal",
         { storageId: Id<"_storage">; uploaderUserId: Id<"users"> },
@@ -5871,6 +6169,7 @@ export declare const internal: {
           paymentIntentId: string;
           reason?: string;
           refundApplicationFee?: boolean;
+          ticketIds?: Array<Id<"tickets">>;
         },
         {
           connectedAccountNetCents?: number;
@@ -6353,7 +6652,9 @@ export declare const components: {
   resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;
   payoutPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"payoutPool">;
   stripePool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"stripePool">;
+  announcementPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"announcementPool">;
   migrations: import("@convex-dev/migrations/_generated/component.js").ComponentApi<"migrations">;
   shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
   authz: import("@djpanda/convex-authz/_generated/component.js").ComponentApi<"authz">;
+  auditLog: import("@vllnt/convex-events/_generated/component.js").ComponentApi<"auditLog">;
 };

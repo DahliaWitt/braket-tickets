@@ -25,8 +25,7 @@ import {
   type MagicLinksListItem,
   type PastMagicLinksListItem,
 } from '../../lib/magic_links/read_models';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 
 export async function validateTokenHandler(
   ctx: QueryCtx,
@@ -56,17 +55,15 @@ export async function createMagicLinkHandler(
   });
 
   const result = await createMagicLink(ctx, actor, args);
+  // Links created without a label get a generated one.
+  const link = await ctx.db.get('magic_links', result.linkId);
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: actorId,
-      action: ADMIN_AUDIT_ACTIONS.MAGIC_LINK_CREATE,
-      organizerId: args.organizerId,
-      magicLinkId: result.linkId,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: args.organizerId,
+    actorId,
+    type: 'magic_link.create',
+    summary: `Created ${inviteLinkName(link?.label)}`,
+  });
 
   return result;
 }
@@ -87,15 +84,16 @@ export async function redeemMagicLinkHandler(
   return redeemMagicLink(ctx, userId, args.token);
 }
 
-const ACTION_TO_AUDIT: Record<
-  MagicLinkStatusAction,
-  (typeof ADMIN_AUDIT_ACTIONS)[keyof typeof ADMIN_AUDIT_ACTIONS]
-> = {
-  pause: ADMIN_AUDIT_ACTIONS.MAGIC_LINK_PAUSE,
-  resume: ADMIN_AUDIT_ACTIONS.MAGIC_LINK_RESUME,
-  disable: ADMIN_AUDIT_ACTIONS.MAGIC_LINK_DISABLE,
-  delete: ADMIN_AUDIT_ACTIONS.MAGIC_LINK_DELETE,
+const STATUS_ACTION_VERB: Record<MagicLinkStatusAction, string> = {
+  pause: 'Paused',
+  resume: 'Resumed',
+  disable: 'Disabled',
+  delete: 'Deleted',
 };
+
+function inviteLinkName(label: string | undefined): string {
+  return label ? `invite link "${label}"` : 'an invite link';
+}
 
 export async function updateMagicLinkStatusHandler(
   ctx: MutationCtx,
@@ -118,16 +116,12 @@ export async function updateMagicLinkStatusHandler(
   const transition = resolveMagicLinkTransition(link.status, args.action);
   await ctx.db.patch('magic_links', args.linkId, transition);
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: actorId,
-      action: ACTION_TO_AUDIT[args.action],
-      organizerId: link.organizerId,
-      magicLinkId: args.linkId,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: link.organizerId,
+    actorId,
+    type: `magic_link.${args.action}`,
+    summary: `${STATUS_ACTION_VERB[args.action]} ${inviteLinkName(link.label)}`,
+  });
 
   return {success: true};
 }

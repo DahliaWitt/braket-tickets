@@ -1,10 +1,11 @@
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {getAuthUserId, requireUser} from '../../lib/auth_identity';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {
   addTrustLink,
   countOrganizerMembers,
+  hasDirectTrustedOrganizers,
   listDirectTrustedOrganizers,
   listDirectTrustingOrganizers,
   removeTrustLink,
@@ -15,9 +16,8 @@ import {
   resolvePurchaseAccessForUser,
 } from '../../lib/access';
 import {throwAppError} from '../../lib/errors';
-import {batchGetStorageUrls} from '../../lib/storage_urls';
+import {getImageUrls} from '../../lib/images';
 import {assertTrustLinkLimit} from '../../lib/trust_links';
-import {enqueueOrganizerDirectoryRebuild} from '../../lib/users/organizer_directory';
 
 type AuthCtx = QueryCtx | MutationCtx;
 
@@ -49,7 +49,7 @@ export async function createTrustLinkHandler(
     );
   }
 
-  await Promise.all([
+  const [, trustedOrganizer] = await Promise.all([
     assertOrganizerExists(ctx, args.trustingOrganizerId),
     assertOrganizerExists(ctx, args.trustedOrganizerId),
   ]);
@@ -70,17 +70,12 @@ export async function createTrustLinkHandler(
   await addTrustLink(ctx, args.trustingOrganizerId, args.trustedOrganizerId, {
     actorId: userId,
   });
-  await enqueueOrganizerDirectoryRebuild(ctx, args.trustingOrganizerId);
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'trust_link_created',
-      organizerId: args.trustingOrganizerId,
-      trustingOrganizerId: args.trustingOrganizerId,
-      trustedOrganizerId: args.trustedOrganizerId,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: args.trustingOrganizerId,
+    actorId: userId,
+    type: 'trust_link_created',
+    summary: `Started trusting members of "${trustedOrganizer.name}"`,
+  });
 
   return null;
 }
@@ -115,17 +110,16 @@ export async function removeTrustLinkHandler(
       actorId: userId,
     },
   );
-  await enqueueOrganizerDirectoryRebuild(ctx, args.trustingOrganizerId);
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'trust_link_revoked',
-      organizerId: args.trustingOrganizerId,
-      trustingOrganizerId: args.trustingOrganizerId,
-      trustedOrganizerId: args.trustedOrganizerId,
-    },
+  const trustedOrganizer = await ctx.db.get(
+    'organizers',
+    args.trustedOrganizerId,
   );
+  await recordAuditLog(ctx, {
+    organizerId: args.trustingOrganizerId,
+    actorId: userId,
+    type: 'trust_link_revoked',
+    summary: `Stopped trusting members of "${trustedOrganizer?.name ?? 'Unknown'}"`,
+  });
 
   return null;
 }
@@ -206,6 +200,18 @@ export async function listTrustLinksHandler(
   );
 }
 
+export async function hasOutgoingTrustLinksHandler(
+  ctx: QueryCtx,
+  args: {
+    organizerId: Id<'organizers'>;
+  },
+): Promise<boolean> {
+  const {_id: userId} = await requireUser(ctx);
+  await requireManageCommunity(ctx, userId, args.organizerId);
+  await assertOrganizerExists(ctx, args.organizerId);
+  return hasDirectTrustedOrganizers(ctx, args.organizerId);
+}
+
 export async function checkUserTrustHandler(
   ctx: QueryCtx,
   args: {
@@ -251,7 +257,7 @@ export async function getUserApprovalsHandler(ctx: QueryCtx) {
     return [];
   }
 
-  const logoUrlMap = await batchGetStorageUrls(
+  const logoUrlMap = await getImageUrls(
     ctx,
     approvals.map((approval) => approval.organizer.logoStorageId ?? undefined),
   );

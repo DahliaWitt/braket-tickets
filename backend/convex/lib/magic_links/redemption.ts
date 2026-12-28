@@ -1,12 +1,10 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {addMember, isCommunityMember} from '../../lib/authz';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {logger} from '../../lib/logger';
 import {loadFirstMagicLinkByToken} from '../../lib/indexed_loaders';
 import {ensureApprovedMarketingPreference} from '../marketing_emails/preferences';
 import {evaluateMagicLinkState} from './validation';
-import {refreshOrganizerDirectoryForMembershipChange} from '../users/organizer_directory';
 import {throwAppError} from '../errors';
 import {digestBearerToken, tokenPrefix} from '../token_digests';
 
@@ -113,25 +111,11 @@ export async function redeemMagicLink(
 
   await ctx.db.insert('magic_link_redemption_log', {
     magicLinkId: linkDoc._id,
+    organizerId,
     userId,
     redeemedAt: now,
   });
   await ensureMarketingOptIn(ctx, userId, organizerId);
-  await refreshOrganizerDirectoryForMembershipChange(ctx, {
-    organizerId,
-    userId,
-  });
-
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: linkDoc.createdBy,
-      action: 'magic_link.redemption',
-      source: `redeemer:${userId} link:${linkDoc._id} community_admin:${linkDoc.createdBy}`,
-      magicLinkId: linkDoc._id,
-      organizerId,
-    },
-  );
 
   return {
     success: true,

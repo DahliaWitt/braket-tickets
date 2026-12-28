@@ -1,549 +1,81 @@
-<!-- Filter bar -->
-<div class="mb-4 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
-  <select
-    data-testid="filter-category"
-    aria-label="Filter by category"
-    class="native-select rounded border border-border bg-card px-3 py-2 font-mono text-sm text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-    [value]="selectedCategory() ?? ''"
-    (change)="onCategoryChange($event)"
-  >
-    @for (opt of categoryOptions; track opt.value) {
-      <option [value]="opt.value">{{ opt.label }}</option>
-    }
-  </select>
-
-  <select
-    data-testid="filter-time-window"
-    aria-label="Filter by time period"
-    class="native-select rounded border border-border bg-card px-3 py-2 font-mono text-sm text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-    [value]="selectedTimeWindow()"
-    (change)="onTimeWindowChange($event)"
-  >
-    @for (opt of timeWindowOptions; track opt.value) {
-      <option [value]="opt.value">{{ opt.label }}</option>
-    }
-  </select>
-
-  @if (hasActiveFilter()) {
-    <button
-      type="button"
-      z-button
-      zType="ghost"
-      class="font-mono text-xs text-muted-foreground"
-      (click)="clearFilters()"
-    >
-      CLEAR FILTERS
-    </button>
-  }
-</div>
-
-<!-- Desktop Table View -->
-<div
-  class="hidden overflow-x-auto rounded-lg border border-border/50 bg-card shadow-sm md:block"
+<select
+  data-testid="filter-time-window"
+  aria-label="Filter by time period"
+  class="native-select mb-4 rounded border border-border bg-card px-3 py-2 font-mono text-sm text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
+  [value]="timeWindowDays()"
+  (change)="onTimeWindowChange($event)"
 >
-  <table class="w-full table-fixed border-collapse text-left">
-    <thead data-testid="audit-log-header" class="bg-muted/50">
-      <tr>
-        <th
-          class="mono-label w-32 border-b border-border p-4 text-2xs font-medium text-muted-foreground"
-        >
-          Time
-        </th>
-        <th
-          class="mono-label w-40 border-b border-border p-4 text-2xs font-medium text-muted-foreground"
-        >
-          Admin
-        </th>
-        <th
-          class="mono-label w-56 border-b border-border p-4 text-2xs font-medium text-muted-foreground"
-        >
-          Action
-        </th>
-        <th
-          class="mono-label border-b border-border p-4 text-2xs font-medium text-muted-foreground"
-        >
-          Details
-        </th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-border/50" [attr.aria-busy]="isLoading()">
-      @if (isLoading()) {
-        @for (i of skeletonRows; track i) {
-          <tr data-testid="skeleton-row" class="animate-pulse">
-            <td class="p-4">
-              <z-skeleton class="h-3 w-20" />
-            </td>
-            <td class="p-4">
-              <z-skeleton class="h-3 w-28" />
-            </td>
-            <td class="p-4">
-              <div class="flex items-center gap-2">
-                <z-skeleton class="h-4 w-4 rounded" />
-                <z-skeleton class="h-3 w-32" />
-              </div>
-            </td>
-            <td class="p-4">
-              <z-skeleton class="h-3 w-40" />
-            </td>
-          </tr>
-        }
-      } @else if (results().length === 0) {
-        <tr>
-          <td colspan="4">
-            <app-empty-state
-              data-testid="empty-state"
-              title="no activity recorded"
-              description="actions taken by community admins will appear here: event changes, application reviews, check-ins, and more"
-            />
-          </td>
-        </tr>
-      } @else {
-        @for (entry of results(); track entry._id; let i = $index) {
-          <tr
-            data-testid="audit-log-row"
-            class="group/row audit-row-enter transition-colors hover:bg-muted/50"
-            [class.bg-muted/30]="expandedEntryId() === entry._id"
-            [style.animation-delay]="Math.min(i, 10) * 50 + 'ms'"
-          >
-            <td class="p-4 align-middle">
-              <span
-                class="font-mono text-2xs whitespace-nowrap text-muted-foreground"
-              >
-                {{ relativeTime(entry._creationTime) }}
-              </span>
-            </td>
-            <td class="p-4 align-middle">
-              <span
-                class="block truncate text-sm text-foreground/80"
-                [title]="entry.adminName"
-                >{{ entry.adminName }}</span
-              >
-            </td>
-            <td class="p-4 align-middle">
-              <div class="flex items-center gap-2">
-                <z-icon
-                  [zType]="actionDisplay(entry).icon"
-                  class="size-4 shrink-0 text-muted-foreground"
-                />
-                <span
-                  class="font-mono text-2xs tracking-widest text-foreground/80 uppercase"
-                >
-                  {{ actionDisplay(entry).label }}
-                </span>
-              </div>
-            </td>
-            <td class="p-4 align-middle">
-              <div class="flex items-center">
-                <button
-                  [id]="expandedTriggerId(entry)"
-                  type="button"
-                  data-testid="audit-log-detail-trigger"
-                  class="group/detail inline-flex max-w-full cursor-pointer appearance-none items-center gap-2 border-0 bg-transparent p-0 text-left text-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                  [attr.aria-expanded]="expandedEntryId() === entry._id"
-                  [attr.aria-label]="expandLabel(entry)"
-                  [attr.aria-controls]="
-                    expandedEntryId() === entry._id
-                      ? expandedPanelId(entry)
-                      : null
-                  "
-                  (click)="toggleExpanded(entry)"
-                  (keydown.enter)="toggleExpandedFromKeyboard($event, entry)"
-                  (keydown.space)="toggleExpandedFromKeyboard($event, entry)"
-                >
-                  <span
-                    class="truncate border-b border-transparent group-hover/detail:border-dashed group-hover/detail:border-primary group-focus-visible/detail:border-dashed group-focus-visible/detail:border-primary"
-                  >
-                    {{ detailSummary(entry) }}
-                  </span>
-                  <z-icon
-                    zType="chevron-down"
-                    class="size-3.5 shrink-0 text-muted-foreground/50 transition-transform duration-200"
-                    [class.rotate-180]="expandedEntryId() === entry._id"
-                  />
-                </button>
-              </div>
-            </td>
-          </tr>
-          @if (expandedEntryId() === entry._id) {
-            <tr data-testid="audit-log-expanded-row">
-              <td colspan="4" class="border-t-0 p-0">
-                <div
-                  [id]="expandedPanelId(entry)"
-                  role="region"
-                  [attr.aria-labelledby]="expandedTriggerId(entry)"
-                  class="border-b border-border/30 bg-muted/20 px-4 pt-2 pb-4"
-                >
-                  <div class="flex flex-wrap gap-x-8 gap-y-2">
-                    <div>
-                      <span class="mono-label text-2xs text-muted-foreground"
-                        >Admin</span
-                      >
-                      <p
-                        class="text-sm text-foreground/80"
-                        data-testid="expanded-admin"
-                      >
-                        {{ entry.adminName }}
-                      </p>
-                    </div>
-                    <div>
-                      <span class="mono-label text-2xs text-muted-foreground"
-                        >Action</span
-                      >
-                      <div class="flex items-center gap-1.5">
-                        <z-icon
-                          [zType]="actionDisplay(entry).icon"
-                          class="size-3.5 text-muted-foreground"
-                        />
-                        <p class="text-sm text-foreground/80">
-                          {{ actionDisplay(entry).label }}
-                        </p>
-                      </div>
-                    </div>
-                    <div>
-                      <span class="mono-label text-2xs text-muted-foreground"
-                        >Timestamp</span
-                      >
-                      <p
-                        class="text-sm text-foreground/80"
-                        data-testid="expanded-timestamp"
-                      >
-                        {{ absoluteTime(entry._creationTime) }}
-                      </p>
-                    </div>
-                    @if (entry.eventId && entry.eventName) {
-                      <div>
-                        <span class="mono-label text-2xs text-muted-foreground"
-                          >Event</span
-                        >
-                        <a
-                          [routerLink]="[
-                            '/community-admin/events',
-                            entry.eventId,
-                            'manage',
-                          ]"
-                          class="block border-b border-dashed border-primary text-sm hover:border-solid"
-                        >
-                          {{ entry.eventName }}
-                        </a>
-                      </div>
-                    }
-                    @if (!entry.eventName && entry.deletedEventName) {
-                      <div>
-                        <span class="mono-label text-2xs text-muted-foreground"
-                          >Event</span
-                        >
-                        <p
-                          class="text-sm text-foreground/80"
-                          data-testid="expanded-deleted-event"
-                        >
-                          {{ entry.deletedEventName }} (deleted)
-                        </p>
-                      </div>
-                    }
-                    @if (entry.applicationId && entry.applicationUserName) {
-                      <div>
-                        <span class="mono-label text-2xs text-muted-foreground"
-                          >Applicant</span
-                        >
-                        <a
-                          routerLink="/community-admin/history"
-                          class="block border-b border-dashed border-primary text-sm hover:border-solid"
-                        >
-                          {{ entry.applicationUserName }}
-                        </a>
-                      </div>
-                    }
-                    @if (entry.targetUserName) {
-                      <div>
-                        <span class="mono-label text-2xs text-muted-foreground"
-                          >Target</span
-                        >
-                        <p
-                          class="text-sm text-foreground/80"
-                          data-testid="expanded-target-user"
-                        >
-                          {{ entry.targetUserName }}
-                        </p>
-                      </div>
-                    }
-                    @if (entry.magicLinkLabel) {
-                      <div>
-                        <span class="mono-label text-2xs text-muted-foreground"
-                          >Magic Link</span
-                        >
-                        <p class="text-sm text-foreground/80">
-                          {{ entry.magicLinkLabel }}
-                        </p>
-                      </div>
-                    }
-                    @if (entry.trustLinkLabel) {
-                      <div>
-                        <span class="mono-label text-2xs text-muted-foreground"
-                          >Trust Link</span
-                        >
-                        <p class="text-sm text-foreground/80">
-                          {{ entry.trustLinkLabel }}
-                        </p>
-                      </div>
-                    }
-                    @if (entry.reason) {
-                      <div>
-                        <span class="mono-label text-2xs text-muted-foreground"
-                          >Reason</span
-                        >
-                        <p
-                          class="text-sm text-foreground/80"
-                          data-testid="expanded-reason"
-                        >
-                          {{ entry.reason }}
-                        </p>
-                      </div>
-                    }
-                    @if (entry.source) {
-                      <div>
-                        <span class="mono-label text-2xs text-muted-foreground"
-                          >Source</span
-                        >
-                        <p class="text-sm text-muted-foreground">
-                          {{ entry.source }}
-                        </p>
-                      </div>
-                    }
-                  </div>
-                </div>
-              </td>
-            </tr>
-          }
-        }
-      }
-    </tbody>
-  </table>
-</div>
-
-<!-- Mobile List View -->
-<div class="space-y-3 md:hidden" [attr.aria-busy]="isLoading()">
-  @if (isLoading()) {
-    @for (i of skeletonRows; track i) {
-      <div
-        data-testid="skeleton-row"
-        class="animate-pulse space-y-3 rounded-lg border border-border bg-card/80 p-4"
-      >
-        <div class="flex items-center justify-between">
-          <z-skeleton class="h-3 w-24" />
-          <z-skeleton class="h-3 w-16" />
-        </div>
-        <div class="flex items-center gap-2">
-          <z-skeleton class="h-4 w-4 rounded" />
-          <z-skeleton class="h-3 w-32" />
-        </div>
-        <z-skeleton class="h-3 w-40" />
-      </div>
-    }
-  } @else if (results().length === 0) {
-    <app-empty-state
-      data-testid="empty-state"
-      title="no activity recorded"
-      description="actions taken by community admins will appear here: event changes, application reviews, check-ins, and more"
-    />
-  } @else {
-    @for (entry of results(); track entry._id; let i = $index) {
-      <!-- Outer container is not interactive — avoids nested-interactive axe violation -->
-      <div
-        data-testid="audit-log-row"
-        class="audit-row-enter overflow-hidden rounded-lg border bg-card/80"
-        [class.border-primary/30]="expandedEntryId() === entry._id"
-        [class.border-border/50]="expandedEntryId() !== entry._id"
-        [style.animation-delay]="Math.min(i, 10) * 50 + 'ms'"
-      >
-        <!-- Toggle button — only the summary row triggers expand -->
-        <button
-          [id]="mobileExpandedTriggerId(entry)"
-          type="button"
-          data-testid="audit-log-mobile-detail-trigger"
-          class="w-full cursor-pointer space-y-2 p-4 text-left transition-colors"
-          [attr.aria-expanded]="expandedEntryId() === entry._id"
-          [attr.aria-label]="expandLabel(entry)"
-          [attr.aria-controls]="
-            expandedEntryId() === entry._id
-              ? mobileExpandedPanelId(entry)
-              : null
-          "
-          (click)="toggleExpanded(entry)"
-          (keydown.enter)="toggleExpandedFromKeyboard($event, entry)"
-          (keydown.space)="toggleExpandedFromKeyboard($event, entry)"
-        >
-          <div class="flex items-center justify-between">
-            <span class="font-mono text-2xs text-muted-foreground">
-              {{ relativeTime(entry._creationTime) }}
-            </span>
-            <div class="flex min-w-0 items-center gap-1.5">
-              <span
-                class="truncate text-xs text-muted-foreground"
-                [title]="entry.adminName"
-                >{{ entry.adminName }}</span
-              >
-              <z-icon
-                zType="chevron-down"
-                class="size-3.5 shrink-0 text-muted-foreground/50 transition-transform duration-200"
-                [class.rotate-180]="expandedEntryId() === entry._id"
-              />
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <z-icon
-              [zType]="actionDisplay(entry).icon"
-              class="size-4 shrink-0 text-muted-foreground"
-            />
-            <span
-              class="font-mono text-2xs tracking-widest text-foreground/80 uppercase"
-            >
-              {{ actionDisplay(entry).label }}
-            </span>
-          </div>
-          @if (detailSummary(entry) !== '—') {
-            <p class="truncate text-sm text-muted-foreground">
-              {{ detailSummary(entry) }}
-            </p>
-          }
-        </button>
-
-        @if (expandedEntryId() === entry._id) {
-          <!-- Expanded detail — sibling of the button, no nested-interactive violation -->
-          <div class="audit-detail-expand expanded">
-            <div>
-              <div
-                [id]="mobileExpandedPanelId(entry)"
-                data-testid="audit-log-expanded-detail"
-                role="region"
-                [attr.aria-labelledby]="mobileExpandedTriggerId(entry)"
-                class="space-y-2 border-t border-border/30 px-4 pt-2 pb-4"
-              >
-                <div>
-                  <span class="mono-label text-2xs text-muted-foreground"
-                    >Timestamp</span
-                  >
-                  <p class="text-sm text-foreground/80">
-                    {{ absoluteTime(entry._creationTime) }}
-                  </p>
-                </div>
-                @if (entry.eventId && entry.eventName) {
-                  <div>
-                    <span class="mono-label text-2xs text-muted-foreground"
-                      >Event</span
-                    >
-                    <a
-                      [routerLink]="[
-                        '/community-admin/events',
-                        entry.eventId,
-                        'manage',
-                      ]"
-                      class="block border-b border-dashed border-primary py-1.5 text-sm hover:border-solid"
-                      [tabindex]="expandedEntryId() === entry._id ? 0 : -1"
-                    >
-                      {{ entry.eventName }}
-                    </a>
-                  </div>
-                }
-                @if (!entry.eventName && entry.deletedEventName) {
-                  <div>
-                    <span class="mono-label text-2xs text-muted-foreground"
-                      >Event</span
-                    >
-                    <p
-                      class="text-sm text-foreground/80"
-                      data-testid="expanded-deleted-event"
-                    >
-                      {{ entry.deletedEventName }} (deleted)
-                    </p>
-                  </div>
-                }
-                @if (entry.applicationId && entry.applicationUserName) {
-                  <div>
-                    <span class="mono-label text-2xs text-muted-foreground"
-                      >Applicant</span
-                    >
-                    <a
-                      routerLink="/community-admin/history"
-                      class="block border-b border-dashed border-primary py-1.5 text-sm hover:border-solid"
-                      [tabindex]="expandedEntryId() === entry._id ? 0 : -1"
-                    >
-                      {{ entry.applicationUserName }}
-                    </a>
-                  </div>
-                }
-                @if (entry.targetUserName) {
-                  <div>
-                    <span class="mono-label text-2xs text-muted-foreground"
-                      >Target</span
-                    >
-                    <p
-                      class="text-sm text-foreground/80"
-                      data-testid="expanded-target-user"
-                    >
-                      {{ entry.targetUserName }}
-                    </p>
-                  </div>
-                }
-                @if (entry.magicLinkLabel) {
-                  <div>
-                    <span class="mono-label text-2xs text-muted-foreground"
-                      >Magic Link</span
-                    >
-                    <p class="text-sm text-foreground/80">
-                      {{ entry.magicLinkLabel }}
-                    </p>
-                  </div>
-                }
-                @if (entry.trustLinkLabel) {
-                  <div>
-                    <span class="mono-label text-2xs text-muted-foreground"
-                      >Trust Link</span
-                    >
-                    <p class="text-sm text-foreground/80">
-                      {{ entry.trustLinkLabel }}
-                    </p>
-                  </div>
-                }
-                @if (entry.reason) {
-                  <div>
-                    <span class="mono-label text-2xs text-muted-foreground"
-                      >Reason</span
-                    >
-                    <p class="text-sm text-foreground/80">{{ entry.reason }}</p>
-                  </div>
-                }
-                @if (entry.source) {
-                  <div>
-                    <span class="mono-label text-2xs text-muted-foreground"
-                      >Source</span
-                    >
-                    <p class="text-sm text-muted-foreground">
-                      {{ entry.source }}
-                    </p>
-                  </div>
-                }
-              </div>
-            </div>
-          </div>
-        }
-      </div>
-    }
+  @for (option of timeWindowOptions; track option.days) {
+    <option [value]="option.days">{{ option.label }}</option>
   }
-</div>
+</select>
 
-<!-- Load More -->
-@if (canLoadMore() || isLoadingMore()) {
+@if (!isLoading() && auditQuery.results().length === 0) {
+  <app-empty-state
+    data-testid="empty-state"
+    [title]="emptyState().title"
+    [description]="emptyState().description ?? ''"
+  />
+} @else {
+  <ol
+    class="divide-y divide-border/50 rounded border border-border/50 bg-card"
+    [attr.aria-busy]="isLoading()"
+  >
+    @if (isLoading()) {
+      @for (row of skeletonRows; track row) {
+        <li data-testid="skeleton-row" class="p-4">
+          <z-skeleton class="h-4 w-2/3" />
+        </li>
+      }
+    } @else {
+      @for (entry of auditQuery.results(); track entry._id) {
+        <li
+          data-testid="audit-log-row"
+          class="flex flex-col gap-1 p-4 text-sm md:flex-row md:items-baseline md:gap-6"
+        >
+          <time
+            class="shrink-0 font-mono text-2xs text-muted-foreground lowercase md:w-44"
+            [attr.datetime]="entry.createdAt | date: 'yyyy-MM-ddTHH:mm:ssZZZZZ'"
+          >
+            {{ entry.createdAt | date: ADMIN_DATETIME }}
+          </time>
+          <span class="shrink-0 wrap-anywhere text-muted-foreground md:w-40">
+            {{ entry.actorName }}
+          </span>
+          @if (entry.eventId) {
+            <a
+              class="min-w-0 wrap-anywhere text-foreground underline decoration-primary decoration-dashed underline-offset-4 hover:decoration-solid"
+              [routerLink]="[
+                '/community-admin/events',
+                entry.eventId,
+                'manage',
+              ]"
+            >
+              {{ entry.summary }}
+            </a>
+          } @else {
+            <span class="min-w-0 wrap-anywhere text-foreground">
+              {{ entry.summary }}
+            </span>
+          }
+        </li>
+      }
+    }
+  </ol>
+}
+
+@if (auditQuery.canLoadMore() || auditQuery.isLoadingMore()) {
   <div class="mt-8 flex justify-center pb-8">
     <button
       type="button"
       z-button
       zType="outline"
       data-testid="load-more-button"
-      [zLoading]="isLoadingMore()"
+      class="h-12 min-w-50 font-mono text-xs tracking-widest lowercase"
+      [zLoading]="auditQuery.isLoadingMore()"
       (click)="loadMore()"
-      class="h-12 min-w-[200px] font-mono text-xs tracking-widest"
     >
-      @if (isLoadingMore()) {
+      @if (auditQuery.isLoadingMore()) {
         LOADING...
       } @else {
         LOAD MORE

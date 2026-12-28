@@ -1,6 +1,6 @@
 import {describe, expect, it, vi, beforeEach, afterEach} from 'vitest';
 import {convexTest} from '../setup.testing';
-import {internal} from '../_generated/api';
+import {api, internal} from '../_generated/api';
 
 const {stripeCtor, refundsCreateMock, refundsRetrieveMock} = vi.hoisted(() => ({
   stripeCtor: vi.fn(function StripeMock(this: unknown, _secretKey: string) {
@@ -91,6 +91,66 @@ describe('processStripeRefund', () => {
       {
         idempotencyKey: 'stripe-refund-key-123',
       },
+    );
+  });
+
+  it('tags a single-ticket refund with the ticket it is for', async () => {
+    const t = convexTest();
+    process.env.IS_TEST = 'true';
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'admin@example.com',
+      isRootAdmin: true,
+    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Refund Organizer', isPlatformOrganizer: true},
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Refund Event',
+      price: 2500,
+      totalTickets: 10,
+      maxTicketsPerUser: 4,
+      date: '2030-12-15',
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+      organizerId,
+    });
+    const asAdmin = t.withIdentity({subject: adminId});
+    const {orderId} = await asAdmin.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 2,
+      tier: 'regular',
+      totalAmount: 5000,
+    });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId,
+      stripePaymentIntentId: 'pi_ticket_refund',
+      stripeChargeId: 'ch_ticket_refund',
+      note: 'initial_payment',
+    });
+    const tickets = await t.run(async (ctx) =>
+      ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', orderId))
+        .take(10),
+    );
+    const secondTicketId = tickets[1]!._id;
+
+    // Outside test mode the refund reaches the (mocked) Stripe client.
+    delete process.env.IS_TEST;
+    await asAdmin.action(api.payments.refunds.refundTicket, {
+      ticketId: secondTicketId,
+    });
+
+    expect(refundsCreateMock).toHaveBeenCalledTimes(1);
+    expect(refundsCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payment_intent: 'pi_ticket_refund',
+        amount: 2500,
+        metadata: {braketTicketIds: secondTicketId},
+      }),
+      expect.anything(),
     );
   });
 

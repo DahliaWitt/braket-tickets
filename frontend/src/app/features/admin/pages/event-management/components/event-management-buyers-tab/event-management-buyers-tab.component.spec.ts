@@ -31,15 +31,18 @@ describe('EventManagementBuyersTabComponent', () => {
     convexMock = createMockConvexClient();
     const onUpdate = vi.fn(
       (_query: unknown, _args: unknown, onData: (v: unknown) => void) => {
-        onData({recipientCount: 0, missingOrganizer: false});
+        onData(null);
         return () => undefined;
       },
     );
     convexMock.onUpdate = onUpdate;
     convexMock.client.onUpdate = onUpdate;
-    convexMock.query = vi
-      .fn()
-      .mockResolvedValue({recipientCount: 0, missingOrganizer: false});
+    convexMock.action.mockResolvedValue({
+      segment: 'approved_no_ticket',
+      recipientCount: 0,
+      missedCount: 0,
+      missingOrganizer: false,
+    });
 
     adminEventsServiceMock = {
       importTicketBatch: vi.fn().mockResolvedValue({

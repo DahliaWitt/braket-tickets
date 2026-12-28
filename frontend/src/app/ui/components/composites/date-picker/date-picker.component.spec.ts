@@ -7,8 +7,7 @@ import {BraDatePickerComponentHarness} from './date-picker.component.harness';
 
 interface DatePickerTestApi {
   displayText: () => string;
-  onDateChange: (date: Date | Date[]) => void;
-  onPopoverVisibilityChange: (visible: boolean) => void;
+  onDateChange: (date: Date) => void;
 }
 
 describe('BraDatePickerComponent', () => {
@@ -24,24 +23,6 @@ describe('BraDatePickerComponent', () => {
       BraDatePickerComponentHarness,
     );
 
-  const setPopoverDirectiveStub = (
-    hideSpy = vi.fn(),
-  ): ReturnType<typeof vi.fn> => {
-    Object.defineProperty(component, 'popoverDirective', {
-      configurable: true,
-      value: () => ({hide: hideSpy}),
-    });
-    return hideSpy;
-  };
-
-  const setCalendarStub = (resetSpy = vi.fn()): ReturnType<typeof vi.fn> => {
-    Object.defineProperty(component, 'calendar', {
-      configurable: true,
-      value: () => ({resetNavigation: resetSpy}),
-    });
-    return resetSpy;
-  };
-
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [BraDatePickerComponent],
@@ -53,13 +34,12 @@ describe('BraDatePickerComponent', () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
   it('should render placeholder when no date is selected', async () => {
     fixture.componentRef.setInput('placeholder', 'Select event date');
-    component.writeValue(null);
+    fixture.componentRef.setInput('value', null);
     await fixture.whenStable();
 
     const picker = await getPicker();
@@ -69,32 +49,13 @@ describe('BraDatePickerComponent', () => {
 
   it('should format selected date using configured format', async () => {
     fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
-    component.writeValue(new Date(2026, 0, 2, 12, 0, 0));
+    fixture.componentRef.setInput('value', new Date(2026, 0, 2, 12, 0, 0));
     await fixture.whenStable();
 
     expect(getApi().displayText()).toBe('2026-01-02');
   });
 
-  it('should normalize array date selection and notify CVA/output callbacks', () => {
-    const hideSpy = setPopoverDirectiveStub();
-    const onChange = vi.fn();
-    const onTouched = vi.fn();
-    const emitSpy = vi.spyOn(component.dateChange, 'emit');
-    const selectedDate = new Date(2026, 1, 14);
-
-    component.registerOnChange(onChange);
-    component.registerOnTouched(onTouched);
-    getApi().onDateChange([selectedDate]);
-
-    expect(component.value()?.toDateString()).toBe(selectedDate.toDateString());
-    expect(onChange).toHaveBeenCalledWith(selectedDate);
-    expect(onTouched).toHaveBeenCalledTimes(1);
-    expect(emitSpy).toHaveBeenCalledWith(selectedDate);
-    expect(hideSpy).toHaveBeenCalledTimes(1);
-  });
-
   it('component harness should find the trigger after placeholder and selected-date label changes', async () => {
-    const hideSpy = setPopoverDirectiveStub();
     fixture.componentRef.setInput('placeholder', 'Pick a date');
     fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
     await fixture.whenStable();
@@ -108,11 +69,9 @@ describe('BraDatePickerComponent', () => {
 
     expect(await picker.getDisplayText()).toContain('2026-04-21');
     expect(await picker.getAriaLabel()).toBe('Selected date 2026-04-21');
-    expect(hideSpy).toHaveBeenCalledTimes(1);
   });
 
   it('starts the trigger name with the field label, with or without a date', async () => {
-    setPopoverDirectiveStub();
     fixture.componentRef.setInput('label', 'end date');
     fixture.componentRef.setInput('placeholder', 'Pick a date');
     fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
@@ -127,54 +86,8 @@ describe('BraDatePickerComponent', () => {
     expect(await picker.getAriaLabel()).toBe('end date, 2026-04-21');
   });
 
-  it('should map empty date arrays to null and still notify consumers', () => {
-    const hideSpy = setPopoverDirectiveStub();
-    const onChange = vi.fn();
-    const emitSpy = vi.spyOn(component.dateChange, 'emit');
-
-    component.registerOnChange(onChange);
-    getApi().onDateChange([]);
-
-    expect(component.value()).toBeNull();
-    expect(onChange).toHaveBeenCalledWith(null);
-    expect(emitSpy).toHaveBeenCalledWith(null);
-    expect(hideSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('should reset calendar navigation when popover becomes visible', () => {
-    vi.useFakeTimers();
-    const resetSpy = setCalendarStub();
-
-    getApi().onPopoverVisibilityChange(true);
-    expect(component.isOpen()).toBe(true);
-    expect(resetSpy).not.toHaveBeenCalled();
-
-    vi.runAllTimers();
-    expect(resetSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('should not reset calendar navigation when the popover closes before it renders', () => {
-    vi.useFakeTimers();
-    const resetSpy = setCalendarStub();
-
-    getApi().onPopoverVisibilityChange(true);
-    getApi().onPopoverVisibilityChange(false);
-    vi.runAllTimers();
-
-    expect(resetSpy).not.toHaveBeenCalled();
-  });
-
-  it('should not reset calendar navigation when popover stays hidden', () => {
-    const resetSpy = setCalendarStub();
-
-    getApi().onPopoverVisibilityChange(false);
-
-    expect(component.isOpen()).toBe(false);
-    expect(resetSpy).not.toHaveBeenCalled();
-  });
-
   it('should propagate disabled state to trigger button', async () => {
-    component.setDisabledState(true);
+    fixture.componentRef.setInput('disabled', true);
     await fixture.whenStable();
 
     const picker = await getPicker();
@@ -183,7 +96,7 @@ describe('BraDatePickerComponent', () => {
 
   describe('clearable', () => {
     it('should not render a clear button by default even when populated', async () => {
-      component.writeValue(new Date(2026, 5, 20));
+      fixture.componentRef.setInput('value', new Date(2026, 5, 20));
       await fixture.whenStable();
 
       const picker = await getPicker();
@@ -192,13 +105,13 @@ describe('BraDatePickerComponent', () => {
 
     it('should render an accessible clear button only when clearable and populated', async () => {
       fixture.componentRef.setInput('clearable', true);
-      component.writeValue(null);
+      fixture.componentRef.setInput('value', null);
       await fixture.whenStable();
 
       const picker = await getPicker();
       expect(await picker.hasClearButton()).toBe(false);
 
-      component.writeValue(new Date(2026, 5, 20));
+      fixture.componentRef.setInput('value', new Date(2026, 5, 20));
       await fixture.whenStable();
 
       expect(await picker.hasClearButton()).toBe(true);
@@ -207,13 +120,12 @@ describe('BraDatePickerComponent', () => {
 
     it('should close the open popover when Escape comes from the clear button', async () => {
       fixture.componentRef.setInput('clearable', true);
-      component.writeValue(new Date(2026, 5, 20));
+      fixture.componentRef.setInput('value', new Date(2026, 5, 20));
       await fixture.whenStable();
 
       const picker = await getPicker();
       await picker.open();
       await fixture.whenStable();
-      await new Promise<void>((resolve) => setTimeout(resolve));
       expect(await picker.isOpen()).toBe(true);
 
       await picker.dispatchEscapeFromClearButton();
@@ -225,42 +137,39 @@ describe('BraDatePickerComponent', () => {
 
     it('should hide the clear button while disabled', async () => {
       fixture.componentRef.setInput('clearable', true);
-      component.writeValue(new Date(2026, 5, 20));
-      component.setDisabledState(true);
+      fixture.componentRef.setInput('value', new Date(2026, 5, 20));
+      fixture.componentRef.setInput('disabled', true);
       await fixture.whenStable();
 
       const picker = await getPicker();
       expect(await picker.hasClearButton()).toBe(false);
     });
 
-    it('should clear the value and notify CVA/output callbacks without opening the popover', async () => {
+    it('should clear the value and mark the field touched without opening the popover', async () => {
       fixture.componentRef.setInput('clearable', true);
       fixture.componentRef.setInput('placeholder', 'Same night (optional)');
-      component.writeValue(new Date(2026, 5, 20));
+      fixture.componentRef.setInput('value', new Date(2026, 5, 20));
       await fixture.whenStable();
 
-      const onChange = vi.fn();
-      const onTouched = vi.fn();
+      const onTouch = vi.fn();
       const emitSpy = vi.spyOn(component.dateChange, 'emit');
-      component.registerOnChange(onChange);
-      component.registerOnTouched(onTouched);
+      component.touch.subscribe(onTouch);
 
       const picker = await getPicker();
       await picker.clear();
       await fixture.whenStable();
 
       expect(component.value()).toBeNull();
-      expect(onChange).toHaveBeenCalledWith(null);
-      expect(onTouched).toHaveBeenCalledTimes(1);
+      expect(onTouch).toHaveBeenCalledTimes(1);
       expect(emitSpy).toHaveBeenCalledWith(null);
-      expect(component.isOpen()).toBe(false);
+      expect(await picker.isOpen()).toBe(false);
       expect(await picker.hasClearButton()).toBe(false);
       expect(await picker.getDisplayText()).toContain('Same night (optional)');
     });
 
     it('should hand focus to the trigger after clearing so keyboard users are not dropped', async () => {
       fixture.componentRef.setInput('clearable', true);
-      component.writeValue(new Date(2026, 5, 20));
+      fixture.componentRef.setInput('value', new Date(2026, 5, 20));
       await fixture.whenStable();
 
       const picker = await getPicker();

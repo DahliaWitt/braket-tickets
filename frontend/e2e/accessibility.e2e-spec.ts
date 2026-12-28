@@ -10,6 +10,11 @@ import {api} from '@convex/_generated/api';
 
 type ContrastViolation = {route: string; violationIds: string[]};
 
+/** Turns animations off, because text that is still fading in fails contrast. */
+async function disableAnimations(page: Page): Promise<void> {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+}
+
 /**
  * Navigate to `route`, wait for `readyLocator`, then run an axe color-contrast
  * scan and return a violation summary (or null if clean). When `theme` is set,
@@ -25,6 +30,7 @@ async function scanColorContrast(
   readyLocator: Locator,
   options: {theme?: 'dark'; timeout?: number} = {},
 ): Promise<ContrastViolation | null> {
+  await disableAnimations(page);
   await page.goto(route);
   await page.waitForLoadState('domcontentloaded');
   if (options.theme) {
@@ -117,6 +123,7 @@ async function auditAuthedUserRoutes(
 
 test.describe('Accessibility Audit', () => {
   test('should pass axe audit on Landing Page', async ({page}) => {
+    await disableAnimations(page);
     await page.goto('/');
 
     // Wait for content to load
@@ -169,6 +176,7 @@ test.describe('Accessibility Audit', () => {
       organizerId: a11yOrgId,
     });
 
+    await disableAnimations(page);
     await page.goto(`/events/${eventId}`);
     await page.waitForLoadState('domcontentloaded');
     await expect(page.getByRole('heading', {name: eventTitle})).toBeVisible({

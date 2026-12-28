@@ -1,40 +1,39 @@
+import {
+  DEFAULT_SOURCE_LABEL,
+  MAX_IMPORTED_LABEL_LENGTH,
+  MAX_IMPORTED_PURCHASE_DATE_LENGTH,
+  MAX_IMPORT_BATCH_SIZE,
+  normalizeExternalRefKey,
+  trimmedOrUndefined,
+} from '@shared/domain/import-rules';
 import {internal} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {
   requireEventForEdit,
   requireEventForRoster,
-  resolveCheckInAccess,
+  canScanEventForCheckIn,
 } from '../../lib/access';
 import {requireUser} from '../../lib/auth_identity';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
+import {batchGetDocuments} from '../../lib/batch_utils';
 import {throwNotFound} from '../../lib/errors';
 import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
+import {normalizeEmailOrNull} from '../../lib/validation';
 import {
-  MAX_IMPORTED_EMAIL_LENGTH,
-  MAX_IMPORTED_LABEL_LENGTH,
-  MAX_IMPORTED_NAME_LENGTH,
-  MAX_IMPORTED_PURCHASE_DATE_LENGTH,
-  emailHasAtSign,
-  normalizeEmailOrNull,
-} from '../../lib/validation';
-import {
-  MAX_IMPORT_BATCH_SIZE,
   MAX_IMPORTED_ENTRIES_PER_EVENT,
   assertBatchSizeWithinCap,
   assertEventImportCapNotExceeded,
   findExistingImportBatch,
   insertImportBatch,
-  normalizeExternalRefKey,
+  nameOrEmailReason,
+  tooLongReason,
 } from '../../lib/imports/bulk';
 import type {
   ImportBatchResult,
   ImportDedupMode,
   ImportRowOutcome,
 } from '../../lib/imports/validators';
-
-const DEFAULT_SOURCE_LABEL = 'External';
 
 /** One raw external ticket-holder row from the parsed CSV. */
 export type ImportedTicketRow = {
@@ -55,11 +54,6 @@ type NormalizedImportedRow = {
   purchaseDateRaw?: string;
 };
 
-function trimmedOrUndefined(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
-}
-
 /**
  * Validates one imported row. Every string is untrusted (buyer names are
  * attacker-controllable on the external platform), so each field is length
@@ -70,69 +64,30 @@ function validateImportedRow(
   row: ImportedTicketRow,
 ): {ok: true; row: NormalizedImportedRow} | {ok: false; reason: string} {
   const name = row.name.trim();
-  if (name.length === 0) {
-    return {ok: false, reason: 'name is required'};
-  }
-  if (name.length > MAX_IMPORTED_NAME_LENGTH) {
-    return {
-      ok: false,
-      reason: `name exceeds ${MAX_IMPORTED_NAME_LENGTH} characters`,
-    };
-  }
-
   const email = trimmedOrUndefined(row.email);
-  if (email !== undefined) {
-    if (email.length > MAX_IMPORTED_EMAIL_LENGTH) {
-      return {
-        ok: false,
-        reason: `email exceeds ${MAX_IMPORTED_EMAIL_LENGTH} characters`,
-      };
-    }
-    if (!emailHasAtSign(email)) {
-      return {ok: false, reason: 'email is invalid'};
-    }
-  }
-
   const externalRef = trimmedOrUndefined(row.externalRef);
-  if (
-    externalRef !== undefined &&
-    externalRef.length > MAX_IMPORTED_LABEL_LENGTH
-  ) {
-    return {
-      ok: false,
-      reason: `barcode exceeds ${MAX_IMPORTED_LABEL_LENGTH} characters`,
-    };
-  }
-
   const orderRef = trimmedOrUndefined(row.orderRef);
-  if (orderRef !== undefined && orderRef.length > MAX_IMPORTED_LABEL_LENGTH) {
-    return {
-      ok: false,
-      reason: `order reference exceeds ${MAX_IMPORTED_LABEL_LENGTH} characters`,
-    };
-  }
-
   const ticketTypeLabel = trimmedOrUndefined(row.ticketTypeLabel);
-  if (
-    ticketTypeLabel !== undefined &&
-    ticketTypeLabel.length > MAX_IMPORTED_LABEL_LENGTH
-  ) {
-    return {
-      ok: false,
-      reason: `ticket type exceeds ${MAX_IMPORTED_LABEL_LENGTH} characters`,
-    };
-  }
-
   const purchaseDateRaw = trimmedOrUndefined(row.purchaseDateRaw);
-  if (
-    purchaseDateRaw !== undefined &&
-    purchaseDateRaw.length > MAX_IMPORTED_PURCHASE_DATE_LENGTH
-  ) {
-    return {
-      ok: false,
-      reason: `purchase date exceeds ${MAX_IMPORTED_PURCHASE_DATE_LENGTH} characters`,
-    };
-  }
+  const reason =
+    nameOrEmailReason(name, email) ??
+    tooLongReason('barcode exceeds', externalRef, MAX_IMPORTED_LABEL_LENGTH) ??
+    tooLongReason(
+      'order reference exceeds',
+      orderRef,
+      MAX_IMPORTED_LABEL_LENGTH,
+    ) ??
+    tooLongReason(
+      'ticket type exceeds',
+      ticketTypeLabel,
+      MAX_IMPORTED_LABEL_LENGTH,
+    ) ??
+    tooLongReason(
+      'purchase date exceeds',
+      purchaseDateRaw,
+      MAX_IMPORTED_PURCHASE_DATE_LENGTH,
+    );
+  if (reason) return {ok: false, reason};
 
   return {
     ok: true,
@@ -295,17 +250,13 @@ export async function importBatch(
     result,
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_IMPORT,
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      reason: `batch ${args.batchKey}: ${insertedCount} imported, ${skippedCount} skipped (${args.dedupMode})`,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'imported_tickets.import',
+    summary: `Imported tickets for "${event.title}": ${insertedCount} added, ${skippedCount} skipped`,
+    eventId: args.eventId,
+  });
 
   return result;
 }
@@ -339,17 +290,13 @@ export async function removeEntry(
 
   await ctx.db.delete('importedTicketHolders', args.id);
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REMOVE,
-      eventId: entry.eventId,
-      organizerId: event.organizerId,
-      reason: `removed 1 imported entry${entry.checkedInAt ? ' (checked in)' : ''}`,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'imported_tickets.remove',
+    summary: `Removed an imported ticket${entry.checkedInAt ? ' that was checked in' : ''} from "${event.title}"`,
+    eventId: entry.eventId,
+  });
   return null;
 }
 
@@ -394,17 +341,13 @@ export async function removeBatch(
     await ctx.db.delete('importBatches', batch._id);
   }
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_BATCH_REMOVE,
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      reason: `batch ${args.batchKey}: removed ${removedCount} entries, ${checkedInCount} checked in`,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'imported_tickets.batch_remove',
+    summary: `Removed ${removedCount} imported ticket(s) from "${event.title}", ${checkedInCount} checked in`,
+    eventId: args.eventId,
+  });
 
   return {removedCount, checkedInCount};
 }
@@ -440,20 +383,18 @@ export type ImportedCheckInResult =
  * Applies the check-in state transition to a single already-authorized entry.
  * The SINGLE source of truth for imported check-in state — both the by-id
  * mutation and the scanner's by-externalRef fallback call this so the
- * idempotency / audit / patch logic never diverges. Idempotent: an
+ * idempotency / patch logic never diverges. Idempotent: an
  * already-checked-in entry returns its existing state (feeding the
- * duplicate-scan warning) without re-patching or re-auditing.
+ * duplicate-scan warning) without re-patching.
  */
 async function applyImportedCheckIn(
   ctx: MutationCtx,
   args: {
     entry: Doc<'importedTicketHolders'>;
-    event: Doc<'events'>;
     userId: Id<'users'>;
-    isEditor: boolean;
   },
 ): Promise<ImportedCheckInResult> {
-  const {entry, event, userId, isEditor} = args;
+  const {entry, userId} = args;
 
   if (entry.checkedInAt) {
     // Idempotent: return existing state without re-patching.
@@ -465,18 +406,6 @@ async function applyImportedCheckIn(
     checkedInAt,
     checkedInBy: userId,
   });
-
-  await ctx.scheduler.runAfter(
-    0,
-    internal.communities.management.audit.recordCheckIn,
-    {
-      adminId: userId,
-      action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKET_CHECK_IN,
-      eventId: entry.eventId,
-      organizerId: event.organizerId,
-      source: isEditor ? 'admin-ui' : 'door-scanner',
-    },
-  );
 
   return {
     success: true,
@@ -507,12 +436,12 @@ export async function checkIn(
     return {success: false, message: 'Imported ticket not found'};
   }
 
-  const {canScan, isEditor} = await resolveCheckInAccess(ctx, userId, event);
+  const canScan = await canScanEventForCheckIn(ctx, userId, event);
   if (!canScan) {
     return {success: false, message: 'Imported ticket not found'};
   }
 
-  return applyImportedCheckIn(ctx, {entry, event, userId, isEditor});
+  return applyImportedCheckIn(ctx, {entry, userId});
 }
 
 export type ResolveImportedByRefResult =
@@ -557,11 +486,7 @@ export async function resolveAndCheckInByExternalRef(
   if (!event) {
     return {matched: false};
   }
-  const {canScan, isEditor} = await resolveCheckInAccess(
-    ctx,
-    args.userId,
-    event,
-  );
+  const canScan = await canScanEventForCheckIn(ctx, args.userId, event);
   if (!canScan) {
     // Contained: an unauthorized caller learns nothing about the imported set.
     return {matched: false};
@@ -588,9 +513,7 @@ export async function resolveAndCheckInByExternalRef(
 
   const result = await applyImportedCheckIn(ctx, {
     entry: target,
-    event,
     userId: args.userId,
-    isEditor,
   });
   return {matched: true, result};
 }
@@ -645,23 +568,15 @@ export async function redactByEmail(
     affectedEvents.add(entry.eventId);
   }
 
-  const eventIds = [...affectedEvents];
-  const events = await Promise.all(
-    eventIds.map((eventId) => ctx.db.get('events', eventId)),
-  );
-  for (let i = 0; i < eventIds.length; i += 1) {
-    const event = events[i];
-    await insertAdminAuditLog(
-      {db: ctx.db, meta: ctx.meta},
-      {
-        adminId: args.operatorUserId,
-        action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REDACT,
-        eventId: eventIds[i],
-        ...(event ? {organizerId: event.organizerId} : {}),
-        reason: 'redacted imported entries matching privacy request',
-        source: 'admin-ui',
-      },
-    );
+  const eventsById = await batchGetDocuments(ctx, 'events', affectedEvents);
+  for (const event of eventsById.values()) {
+    await recordAuditLog(ctx, {
+      organizerId: event.organizerId,
+      actorId: args.operatorUserId,
+      type: 'imported_tickets.redact',
+      summary: `Redacted imported tickets for "${event.title}" after a privacy request`,
+      eventId: event._id,
+    });
   }
 
   if (!isDone) {

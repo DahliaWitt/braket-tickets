@@ -49,12 +49,14 @@ Exact token values live in `frontend/src/styles.css`.
 ## Typography
 
 - **Syne (display and headings).** Geometric with an off-kilter edge. Max weight is 800; `font-black` (900) does not exist for Syne.
-- **Inter (body).** Neutral and readable so display and monospace carry the character.
-- **Space Mono (labels, data, code).** Retro-futurist monospace.
+- **Uncut Sans (body).** Neutral and readable so display and monospace carry the character. Keep its default capital Y, which looks like a tall lowercase y. Self-hosted in `frontend/src/fonts/`; the heaviest weight is 700.
+- **Minimal Mono (labels, data, code).** Use Regular for text and Bold for emphasis. Both run at full size. Black supplies punctuation only.
 
 ### Monospace signature
 
-`font-mono uppercase tracking-widest text-2xs` appears on 400+ elements and anchors the UI. Reach for this pattern on labels, badges, buttons, status indicators, and metadata.
+Set mono labels, dates, statuses, table headers, and buttons in lowercase. Minimal Mono's character is in its lowercase; its capitals look thin next to Syne. Let Syne carry the capitals. Leave full sentences and text people typed in their own case.
+
+Use `font-mono` for body text and data (−125 tracking, with a 0.2px optical stroke on Regular). The `. : · …` glyphs come from one weight heavier. Use `mono-label text-2xs` for small labels, which sets lowercase and slightly looser tracking (−100). Use `mono-label-tight` when space is tight (−125). Elsewhere, add the `lowercase` class.
 
 ## Layout
 
@@ -96,6 +98,7 @@ Do not reintroduce these:
 - **Gradient text (`bg-clip-text`).** No flyer uses it. Display type stays flat color, with chromatic offset at most.
 - **Multi-layered glows and neon box-shadows.** Flyer rims and ink bleed stay inside printed artwork, never as CSS box-shadows on buttons, charts, or cards. Get UI emphasis from weight, contrast, and borders.
 - **Floating cards over blurred blobs.** Nothing floats on a flyer. Depth comes from texture layering instead of elevation shadows.
+- **Pills and boxed labels.** Do not wrap a status, count, or category in a rounded or tinted box. Show status as colored text with `bra-status-badge`, next to the thing it describes; put counts beside their label; give anything clickable a real button or link so it never looks like a status. Boxes are fine for a person's discrete choices, such as multiple-choice vetting answers.
 
 ### Anti-references
 

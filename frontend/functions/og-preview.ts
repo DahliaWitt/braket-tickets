@@ -107,10 +107,9 @@ function isPublicEventPreview(value: unknown): value is PublicEventPreview {
 }
 
 /**
- * Extra defense-in-depth on top of the backend's https-only guarantee
- * (spec Section 3): only ever interpolate an `https://` poster URL into the
- * shell. Any other scheme (or a backend regression) degrades gracefully to
- * "no poster" rather than failing the whole preview.
+ * Only ever interpolate an `https://` poster URL into the shell. Storage URLs
+ * are https except on a local backend. Anything else degrades to "no poster"
+ * rather than failing the whole preview.
  */
 function getSafePosterUrl(preview: PublicEventPreview): string | null {
   return preview.posterUrl && preview.posterUrl.startsWith('https://')

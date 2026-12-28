@@ -117,7 +117,7 @@ export class AdminMembersTableHarness extends ComponentHarness {
   /** Returns true if the REVOKE MEMBERSHIP button is absent for the row at the given index. */
   async isRevokeMembershipHiddenAt(index: number): Promise<boolean> {
     const labels = await this.getActionLabelsAt(index);
-    return !labels.some((l) => l.includes('REVOKE MEMBERSHIP'));
+    return !labels.some((l) => /revoke membership/i.test(l));
   }
 
   // Search input
@@ -148,6 +148,30 @@ export class AdminMembersTableHarness extends ComponentHarness {
     return Promise.all(
       buttons.map(async (button) => (await button.text()).trim()),
     );
+  }
+
+  private getSearchCappedNoticeEl = this.locatorForOptional(
+    '[data-testid="search-capped-notice"]',
+  );
+  async hasSearchCappedNotice(): Promise<boolean> {
+    return (await this.getSearchCappedNoticeEl()) !== null;
+  }
+  async getSearchCappedNoticeText(): Promise<string> {
+    const el = await this.getSearchCappedNoticeEl();
+    return el ? (await el.text()).trim().replace(/\s+/g, ' ') : '';
+  }
+
+  private getTrustedCommunitySelectEl = this.locatorForOptional(
+    '[data-testid="trusted-community-select"]',
+  );
+  async hasTrustedCommunitySelect(): Promise<boolean> {
+    return (await this.getTrustedCommunitySelectEl()) !== null;
+  }
+  async selectTrustedCommunity(organizerId: string): Promise<void> {
+    const select = await this.getTrustedCommunitySelectEl();
+    if (!select) throw new Error('Trusted community selector not found');
+    await select.setInputValue(organizerId);
+    await select.dispatchEvent('change');
   }
 
   /** Returns structured info for all desktop rows. */

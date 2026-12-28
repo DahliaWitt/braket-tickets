@@ -7,6 +7,7 @@ import resendTest from '@convex-dev/resend/test';
 import workpoolTest from '@convex-dev/workpool/test';
 import shardedCounterTest from '@convex-dev/sharded-counter/test';
 import authzTest from '@djpanda/convex-authz/test';
+import {register as registerEvents} from '@vllnt/convex-events/test';
 
 type BaseConvexTest = TestConvex<typeof schema>;
 
@@ -44,8 +45,10 @@ export const convexTest = (): ConvexTestInstance => {
   resendTest.register(t);
   workpoolTest.register(t, 'payoutPool');
   workpoolTest.register(t, 'stripePool');
+  workpoolTest.register(t, 'announcementPool');
   shardedCounterTest.register(t);
   authzTest.register(t, 'authz');
+  registerEvents(t, 'auditLog');
   return t;
 };
 

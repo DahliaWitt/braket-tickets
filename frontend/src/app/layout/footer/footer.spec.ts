@@ -6,7 +6,7 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
 import {FooterComponent} from './footer';
 import {FooterHarness} from './footer.harness';
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 import {FeedbackService} from '@/core/services/feedback.service';
 
 @Component({
@@ -23,21 +23,17 @@ describe('FooterComponent', () => {
   const feedbackServiceMock = {
     open: vi.fn(),
   };
-  const toastMock = {
-    error: vi.fn(),
-  };
 
   beforeEach(async () => {
     feedbackServiceMock.open.mockReset();
     feedbackServiceMock.open.mockResolvedValue(true);
-    toastMock.error.mockReset();
+    vi.spyOn(toast, 'error').mockClear();
 
     await TestBed.configureTestingModule({
       imports: [FooterHostComponent],
       providers: [
         provideRouter([]),
         {provide: FeedbackService, useValue: feedbackServiceMock},
-        {provide: BraToastService, useValue: toastMock},
       ],
     }).compileComponents();
 
@@ -55,7 +51,7 @@ describe('FooterComponent', () => {
     await harness.clickFeedback();
 
     expect(feedbackServiceMock.open).toHaveBeenCalledOnce();
-    expect(toastMock.error).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('shows a toast when Sentry feedback is unavailable', async () => {
@@ -64,7 +60,7 @@ describe('FooterComponent', () => {
     await harness.clickFeedback();
 
     await vi.waitFor(() =>
-      expect(toastMock.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/unavailable/i),
       ),
     );
@@ -78,7 +74,7 @@ describe('FooterComponent', () => {
     await harness.clickFeedback();
 
     await vi.waitFor(() =>
-      expect(toastMock.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/unavailable/i),
       ),
     );

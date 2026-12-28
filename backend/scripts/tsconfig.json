@@ -10,10 +10,5 @@
     },
     "types": ["node", "vitest"]
   },
-  "include": [
-    "seed.ts",
-    "seed-client.ts",
-    "seed-session.ts",
-    "seed-session.test.ts"
-  ]
+  "include": ["*.ts"]
 }

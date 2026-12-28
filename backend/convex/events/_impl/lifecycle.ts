@@ -1,6 +1,5 @@
 import type {Id} from '../../_generated/dataModel';
 import type {EventStatus} from '@shared/domain/event-status';
-import {internal} from '../../_generated/api';
 import type {MutationCtx} from '../../_generated/server';
 import {isPublishedCommunity} from '../../lib/community_status';
 import {
@@ -18,8 +17,7 @@ type EventLifecycleCtx = Pick<
 const QUEUE_NOW_BUFFER_MS = 61_000;
 
 export async function autoCancelScheduledMarketingEmail(args: {
-  ctx: EventLifecycleCtx;
-  adminId: Id<'users'>;
+  ctx: Pick<EventLifecycleCtx, 'db' | 'scheduler'>;
   eventId: Id<'events'>;
   nextStatus: EventStatus | undefined;
   previousStatus: EventStatus;
@@ -57,15 +55,6 @@ export async function autoCancelScheduledMarketingEmail(args: {
   await args.ctx.db.patch('eventMarketingEmails', scheduledEmail._id, {
     status: 'cancelled',
   });
-  await args.ctx.runMutation(
-    internal.communities.management.audit.logAdminAccess,
-    {
-      adminId: args.adminId,
-      action: 'event.marketing-email.auto-cancelled',
-      eventId: args.eventId,
-      source: 'system',
-    },
-  );
 
   return true;
 }

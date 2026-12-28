@@ -65,7 +65,11 @@ export class DashboardComponent {
   communities = this.dashboardData.communities;
   eventAvailability = this.dashboardData.eventAvailability;
   isLoading = this.dashboardData.isLoading;
-  hasLoadError = this.dashboardData.hasLoadError;
+  readonly hasLoadError = computed(
+    () =>
+      this.dashboardData.hasLoadError() ||
+      this.dashboardPageData.hasLoadError(),
+  );
   readonly approvals = this.dashboardPageData.approvals;
   approvalsLoading = this.dashboardPageData.approvalsLoading;
   readonly myApplications = this.dashboardPageData.myApplications;

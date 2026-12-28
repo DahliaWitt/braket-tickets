@@ -24,7 +24,10 @@
  */
 
 import {v} from 'convex/values';
-import {paginationOptsValidator} from 'convex/server';
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from 'convex/server';
 import {query, internalQuery, internalMutation} from '../_generated/server';
 import type {Id} from '../_generated/dataModel';
 import {
@@ -96,7 +99,7 @@ export const getEventCheckInSummary = query({
     totalActive: v.number(),
     checkedIn: v.number(),
     rate: v.number(),
-    lastCheckInAt: v.union(v.number(), v.null()),
+    lastCheckInAt: v.nullable(v.number()),
   }),
   handler: getEventCheckInSummaryImpl,
 });
@@ -110,7 +113,7 @@ export const getEventCheckInSummary = query({
 export const getEventCheckInPostMortem = query({
   args: {eventId: v.id('events')},
   returns: v.object({
-    peakHourStartsAt: v.union(v.number(), v.null()),
+    peakHourStartsAt: v.nullable(v.number()),
     peakHourCount: v.number(),
     totalCheckedIn: v.number(),
   }),
@@ -131,19 +134,7 @@ export const getEventAttendeeRosterPage = query({
     includeRefunded: v.boolean(),
     paginationOpts: paginationOptsValidator,
   },
-  returns: v.object({
-    page: v.array(rosterRowValidator),
-    isDone: v.boolean(),
-    continueCursor: v.string(),
-    splitCursor: v.optional(v.union(v.string(), v.null())),
-    pageStatus: v.optional(
-      v.union(
-        v.literal('SplitRecommended'),
-        v.literal('SplitRequired'),
-        v.null(),
-      ),
-    ),
-  }),
+  returns: paginationResultValidator(rosterRowValidator),
   handler: getEventAttendeeRosterPageImpl,
 });
 
@@ -190,7 +181,7 @@ export const getRecentCheckIns = query({
        */
       tierName: v.string(),
       checkedInAt: v.number(),
-      checkedInByName: v.union(v.string(), v.null()),
+      checkedInByName: v.nullable(v.string()),
     }),
   ),
   handler: getRecentCheckInsImpl,

@@ -2,10 +2,15 @@ import {fixedPriceTiers} from '../../testing/tier_fixtures';
 import {convexTest} from '../../setup.testing';
 import {describe, it, expect} from 'vitest';
 import {api} from '../../_generated/api';
-import type {Doc, Id} from '../../_generated/dataModel';
-import type {MutationCtx} from '../../_generated/server';
+import type {Id} from '../../_generated/dataModel';
+import {auditLog} from '../../lib/audit_log';
 import {authz} from '../../lib/authz';
 import {ErrorMessages} from '../../lib/errors';
+import {
+  GLOBAL_SEARCH_CANDIDATE_LIMIT,
+  SMALL_COMMUNITY_EXACT_SCAN_LIMIT,
+} from '../../lib/users/community_members';
+import {insertSeedUsers} from '../../testing/users';
 
 let uniqueSuffixCounter = 0;
 function uniqueSuffix(): string {
@@ -13,47 +18,23 @@ function uniqueSuffix(): string {
   return `${Date.now()}-${uniqueSuffixCounter}`;
 }
 
-type OrganizerInsert = Omit<
-  Doc<'organizers'>,
-  '_id' | '_creationTime' | 'isPublicDirectory'
-> &
-  Partial<Pick<Doc<'organizers'>, 'isPublicDirectory'>>;
-
-async function insertOrganizer(
-  ctx: MutationCtx,
-  organizer: OrganizerInsert,
-): Promise<Id<'organizers'>> {
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- helper preserves historical test fixture semantics while supplying the required schema field
-  return await ctx.db.insert('organizers', {
-    isPublicDirectory: false,
-    ...organizer,
-  });
-}
-
 describe('community_scanners', () => {
   async function setupTestData() {
     const t = convexTest();
-    const rootAdminId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {
-        name: 'Root Admin',
-        email: 'root@test.com',
-      }),
-    );
+    const rootAdminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Root Admin',
+      email: 'root@test.com',
+    });
     await t.run(async (ctx) =>
       authz.assignRole(ctx, rootAdminId, 'root_admin'),
     );
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Test Org'}),
-    );
-    const scannerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {
-        name: 'Scanner User',
-        email: 'scanner@test.com',
-      }),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Test Org',
+    });
+    const scannerId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Scanner User',
+      email: 'scanner@test.com',
+    });
     return {t, rootAdminId, orgId, scannerId};
   }
 
@@ -77,12 +58,12 @@ describe('community_scanners', () => {
 
     it('returns true for a community admin with no explicit scanner assignment', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
-      const communityAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const communityAdminId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Community Admin',
           email: 'cadmin@test.com',
-        }),
+        },
       );
       const asRoot = t.withIdentity({subject: rootAdminId});
       await asRoot.mutation(api.communities.admins.grant, {
@@ -143,37 +124,32 @@ describe('community_scanners', () => {
       const {t, rootAdminId, orgId, scannerId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Active Event',
-          date: '2026-06-15',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'published',
-          visibility: 'public',
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Cancelled Event',
-          date: '2026-06-16',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'cancelled',
-          visibility: 'public',
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Draft Event',
-          date: '2026-06-17',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'draft',
-          visibility: 'public',
-        });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Active Event',
+        date: '2026-06-15',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgId,
+        status: 'published',
+        visibility: 'public',
+      });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Cancelled Event',
+        date: '2026-06-16',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgId,
+        status: 'cancelled',
+        visibility: 'public',
+      });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Draft Event',
+        date: '2026-06-17',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgId,
+        status: 'draft',
+        visibility: 'public',
       });
 
       await asAdmin.mutation(api.communities.scanners.grant, {
@@ -194,32 +170,27 @@ describe('community_scanners', () => {
       const {t, rootAdminId, orgId, scannerId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
-      const orgB = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        insertOrganizer(ctx, {name: 'Org B'}),
-      );
+      const orgB = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Org B',
+      });
 
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Org A Event',
-          date: '2026-06-15',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'published',
-          visibility: 'public',
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Org B Event',
-          date: '2026-06-16',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgB,
-          status: 'published',
-          visibility: 'public',
-        });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Org A Event',
+        date: '2026-06-15',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgId,
+        status: 'published',
+        visibility: 'public',
+      });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Org B Event',
+        date: '2026-06-16',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgB,
+        status: 'published',
+        visibility: 'public',
       });
 
       // Only assign scanner to Org A
@@ -239,12 +210,12 @@ describe('community_scanners', () => {
 
     it('excludes draft events even for community admins (intentional — draft events are not scannable)', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
-      const communityAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const communityAdminId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Community Admin',
           email: 'cadmin@test.com',
-        }),
+        },
       );
 
       const asRoot = t.withIdentity({subject: rootAdminId});
@@ -252,17 +223,14 @@ describe('community_scanners', () => {
         userId: communityAdminId,
         organizerId: orgId,
       });
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Draft Event',
-          date: '2026-06-15',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'draft',
-          visibility: 'public',
-        });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Draft Event',
+        date: '2026-06-15',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgId,
+        status: 'draft',
+        visibility: 'public',
       });
 
       const asAdmin = t.withIdentity({subject: communityAdminId});
@@ -277,12 +245,12 @@ describe('community_scanners', () => {
 
     it('returns events for community admin without scanner assignment', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
-      const communityAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const communityAdminId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Community Admin',
           email: 'cadmin@test.com',
-        }),
+        },
       );
 
       const asRoot = t.withIdentity({subject: rootAdminId});
@@ -290,17 +258,14 @@ describe('community_scanners', () => {
         userId: communityAdminId,
         organizerId: orgId,
       });
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Admin Visible Event',
-          date: '2026-06-15',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'published',
-          visibility: 'public',
-        });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Admin Visible Event',
+        date: '2026-06-15',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgId,
+        status: 'published',
+        visibility: 'public',
       });
 
       const asAdmin = t.withIdentity({subject: communityAdminId});
@@ -316,32 +281,27 @@ describe('community_scanners', () => {
       const {t, rootAdminId, orgId, scannerId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
-      const orgB = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        insertOrganizer(ctx, {name: 'Org B'}),
-      );
+      const orgB = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Org B',
+      });
 
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Org A Event',
-          date: '2026-06-15',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'published',
-          visibility: 'public',
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Org B Event',
-          date: '2026-06-16',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgB,
-          status: 'published',
-          visibility: 'public',
-        });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Org A Event',
+        date: '2026-06-15',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgId,
+        status: 'published',
+        visibility: 'public',
+      });
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'Org B Event',
+        date: '2026-06-16',
+        price: 1000,
+        totalTickets: 100,
+        organizerId: orgB,
+        status: 'published',
+        visibility: 'public',
       });
 
       await asAdmin.mutation(api.communities.scanners.grant, {
@@ -378,12 +338,12 @@ describe('community_scanners', () => {
         organizerId: orgId,
       });
 
-      const outsiderId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const outsiderId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Outsider',
           email: 'outsider-scan-grant@test.com',
-        }),
+        },
       );
       const asOutsider = t.withIdentity({subject: outsiderId});
 
@@ -404,9 +364,7 @@ describe('community_scanners', () => {
         organizerId: orgId,
       });
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       const result = await asAdmin.mutation(api.communities.scanners.grant, {
         userId: scannerId,
@@ -414,20 +372,18 @@ describe('community_scanners', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
     });
 
     it('rejects explicit scanner grants for community admins', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
-      const communityAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user for authz/query testing
-        ctx.db.insert('users', {
+      const communityAdminId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Community Admin',
           email: 'scanner-admin@test.com',
-        }),
+        },
       );
       const asRoot = t.withIdentity({subject: rootAdminId});
       await asRoot.mutation(api.communities.admins.grant, {
@@ -457,12 +413,12 @@ describe('community_scanners', () => {
         organizerId: orgId,
       });
 
-      const outsiderId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const outsiderId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Outsider',
           email: 'outsider-scan-revoke@test.com',
-        }),
+        },
       );
       const asOutsider = t.withIdentity({subject: outsiderId});
 
@@ -478,9 +434,7 @@ describe('community_scanners', () => {
       const {t, rootAdminId, orgId, scannerId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       // scannerId has never been granted; revoke should be a no-op.
       const result = await asAdmin.mutation(api.communities.scanners.revoke, {
@@ -489,9 +443,7 @@ describe('community_scanners', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
     });
   });
@@ -505,10 +457,8 @@ describe('community_scanners', () => {
         name: args.name,
         email: args.email,
       });
-      // Approved application is the production path that populates
-      // organizer_user_directory (see testing/applications.ts
-      // insertSeedApplication: approved + organizerId -> addMember +
-      // refreshOrganizerDirectoryForMembershipChange).
+      // Approved application is the production path that grants community
+      // membership in authz (see testing/applications.ts insertSeedApplication).
       await t.mutation(api.testing.applications.seedApplication, {
         userId,
         organizerId: args.organizerId,
@@ -522,8 +472,9 @@ describe('community_scanners', () => {
       const {t, rootAdminId, orgId} = await setupTestData();
       const suffix = uniqueSuffix();
 
-      const otherOrgId = await t.run(async (ctx) =>
-        insertOrganizer(ctx, {name: 'Other Org'}),
+      const otherOrgId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {name: 'Other Org'},
       );
 
       const nameMatchId = await addDirectoryMember(t, {
@@ -549,8 +500,11 @@ describe('community_scanners', () => {
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: `Searchable NameMatch ${suffix}`},
       );
-      expect(nameResults.map((row) => row.userId)).toContain(nameMatchId);
-      expect(nameResults.map((row) => row.userId)).not.toContain(
+      expect(nameResults.searchCapped).toBe(false);
+      expect(nameResults.results.map((row) => row.userId)).toContain(
+        nameMatchId,
+      );
+      expect(nameResults.results.map((row) => row.userId)).not.toContain(
         wrongOrgMatchId,
       );
 
@@ -558,10 +512,13 @@ describe('community_scanners', () => {
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: `emailprefix-${suffix}`},
       );
-      expect(emailResults.map((row) => row.userId)).toEqual([emailMatchId]);
+      expect(emailResults.searchCapped).toBe(false);
+      expect(emailResults.results.map((row) => row.userId)).toEqual([
+        emailMatchId,
+      ]);
     });
 
-    it('returns [] for empty or whitespace-only searchTerm', async () => {
+    it('returns empty results for empty or whitespace-only searchTerm', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
       const suffix = uniqueSuffix();
       await addDirectoryMember(t, {
@@ -575,13 +532,13 @@ describe('community_scanners', () => {
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: ''},
       );
-      expect(empty).toEqual([]);
+      expect(empty).toEqual({results: [], searchCapped: false});
 
       const whitespace = await asAdmin.query(
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: '   '},
       );
-      expect(whitespace).toEqual([]);
+      expect(whitespace).toEqual({results: [], searchCapped: false});
     });
 
     it('does not error for a searchTerm longer than 100 characters', async () => {
@@ -594,18 +551,15 @@ describe('community_scanners', () => {
           organizerId: orgId,
           searchTerm: longTerm,
         }),
-      ).resolves.toEqual([]);
+      ).resolves.toEqual({results: [], searchCapped: false});
     });
 
     it('denies a plain member with no manage permission', async () => {
       const {t, orgId} = await setupTestData();
-      const memberId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
-          name: 'Plain Member',
-          email: 'plain-member-search@test.com',
-        }),
-      );
+      const memberId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Plain Member',
+        email: 'plain-member-search@test.com',
+      });
       await t.run(async (ctx) =>
         authz.assignRole(ctx, memberId, 'member', {
           type: 'organizer',
@@ -641,15 +595,16 @@ describe('community_scanners', () => {
 
     it('denies an admin of a different community', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
-      const otherOrgId = await t.run(async (ctx) =>
-        insertOrganizer(ctx, {name: 'Other Org For Denial'}),
+      const otherOrgId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {name: 'Other Org For Denial'},
       );
-      const otherAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const otherAdminId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Other Community Admin',
           email: 'other-admin-search@test.com',
-        }),
+        },
       );
       const asRoot = t.withIdentity({subject: rootAdminId});
       await asRoot.mutation(api.communities.admins.grant, {
@@ -669,12 +624,12 @@ describe('community_scanners', () => {
     it('succeeds for a community admin of the target community', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
       const suffix = uniqueSuffix();
-      const communityAdminId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const communityAdminId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Community Admin',
           email: `search-cadmin-${suffix}@test.com`,
-        }),
+        },
       );
       const asRoot = t.withIdentity({subject: rootAdminId});
       await asRoot.mutation(api.communities.admins.grant, {
@@ -689,14 +644,15 @@ describe('community_scanners', () => {
       });
 
       const asAdmin = t.withIdentity({subject: communityAdminId});
-      const results = await asAdmin.query(
+      const response = await asAdmin.query(
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: `Admin Findable ${suffix}`},
       );
-      expect(results.map((row) => row.userId)).toContain(memberId);
+      expect(response.searchCapped).toBe(false);
+      expect(response.results.map((row) => row.userId)).toContain(memberId);
     });
 
-    it('caps results at 10 even when 11+ members match', async () => {
+    it('caps results at 10 and flags searchCapped even when 11+ members match', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
       const suffix = uniqueSuffix();
       const term = `CapTest ${suffix}`;
@@ -710,12 +666,67 @@ describe('community_scanners', () => {
       }
 
       const asAdmin = t.withIdentity({subject: rootAdminId});
-      const results = await asAdmin.query(
+      const response = await asAdmin.query(
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: term},
       );
 
-      expect(results).toHaveLength(10);
+      expect(response.results).toHaveLength(10);
+      expect(response.searchCapped).toBe(true);
     });
+
+    it(
+      'flags searchCapped when a broad search is cut short in a large community',
+      {timeout: 120_000},
+      async () => {
+        const {t, rootAdminId, orgId} = await setupTestData();
+        await t.mutation(
+          api.testing.communities.seedOrganizerMemberRolesAtScale,
+          {
+            organizerId: orgId,
+            count: SMALL_COMMUNITY_EXACT_SCAN_LIMIT + 10,
+          },
+        );
+        await t.run(async (ctx) => {
+          await insertSeedUsers(
+            ctx,
+            Array.from(
+              {length: GLOBAL_SEARCH_CANDIDATE_LIMIT + 60},
+              (_, index) => ({
+                name: `Sam Outside ${index}`,
+                email: `sam-outside-${String(index).padStart(4, '0')}@x.test`,
+              }),
+            ),
+          );
+        });
+        const targetMemberId = await addDirectoryMember(t, {
+          name: 'Sam Z',
+          email: 'sam_z@x.test',
+          organizerId: orgId,
+        });
+
+        const asAdmin = t.withIdentity({subject: rootAdminId});
+        const broad = await asAdmin.query(
+          api.communities.scanners.searchGrantCandidates,
+          {organizerId: orgId, searchTerm: 'sam'},
+        );
+        expect(broad).toEqual(
+          expect.objectContaining({
+            searchCapped: true,
+          }),
+        );
+
+        const exact = await asAdmin.query(
+          api.communities.scanners.searchGrantCandidates,
+          {organizerId: orgId, searchTerm: 'sam_z@x.test'},
+        );
+        expect(exact).toEqual(
+          expect.objectContaining({
+            searchCapped: false,
+            results: [expect.objectContaining({userId: targetMemberId})],
+          }),
+        );
+      },
+    );
   });
 });

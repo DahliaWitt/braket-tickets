@@ -116,7 +116,7 @@ async function updateTicketSalesStatusWithRetry(
   adminPage: Page,
   eventId: string,
   triggerLabel: 'Pause Sales' | 'Resume Sales' | 'End Sales',
-  expectedStatusLabel: 'Paused' | 'Active' | 'Ended',
+  expectedStatus: 'on' | 'paused' | 'ended',
 ): Promise<void> {
   const maxAttempts = 3;
   // Buttons have descriptive aria-labels (e.g. "Pause ticket sales permanently")
@@ -124,12 +124,9 @@ async function updateTicketSalesStatusWithRetry(
   const triggerButton = adminPage
     .locator('button')
     .filter({hasText: triggerLabel});
-  // .first() retained: desktop + mobile layouts both render the status badge,
-  // producing two DOM nodes that are layout-hidden but not display:none.
-  const expectedBadge = adminPage
-    .locator('span')
-    .filter({hasText: expectedStatusLabel})
-    .first();
+  const statusLine = adminPage.getByText(`Ticket sales: ${expectedStatus}`, {
+    exact: true,
+  });
   const updateErrorAlert = adminPage
     .getByRole('alert')
     .filter({hasText: /Failed to update ticket sales status/i})
@@ -137,10 +134,10 @@ async function updateTicketSalesStatusWithRetry(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     // If the trigger button is gone, the mutation already succeeded on a prior attempt.
-    // Just wait for the badge to appear (resource reload may be slow).
+    // Just wait for the status to change (resource reload may be slow).
     const buttonVisible = await triggerButton.isVisible().catch(() => false);
     if (!buttonVisible && attempt > 1) {
-      await expect(expectedBadge).toBeVisible({timeout: 15000});
+      await expect(statusLine).toBeVisible({timeout: 15000});
       return;
     }
 
@@ -149,7 +146,7 @@ async function updateTicketSalesStatusWithRetry(
 
     // The management page reloads via resource() action which can be slow
     // under memory pressure — give it 15s instead of 7s.
-    const statusUpdated = await expect(expectedBadge)
+    const statusUpdated = await expect(statusLine)
       .toBeVisible({timeout: 15000})
       .then(() => true)
       .catch(() => false);
@@ -180,7 +177,7 @@ async function updateTicketSalesStatusWithRetry(
   }
 
   throw new Error(
-    `Failed to update ticket sales status to ${expectedStatusLabel} after ${maxAttempts} attempts`,
+    `Failed to update ticket sales status to ${expectedStatus} after ${maxAttempts} attempts`,
   );
 }
 
@@ -301,9 +298,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         month: 'long',
         day: 'numeric',
       });
-      await adminPage
-        .getByRole('button', {name: dateName, exact: false})
-        .click();
+      await adminPage.getByRole('gridcell', {name: dateName}).click();
 
       // Save as draft. Under heavy load the create mutation can fail once with a
       // transient server error, so retry the submit/redirect sequence before failing.
@@ -412,10 +407,8 @@ test.describe('Comprehensive Admin Event Management', () => {
       // Navigate to management page
       await ensureManagementDataLoaded(adminPage, eventId, {navigate: true});
 
-      // Initially should be Active
-      // .first() retained: desktop + mobile layouts both render the status badge simultaneously.
       await expect(
-        adminPage.locator('span').filter({hasText: 'Active'}).first(),
+        adminPage.getByText('Ticket sales: on', {exact: true}),
       ).toBeVisible();
 
       // Pause ticket sales
@@ -423,7 +416,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         adminPage,
         eventId,
         'Pause Sales',
-        'Paused',
+        'paused',
       );
 
       // Resume sales
@@ -431,7 +424,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         adminPage,
         eventId,
         'Resume Sales',
-        'Active',
+        'on',
       );
 
       // End sales
@@ -439,7 +432,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         adminPage,
         eventId,
         'End Sales',
-        'Ended',
+        'ended',
       );
 
       // Verify Resume and Pause buttons are not shown (sales ended is final)
@@ -494,19 +487,19 @@ test.describe('Comprehensive Admin Event Management', () => {
         {
           name: 'Guest One',
           email: `guest1-${Date.now()}@test.com`,
-          type: 'guest',
+          typeLabel: 'Guest',
           notes: 'Regular guest',
         },
         {
           name: 'Guest Two',
           email: `guest2-${Date.now()}@test.com`,
-          type: 'artist guest',
+          typeLabel: 'Artist Guest',
           notes: 'Performing artist',
         },
         {
           name: 'Guest Three',
           email: `guest3-${Date.now()}@test.com`,
-          type: 'staff',
+          typeLabel: 'Staff',
           notes: 'Security team',
         },
       ];
@@ -542,14 +535,10 @@ test.describe('Comprehensive Admin Event Management', () => {
         await expect(emailInput).toHaveValue(guest.email);
         await notesInput.fill(guest.notes);
 
-        // Open the select dropdown and wait for the overlay item to appear.
-        // Use [value="..."] for exact matching — :has-text("guest") also matches "artist guest".
-        await dialog.locator('z-select').click();
-        const selectItem = adminPage.locator(
-          `z-select-item[value="${guest.type}"]`,
+        const typeSelect = await createEnvironment(adminPage).getHarness(
+          ZardSelectComponentHarness,
         );
-        await expect(selectItem).toBeVisible({timeout: 3000});
-        await selectItem.click();
+        await typeSelect.selectOption(guest.typeLabel);
 
         // Verify the Add Guest button is enabled (name is required for isValid())
         const addGuestBtn = dialog.getByRole('button', {name: 'Add Guest'});

@@ -1,3 +1,4 @@
+import {pruneNull} from 'convex-helpers';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
@@ -7,14 +8,14 @@ import {
 } from '@shared/domain/ticket-tier';
 import type {CallerIdentity} from '../caller_identity';
 import {
-  AUTHZ_RELATION_QUERY_CAP,
   authz,
   authzUserId,
   listDirectTrustedOrganizers,
-  listDirectTrustingOrganizers,
   listOneHopSharedAccessOrganizers,
   organizerScope,
+  paginateTrustingOrganizerIds,
 } from '../authz';
+import {batchGetDocuments} from '../batch_utils';
 import {logger} from '../logger';
 import {assertTrustLinkLimit} from '../trust_links';
 import {throwUnauthorized} from '../errors';
@@ -37,6 +38,7 @@ import {
  * checked organizer, 0 `authz.can` hops).
  */
 export const INVERTED_TRUST_MAX_DIRECT_ORGS = 5;
+export const INVERTED_TRUST_MAX_INCOMING_LINKS = 500;
 
 type InvertedTrustIndex =
   | {
@@ -125,9 +127,7 @@ function normalizeSortedOrganizerIds(
 ): Id<'organizers'>[] {
   return [
     ...new Set(
-      [...rawIds]
-        .map((id) => ctx.db.normalizeId('organizers', id))
-        .filter((id): id is Id<'organizers'> => id !== null),
+      pruneNull([...rawIds].map((id) => ctx.db.normalizeId('organizers', id))),
     ),
   ].sort();
 }
@@ -138,8 +138,8 @@ async function listLiveOrganizerIds(
 ): Promise<Id<'organizers'>[]> {
   const ids = normalizeSortedOrganizerIds(ctx, rawIds);
   if (ids.length === 0) return [];
-  const docs = await Promise.all(ids.map((id) => ctx.db.get('organizers', id)));
-  return ids.filter((_id, index) => docs[index] !== null);
+  const organizersById = await batchGetDocuments(ctx, 'organizers', ids);
+  return ids.filter((id) => organizersById.has(id));
 }
 
 function loadInvertedTrustIndex(
@@ -159,7 +159,10 @@ function loadInvertedTrustIndex(
 
       const incomingPerOrg = await Promise.all(
         liveDirectOrgIds.map((trustedOrgId) =>
-          listDirectTrustingOrganizers(ctx, trustedOrgId),
+          paginateTrustingOrganizerIds(ctx, trustedOrgId, {
+            cursor: null,
+            numItems: INVERTED_TRUST_MAX_INCOMING_LINKS,
+          }),
         ),
       );
 
@@ -168,18 +171,18 @@ function loadInvertedTrustIndex(
         Id<'organizers'>
       >();
       for (const [index, trustedOrgId] of liveDirectOrgIds.entries()) {
-        const relations = incomingPerOrg[index]!;
-        if (relations.length >= AUTHZ_RELATION_QUERY_CAP) {
+        const incomingPage = incomingPerOrg[index]!;
+        if (!incomingPage.isDone) {
           logger.warn(
             'authz',
-            `Community ${trustedOrgId} has \u2265${AUTHZ_RELATION_QUERY_CAP} incoming trust links; falling back to one trust lookup per community.`,
+            `Community ${trustedOrgId} has >${INVERTED_TRUST_MAX_INCOMING_LINKS} incoming trust links; falling back to one trust lookup per community.`,
           );
           return {truncated: true};
         }
-        for (const relation of relations) {
+        for (const relation of incomingPage.page) {
           const trustingOrgId = ctx.db.normalizeId(
             'organizers',
-            relation.subjectId,
+            relation.trustingOrganizerId,
           );
           if (
             trustingOrgId !== null &&

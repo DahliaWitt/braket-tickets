@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
   eventStatusValidator,
   eventVisibilityValueValidator,
@@ -28,7 +29,7 @@ export const eventDocFields = {
   date: v.string(),
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
-  poster: v.optional(v.string()),
+  poster: v.optional(v.id('_storage')),
   ticketTiers: v.array(eventTicketTierValidator),
   totalTickets: v.number(),
   maxTicketsPerUser: v.optional(v.number()),
@@ -40,8 +41,7 @@ export const eventDocFields = {
   visibility: eventVisibilityValueValidator,
   inventoryId: v.optional(v.id('event_inventory')),
   checkedInCount: v.optional(v.number()),
-  lastCheckInAt: v.optional(v.union(v.number(), v.null())),
-  paidOutAt: v.optional(v.number()),
+  lastCheckInAt: v.optional(v.nullable(v.number())),
 };
 
 export const eventDocValidator = v.object(eventDocFields);
@@ -54,14 +54,13 @@ export const canonicalEventDocValidator = v.object(canonicalEventFields);
 
 export const eventWithPosterUrlValidator = v.object({
   ...canonicalEventFields,
-  posterUrl: v.union(v.string(), v.null()),
+  posterUrl: v.nullable(v.string()),
   isSoldOut: v.optional(v.boolean()),
-  soldCount: v.optional(v.number()),
 });
 
 export const adminEventListItemValidator = v.object({
   ...canonicalEventFields,
-  posterUrl: v.union(v.string(), v.null()),
+  posterUrl: v.nullable(v.string()),
   isSoldOut: v.optional(v.boolean()),
   soldCount: v.optional(v.number()),
   hasAnyTickets: v.optional(v.boolean()),
@@ -70,8 +69,8 @@ export const adminEventListItemValidator = v.object({
 
 export const eventGetDetailValidator = v.object({
   ...canonicalEventFields,
-  posterUrl: v.union(v.string(), v.null()),
-  organizer: v.union(
+  posterUrl: v.nullable(v.string()),
+  organizer: v.nullable(
     v.object({
       _id: v.id('organizers'),
       name: v.string(),
@@ -81,9 +80,7 @@ export const eventGetDetailValidator = v.object({
       contactInfo: v.optional(v.string()),
       codeOfConduct: v.optional(v.string()),
     }),
-    v.null(),
   ),
-  guestCount: v.number(),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
 });
@@ -106,14 +103,14 @@ export const eventGetDetailValidator = v.object({
 export const ticketTierStatsValidator = v.record(
   ticketTierIdValidator,
   v.object({
-    soldCount: v.union(v.number(), v.null()),
+    soldCount: v.nullable(v.number()),
     canRemove: v.boolean(),
   }),
 );
 
 export const eventEditDetailValidator = v.object({
   ...canonicalEventFields,
-  posterUrl: v.union(v.string(), v.null()),
+  posterUrl: v.nullable(v.string()),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
   ticketTierStats: ticketTierStatsValidator,
@@ -128,7 +125,7 @@ export const guestFields = {
   type: guestTypeValidator,
   notes: v.optional(v.string()),
   emailedAt: v.optional(v.number()),
-  emailSendLockedAt: v.optional(v.union(v.number(), v.null())),
+  emailSendLockedAt: v.optional(v.nullable(v.number())),
   checkedInAt: v.optional(v.number()),
   checkedInBy: v.optional(v.id('users')),
 };
@@ -182,7 +179,7 @@ const purchaseObject = v.object({
   refundedAmountCents: v.optional(v.number()),
   tier: ticketTierIdValidator,
   tierName: v.string(),
-  status: v.union(v.literal('completed'), v.literal('refunded')),
+  status: literals('completed', 'refunded'),
   createdAt: v.number(),
   tickets: v.array(
     v.object({
@@ -228,7 +225,10 @@ export const tierPricingStatsValidator = v.array(
 );
 
 export const managementSummaryValidator = v.object({
-  event: canonicalEventDocValidator,
+  event: v.object({
+    ...canonicalEventFields,
+    paidOutAt: v.optional(v.number()),
+  }),
   soldCount: v.number(),
   heldCount: v.number(),
   remainingCount: v.number(),
@@ -277,15 +277,52 @@ export const managementResaleValidator = v.object({
 
 export const TICKET_REMINDER_SEGMENT = 'approved_no_ticket' as const;
 
+/** `partial`: finished, but an error kept some people from being emailed. */
+export const ticketReminderStatusValidator = literals(
+  'sending',
+  'sent',
+  'partial',
+);
+
 export const ticketReminderAudienceValidator = v.object({
   segment: v.literal(TICKET_REMINDER_SEGMENT),
+  /** Everyone who qualifies right now. */
   recipientCount: v.number(),
+  /** Those who have not had the latest reminder. 0 unless it is `partial`. */
+  missedCount: v.number(),
   missingOrganizer: v.boolean(),
+});
+
+export const ticketReminderAudiencePageValidator = v.object({
+  emails: v.array(v.string()),
+  missedEmails: v.array(v.string()),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
 });
 
 export const ticketReminderSendResultValidator = v.object({
   segment: v.literal(TICKET_REMINDER_SEGMENT),
+  /** `duplicate`: this admin already sent this subject in the last 24 hours. */
+  outcome: literals('started', 'duplicate'),
+});
+
+export const latestTicketReminderValidator = v.object({
+  _id: v.id('ticketReminderSends'),
+  subject: v.string(),
+  status: ticketReminderStatusValidator,
+  /** People emailed so far. */
   recipientCount: v.number(),
+  sentAt: v.number(),
+});
+
+/** One step of a send's walk through the approved applications. */
+export const ticketReminderPageJobValidator = v.object({
+  sendId: v.id('ticketReminderSends'),
+  /** The admin who started or retried the send, for the audit log. */
+  actorId: v.id('users'),
+  /** People this send had already emailed when they did. */
+  emailedBefore: v.number(),
+  cursor: v.union(v.string(), v.null()),
 });
 
 export const announcementOptionsValidator = v.union(
@@ -311,7 +348,7 @@ export const createEventArgs = {
   ticketTiers: v.array(ticketTierInputValidator),
   totalTickets: v.number(),
   status: eventStatusValidator,
-  poster: v.optional(v.string()),
+  poster: v.optional(v.id('_storage')),
   organizerId: v.id('organizers'),
   maxTicketsPerUser: v.optional(v.number()),
   visibility: eventVisibilityValueValidator,
@@ -322,10 +359,10 @@ export const updateEventArgs = {
   id: v.id('events'),
   title: v.optional(v.string()),
   /** New description; `null` clears the stored description. */
-  description: v.optional(v.union(v.string(), v.null())),
+  description: v.optional(v.nullable(v.string())),
   date: v.optional(v.string()),
   /** New end instant; `null` clears the stored endDate. */
-  endDate: v.optional(v.union(v.string(), v.null())),
+  endDate: v.optional(v.nullable(v.string())),
   status: v.optional(eventStatusValidator),
   totalTickets: v.optional(v.number()),
   /**
@@ -334,12 +371,12 @@ export const updateEventArgs = {
    */
   ticketTiers: v.optional(v.array(ticketTierInputValidator)),
   /** New location; `null` clears the stored location. */
-  location: v.optional(v.union(v.string(), v.null())),
-  poster: v.optional(v.string()),
+  location: v.optional(v.nullable(v.string())),
+  poster: v.optional(v.id('_storage')),
   organizerId: v.optional(v.id('organizers')),
   ticketSalesStatus: ticketSalesStatusValidator,
   /** New max tickets per user; `null` clears the stored value. */
-  maxTicketsPerUser: v.optional(v.union(v.number(), v.null())),
+  maxTicketsPerUser: v.optional(v.nullable(v.number())),
   announcement: v.optional(announcementOptionsValidator),
   resaleEnabled: v.optional(v.boolean()),
   resaleFeePct: v.optional(v.number()),

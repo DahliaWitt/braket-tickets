@@ -1,4 +1,4 @@
-import {DatePipe, UpperCasePipe} from '@angular/common';
+import {DatePipe} from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -15,9 +15,10 @@ import {
 } from '@/features/admin/services/members.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {AuthService} from '@/core/services/auth.service';
-import {injectPaginatedQuery, skipToken} from 'convex-angular';
+import {injectQuery, skipToken} from 'convex-angular';
 import {getConvexErrorData} from '@/core/utils/error-message.utils';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
+import {injectPinnedPaginatedQuery} from '@/core/utils/pinned-paginated-query';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
@@ -33,7 +34,7 @@ import {type Id} from '@convex/_generated/dataModel';
 import {ADMIN_DATE} from '@/features/admin/utils/date-formats';
 import {nameInitial} from '@ui/utils/name-initial';
 
-type MemberFilter = 'all' | 'ours' | 'shared';
+type MemberFilter = 'ours' | 'shared';
 
 type MemberRowAction = 'approved' | 'rejected' | 'revoke';
 
@@ -42,7 +43,6 @@ type MemberRowAction = 'approved' | 'rejected' | 'revoke';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe,
-    UpperCasePipe,
     ZardButtonComponent,
     ZardCardComponent,
     ZardInputDirective,
@@ -68,7 +68,8 @@ export class AdminMembersTableComponent {
   private readonly showLoadMoreErrorToast = signal(false);
   private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-  readonly memberFilter = signal<MemberFilter>('all');
+  readonly memberFilter = signal<MemberFilter>('ours');
+  readonly selectedTrustedOrganizerId = signal<Id<'organizers'> | null>(null);
   /** Immediate signal for binding to the input value. */
   readonly searchQuery = signal('');
 
@@ -84,31 +85,75 @@ export class AdminMembersTableComponent {
     ReadonlyMap<string, MemberRowAction>
   >(new Map());
 
-  /** One empty-state string for both the desktop table and the mobile cards. */
-  readonly emptyStateMessage = computed(() => {
-    const query = this.searchQuery();
-    return query ? `no results for “${query}”` : 'no members found';
-  });
-  /** Debounced signal sent to the Convex query. */
+  /** Debounced signal sent to the Convex search query. */
   private readonly debouncedSearch = signal<string | undefined>(undefined);
 
   private readonly convexAuthSettled = injectConvexAuthSettled();
 
-  // NOTE: injectPaginatedQuery always sends paginationOpts even when searching.
-  // The backend ignores them when a search term is present and returns a single
-  // non-paginated page (isDone: true). This is inherent to the paginated query
-  // API — no clean workaround without a separate non-paginated query.
-  private readonly membersQuery = injectPaginatedQuery(
+  private readonly outgoingTrustLinksQuery = injectQuery(
+    api.communities.trust_links.list,
+    () => {
+      const orgId = this.organizerId();
+      return orgId &&
+        this.convexAuthSettled() &&
+        this.memberFilter() === 'shared'
+        ? {organizerId: orgId, direction: 'outgoing' as const}
+        : skipToken;
+    },
+  );
+
+  readonly outgoingTrustLinks = computed(
+    () => this.outgoingTrustLinksQuery.data() ?? [],
+  );
+
+  readonly activeTrustedOrganizerId = computed<Id<'organizers'> | null>(() => {
+    const links = this.outgoingTrustLinks();
+    if (links.length === 0) return null;
+    const selected = this.selectedTrustedOrganizerId();
+    if (
+      selected &&
+      links.some((link) => link.trustedOrganizerId === selected)
+    ) {
+      return selected;
+    }
+    return links[0].trustedOrganizerId;
+  });
+
+  readonly isSearching = computed(() => this.debouncedSearch() !== undefined);
+
+  readonly hasNoSharedCommunities = computed(
+    () =>
+      this.memberFilter() === 'shared' &&
+      !this.outgoingTrustLinksQuery.isLoading() &&
+      this.outgoingTrustLinks().length === 0,
+  );
+
+  /** One empty-state string for both the desktop table and the mobile cards. */
+  readonly emptyStateMessage = computed(() => {
+    if (this.hasNoSharedCommunities()) {
+      return 'no trusted communities configured';
+    }
+    const query = this.searchQuery().trim();
+    return query ? `no results for “${query}”` : 'no members found';
+  });
+
+  private readonly membersQuery = injectPinnedPaginatedQuery(
     api.users.profile.listWithApplications,
     () => {
       const orgId = this.organizerId();
-      const search = this.debouncedSearch();
-      return orgId && this.convexAuthSettled()
-        ? {organizerId: orgId, search}
-        : skipToken;
+      if (!orgId || !this.convexAuthSettled() || this.isSearching()) {
+        return skipToken;
+      }
+      const source = this.memberFilter();
+      if (source === 'shared') {
+        const trustedOrganizerId = this.activeTrustedOrganizerId();
+        if (!trustedOrganizerId) return skipToken;
+        return {organizerId: orgId, source, trustedOrganizerId};
+      }
+      return {organizerId: orgId, source};
     },
     {
-      initialNumItems: this.pageSize,
+      pageSize: this.pageSize,
       onError: (error) => {
         logger.error('Operation failed', error);
         toast.error(
@@ -121,33 +166,84 @@ export class AdminMembersTableComponent {
     },
   );
 
-  members = this.membersQuery.results;
-  isDone = this.membersQuery.isExhausted;
-  canLoadMore = this.membersQuery.canLoadMore;
-  isLoadingMore = this.membersQuery.isLoadingMore;
-
-  readonly isLoading = computed(
-    () => !this.convexAuthSettled() || this.membersQuery.isLoadingFirstPage(),
+  private readonly membersSearchQuery = injectQuery(
+    api.users.profile.searchMembers,
+    () => {
+      const orgId = this.organizerId();
+      const search = this.debouncedSearch();
+      if (!orgId || !this.convexAuthSettled() || !search) {
+        return skipToken;
+      }
+      const source = this.memberFilter();
+      if (source === 'shared') {
+        const trustedOrganizerId = this.activeTrustedOrganizerId();
+        if (!trustedOrganizerId) return skipToken;
+        return {organizerId: orgId, search, source, trustedOrganizerId};
+      }
+      return {organizerId: orgId, search, source};
+    },
   );
+
+  readonly members = computed(() => {
+    if (this.hasNoSharedCommunities()) return [];
+    return this.isSearching()
+      ? (this.membersSearchQuery.data()?.results ?? [])
+      : this.membersQuery.results();
+  });
+
+  readonly searchCapped = computed(
+    () =>
+      this.isSearching() &&
+      !this.hasNoSharedCommunities() &&
+      this.membersSearchQuery.data()?.searchCapped === true,
+  );
+
+  readonly isDone = computed(
+    () =>
+      this.isSearching() ||
+      this.hasNoSharedCommunities() ||
+      this.membersQuery.isExhausted(),
+  );
+
+  readonly canLoadMore = computed(
+    () =>
+      !this.isSearching() &&
+      !this.hasNoSharedCommunities() &&
+      this.membersQuery.canLoadMore(),
+  );
+
+  readonly isLoadingMore = computed(
+    () => !this.isSearching() && this.membersQuery.isLoadingMore(),
+  );
+
+  readonly isLoading = computed(() => {
+    if (!this.convexAuthSettled()) return true;
+    if (
+      this.memberFilter() === 'shared' &&
+      this.outgoingTrustLinksQuery.isLoading()
+    ) {
+      return true;
+    }
+    if (this.hasNoSharedCommunities()) return false;
+    return this.isSearching()
+      ? this.membersSearchQuery.isLoading()
+      : this.membersQuery.isLoadingFirstPage();
+  });
 
   readonly activeMembers = computed(() =>
     this.members().filter((member) => this.hasCommunityAccess(member)),
   );
 
-  readonly filteredMembers = computed(() => {
-    const activeMembers = this.activeMembers();
-    const filter = this.memberFilter();
-    if (filter === 'all') {
-      return activeMembers;
-    } else if (filter === 'ours') {
-      return activeMembers.filter((m) => m.communityAccessSource !== 'shared');
-    } else {
-      return activeMembers.filter((m) => m.communityAccessSource === 'shared');
-    }
-  });
+  readonly filteredMembers = this.activeMembers;
 
   setMemberFilter(filter: MemberFilter): void {
     this.memberFilter.set(filter);
+  }
+
+  onTrustedOrganizerChange(event: Event): void {
+    const target = event.target as HTMLSelectElement;
+    if (!target.value) return;
+    this.selectedTrustedOrganizerId.set(target.value as Id<'organizers'>);
   }
 
   onSearchInput(event: Event): void {
@@ -169,22 +265,31 @@ export class AdminMembersTableComponent {
         this.showLoadMoreErrorToast.set(false);
       }
     });
+    effect(() => {
+      const searchError = this.membersSearchQuery.error();
+      if (searchError) {
+        logger.error('Member search failed', searchError);
+        toast.error('failed to search members');
+      }
+    });
     this.destroyRef.onDestroy(() => {
       if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
     });
   }
 
-  /** Refresh data (resets pagination to first page) */
+  /** Refresh data (resets pagination to first page in browse mode) */
   private refreshData() {
     this.showLoadMoreErrorToast.set(false);
-    this.membersQuery.reset();
+    if (!this.isSearching()) {
+      this.membersQuery.reset();
+    }
   }
 
   loadMore() {
     if (this.isLoadingMore() || this.isDone()) return;
 
     this.showLoadMoreErrorToast.set(true);
-    const started = this.membersQuery.loadMore(this.pageSize);
+    const started = this.membersQuery.loadMore();
     if (!started) {
       this.showLoadMoreErrorToast.set(false);
     }
@@ -312,7 +417,7 @@ export class AdminMembersTableComponent {
         // applications.revoke is the canonical direct-approval revocation path.
         await this.appsService.revoke(member.application._id, reason);
       } else {
-        // Shared and magic-link access are revoked with an organizer-scoped record.
+        // Direct and magic-link access are revoked with an organizer-scoped record.
         const organizerId = this.organizerId();
         if (!organizerId) throw new Error('Missing organizer ID');
         await this.membersService.revokeMembership(

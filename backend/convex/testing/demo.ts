@@ -1,8 +1,13 @@
 import {v, type Infer} from 'convex/values';
 import type {Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
-import {authz} from '../lib/authz';
-import {ADMIN_AUDIT_ACTIONS} from '../lib/admin_audit_actions';
+import {
+  authz,
+  grantCommunityAdminMembership,
+  grantCommunityScannerRole,
+} from '../lib/authz';
+import {recordAuditLog} from '../lib/audit_log';
+import {recordImageUpload} from '../lib/images';
 import {seedDemoDataValidator, testingMutation} from './wrappers';
 import {
   addSeedMembership,
@@ -18,10 +23,9 @@ import {
   insertSeedMagicLink,
   insertSeedMagicLinkRedemption,
 } from './magic_links';
-import {insertSeedResaleListing} from './resale';
+import {insertSeedResaleListing, insertSeedResaleNotification} from './resale';
 import {
   insertSeedAdminInvite,
-  insertSeedAuditLog,
   upsertSeedAdminNotificationPreference,
 } from './admin';
 import {connectedAccountStatusValidator} from '../lib/validators/stripe_connect';
@@ -47,18 +51,15 @@ export const seedDemoDataArgsValidator = {
   charlieId: v.id('users'),
   tobiasId: v.id('users'),
   cherylId: v.id('users'),
-  // LINT.IfChange
   posterIds: v.optional(
     v.object({
-      concreteWax: v.string(),
-      lowFrequency: v.string(),
-      nightMarket: v.string(),
-      springFundraiser: v.string(),
-      rooftopListening: v.string(),
+      concreteWax: v.id('_storage'),
+      lowFrequency: v.id('_storage'),
+      nightMarket: v.id('_storage'),
+      springFundraiser: v.id('_storage'),
+      rooftopListening: v.id('_storage'),
     }),
   ),
-  // LINT.ThenChange("../../scripts/seed.ts")
-  // LINT.IfChange
   logoIds: v.optional(
     v.object({
       lot45: v.id('_storage'),
@@ -66,7 +67,6 @@ export const seedDemoDataArgsValidator = {
       midnightSound: v.id('_storage'),
     }),
   ),
-  // LINT.ThenChange("../../scripts/seed.ts")
   stripeAccountLot45: v.optional(v.string()),
   stripeAccountLot45Status: v.optional(connectedAccountStatusValidator),
   stripeAccountSisterCity: v.optional(v.string()),
@@ -82,11 +82,11 @@ interface SeedDemoDataArgs {
   tobiasId: Id<'users'>;
   cherylId: Id<'users'>;
   posterIds?: {
-    concreteWax: string;
-    lowFrequency: string;
-    nightMarket: string;
-    springFundraiser: string;
-    rooftopListening: string;
+    concreteWax: Id<'_storage'>;
+    lowFrequency: Id<'_storage'>;
+    nightMarket: Id<'_storage'>;
+    springFundraiser: Id<'_storage'>;
+    rooftopListening: Id<'_storage'>;
   };
   logoIds?: {
     lot45: Id<'_storage'>;
@@ -121,6 +121,15 @@ export async function insertSeedDemoData(
 
   // ── 1. Role assignments ──
   await authz.assignRole(ctx, cooperId, 'root_admin');
+
+  // Without an uploader, the hourly cleanup would delete these images.
+  const images = [
+    ...Object.values(posterIds ?? {}),
+    ...Object.values(logoIds ?? {}),
+  ];
+  for (const storageId of images) {
+    await recordImageUpload(ctx, storageId, cooperId);
+  }
 
   // ── 2. Communities ──
   const lot45Id = await insertSeedOrganizer(ctx, {
@@ -277,32 +286,26 @@ export async function insertSeedDemoData(
   });
 
   // ── 3. Community roles ──
-  await authz.assignRole(ctx, kimId, 'community_admin', {
-    type: 'organizer',
-    id: lot45Id as string,
+  await grantCommunityAdminMembership(ctx, kimId, lot45Id, {
+    actorId: cooperId,
   });
   await addSeedMembership(ctx, kimId, lot45Id);
 
-  await authz.assignRole(ctx, nomiId, 'community_admin', {
-    type: 'organizer',
-    id: sisterCityId as string,
+  await grantCommunityAdminMembership(ctx, nomiId, sisterCityId, {
+    actorId: cooperId,
   });
   await addSeedMembership(ctx, nomiId, sisterCityId);
-  await authz.assignRole(ctx, nomiId, 'community_scanner', {
-    type: 'organizer',
-    id: sisterCityId as string,
+  await grantCommunityScannerRole(ctx, nomiId, sisterCityId, {
+    actorId: cooperId,
   });
-  await addSeedMembership(ctx, nomiId, sisterCityId);
 
-  await authz.assignRole(ctx, barneyId, 'community_scanner', {
-    type: 'organizer',
-    id: lot45Id as string,
+  await grantCommunityScannerRole(ctx, barneyId, lot45Id, {
+    actorId: cooperId,
   });
   await addSeedMembership(ctx, barneyId, lot45Id);
 
-  await authz.assignRole(ctx, cherylId, 'community_admin', {
-    type: 'organizer',
-    id: deepEndId as string,
+  await grantCommunityAdminMembership(ctx, cherylId, deepEndId, {
+    actorId: cooperId,
   });
   await addSeedMembership(ctx, cherylId, deepEndId);
 
@@ -349,8 +352,8 @@ export async function insertSeedDemoData(
     poster: posterIds?.concreteWax,
   });
 
-  // Low Frequency: ended event with past date — used by visual audit to show
-  // meaningful SALES PER DAY and check-in chart data on the Event Management page.
+  // Low Frequency: ended event with a past date, so the Event Management page has
+  // meaningful SALES PER DAY and check-in chart data.
   // soldCount is set to 44 so that after the 5 real seed tickets (charlie, cooper, nomi,
   // barney, kim) increment event_inventory.soldCount, the final tally is 49/50 —
   // near-capacity without exceeding it. (44 + 5 real tickets = 49.)
@@ -502,7 +505,7 @@ export async function insertSeedDemoData(
   });
 
   // Additional Low Frequency sales — gives the Event Management page meaningful
-  // SALES PER DAY chart data and check-in stats for the visual audit.
+  // SALES PER DAY chart data and check-in stats.
   const {orderId: cooperLowFreqOrder} = await insertSeedOrder(ctx, {
     userId: cooperId,
     eventId: lowFrequencyId,
@@ -760,7 +763,7 @@ export async function insertSeedDemoData(
     },
   });
 
-  const nomiLot45ApplicationId = await insertSeedApplication(ctx, {
+  await insertSeedApplication(ctx, {
     userId: nomiId,
     organizerId: lot45Id,
     status: 'approved',
@@ -925,45 +928,20 @@ export async function insertSeedDemoData(
     cancelledAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
   });
 
-  // ── 12. Admin audit log entries ──
-  await insertSeedAuditLog(ctx, {
-    adminId: kimId,
-    action: ADMIN_AUDIT_ACTIONS.EVENT_UPDATE,
+  // ── 12. Audit log entries ──
+  await recordAuditLog(ctx, {
     organizerId: lot45Id,
+    actorId: kimId,
+    type: 'event.update',
+    summary: 'Updated event "Concrete & Wax"',
     eventId: concreteWaxId,
-    source: 'community_admin_panel',
   });
 
-  await insertSeedAuditLog(ctx, {
-    adminId: nomiId,
-    action: ADMIN_AUDIT_ACTIONS.APPLICATION_REVIEW,
+  await recordAuditLog(ctx, {
     organizerId: lot45Id,
-    applicationId: nomiLot45ApplicationId,
-    source: 'community_admin_panel',
-  });
-
-  await insertSeedAuditLog(ctx, {
-    adminId: cooperId,
-    action: ADMIN_AUDIT_ACTIONS.TICKET_CHECK_IN,
-    organizerId: lot45Id,
-    eventId: lowFrequencyId,
-    source: 'scanner',
-  });
-
-  await insertSeedAuditLog(ctx, {
-    adminId: kimId,
-    action: ADMIN_AUDIT_ACTIONS.MAGIC_LINK_REDEMPTION,
-    organizerId: lot45Id,
-    magicLinkId: friendsLink,
-    source: 'magic_link',
-  });
-
-  await insertSeedAuditLog(ctx, {
-    adminId: cooperId,
-    action: ADMIN_AUDIT_ACTIONS.COMMUNITY_ADMIN_GRANT,
-    organizerId: lot45Id,
-    reason: 'Granted community_admin to Nomi for Anfangszeit',
-    source: 'root_admin_panel',
+    actorId: cooperId,
+    type: 'community_admin.grant',
+    summary: 'Made Nomi an admin',
   });
 
   // ── 13. Admin invites ──
@@ -1022,8 +1000,7 @@ export async function insertSeedDemoData(
   await ctx.db.patch('users', tobiasId, {globalMarketingOptOut: true});
 
   // ── 15. Resale notifications ──
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- No composite for resale_notifications — notification subscription with no business logic
-  await ctx.db.insert('resale_notifications', {
+  await insertSeedResaleNotification(ctx, {
     userId: tobiasId,
     eventId: lowFrequencyId,
     email: 'tobias@example.com',

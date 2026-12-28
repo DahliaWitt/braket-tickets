@@ -529,21 +529,11 @@ describe('guest_sessions', () => {
     test('returns null for expired session', async () => {
       const t = convexTest();
 
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'expired@test.com',
-          sessionToken: 'expired-token',
-        },
-      );
-
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- directly setting expiresAt to simulate a past-expired session; no public mutation exposes this state */
-      await t.run(async (ctx) => {
-        await ctx.db.patch(sessionId, {
-          expiresAt: Date.now() - 1000, // expired 1s ago
-        });
+      await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+        email: 'expired@test.com',
+        sessionToken: 'expired-token',
+        expiresAt: Date.now() - 1000, // expired 1s ago
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const result = await t.query(
         internal.guest_sessions.core.getBySessionToken,
@@ -559,21 +549,11 @@ describe('guest_sessions', () => {
     test('returns null for inactive session (> 2h)', async () => {
       const t = convexTest();
 
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'inactive@test.com',
-          sessionToken: 'inactive-token',
-        },
-      );
-
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- directly aging lastActiveAt to simulate inactivity expiry; no public mutation exposes this state */
-      await t.run(async (ctx) => {
-        await ctx.db.patch(sessionId, {
-          lastActiveAt: Date.now() - 3 * 60 * 60 * 1000,
-        });
+      await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+        email: 'inactive@test.com',
+        sessionToken: 'inactive-token',
+        lastActiveAt: Date.now() - 3 * 60 * 60 * 1000,
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const result = await t.query(
         internal.guest_sessions.core.getBySessionToken,
@@ -796,16 +776,10 @@ describe('guest_sessions', () => {
         organizerId: eventOrganizerId,
       });
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guest ticket has no userId before migration; seedTicket requires userId which is the post-migration state */
-      const ticketId = await t.run(async (ctx) => {
-        return await ctx.db.insert('tickets', {
-          guestSessionId: sessionId,
-          eventId,
-          status: 'valid',
-          tier: 'regular',
-        });
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+      const ticketId = await t.mutation(
+        api.testing.tickets.seedGuestTicketWithoutOrder,
+        {guestSessionId: sessionId, eventId},
+      );
 
       // Migrate
       await t.mutation(internal.guest_sessions.core.migrateOneSession, {
@@ -851,23 +825,14 @@ describe('guest_sessions', () => {
         organizerId: payEventOrganizerId,
       });
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guest order has no userId before migration; seed helper requires userId which is the post-migration state */
-      const orderId = await t.run(async (ctx) => {
-        return await ctx.db.insert('ticket_orders', {
-          guestSessionId: sessionId,
-          eventId: payEventId,
-          kind: 'primary',
-          amountCents: 2500,
-          currency: 'USD',
-          quantity: 1,
-          tier: 'regular',
-          state: 'completed',
-          expiresAt: Date.now() + 60_000,
-          completedAt: Date.now(),
-          trustSource: 'open_access',
-        });
+      const orderId = await t.mutation(api.testing.orders.seedPayment, {
+        userId,
+        guestSessionId: sessionId,
+        eventId: payEventId,
+        amount: 2500,
+        status: 'completed',
+        trustSource: 'open_access',
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       await t.mutation(internal.guest_sessions.core.migrateOneSession, {
         sessionId,
@@ -931,16 +896,10 @@ describe('guest_sessions', () => {
         organizerId: idempotentOrgId,
       });
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guest ticket has no userId before migration; seedTicket requires userId which is the post-migration state */
-      const ticketId = await t.run(async (ctx) => {
-        return await ctx.db.insert('tickets', {
-          guestSessionId: sessionId,
-          eventId: idempotentEventId,
-          status: 'valid',
-          tier: 'regular',
-        });
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+      const ticketId = await t.mutation(
+        api.testing.tickets.seedGuestTicketWithoutOrder,
+        {guestSessionId: sessionId, eventId: idempotentEventId},
+      );
 
       // First migration
       await t.mutation(internal.guest_sessions.core.migrateOneSession, {
@@ -965,11 +924,33 @@ describe('guest_sessions', () => {
       expect(session!.convertedToUserId).toBe(userId);
     });
 
-    test('backfills magic_link_redemption_log userId', async () => {
+    test('moves redemptions to the user and updates their member label', async () => {
       const t = convexTest();
       const communityAdminId = await createUser(t, 'promoter@test.com');
       const userId = await createUser(t, 'redeemer@test.com');
       const magicLinkId = await createMagicLink(t, communityAdminId);
+      const organizerId = await t.run(
+        async (ctx) =>
+          (await ctx.db.get('magic_links', magicLinkId))!.organizerId,
+      );
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId,
+        organizerId,
+        grantedBy: communityAdminId,
+      });
+      const asAdmin = t.withIdentity({subject: userId});
+      const readMemberLabel = async () => {
+        const result = await asAdmin.query(
+          api.users.profile.listWithApplications,
+          {
+            organizerId,
+            paginationOpts: {cursor: null, numItems: 20},
+          },
+        );
+        return result.page.find((row) => row.user._id === userId)
+          ?.communityAccessSource;
+      };
+      expect(await readMemberLabel()).toBe('direct_member');
 
       const sessionId = await t.mutation(
         api.testing.guest_sessions.seedGuestSession,
@@ -1001,6 +982,7 @@ describe('guest_sessions', () => {
         );
       });
       expect(redemption!.userId).toBe(userId);
+      expect(await readMemberLabel()).toBe('magic_link');
     });
 
     test('skips silently if session does not exist', async () => {
@@ -1013,13 +995,11 @@ describe('guest_sessions', () => {
         {
           email: 'nocrash@test.com',
           sessionToken: 'ghost-token',
+          expiresAt: Date.now() - 1000,
         },
       );
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- deleting session to simulate nonexistent ID for crash safety test */
-      await t.run(async (ctx) => {
-        await ctx.db.delete(sessionId);
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+      await t.mutation(internal.guest_sessions.core.cleanupExpiredSessions, {});
+      expect(await t.run((ctx) => ctx.db.get(sessionId))).toBeNull();
 
       // Should not throw
       const result = await t.mutation(

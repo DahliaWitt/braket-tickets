@@ -5,7 +5,7 @@ import type {
   EventVisibility,
   TicketSalesStatus,
 } from '../../lib/validators/events';
-import {assertUploadConfirmed} from '../../lib/upload_validation';
+import {requireImageUploadedBy} from '../../lib/images';
 import {
   validateStringLength,
   validateNonNegative,
@@ -58,7 +58,7 @@ export interface CreateEventInput extends EventWriteValidationInput {
   ticketTiers: TicketTierInput[];
   totalTickets: number;
   status: EventStatus;
-  poster?: string;
+  poster?: Id<'_storage'>;
   organizerId: Id<'organizers'>;
   maxTicketsPerUser?: number;
   visibility: EventVisibility;
@@ -79,7 +79,7 @@ export interface UpdateEventInput extends Omit<
   totalTickets?: number;
   ticketTiers?: TicketTierInput[];
   location?: string | null;
-  poster?: string;
+  poster?: Id<'_storage'>;
   organizerId?: Id<'organizers'>;
   ticketSalesStatus?: TicketSalesStatus;
   maxTicketsPerUser?: number | null;
@@ -289,7 +289,7 @@ export async function prepareEventCreateFields(
   });
 
   if (args.poster) {
-    await assertUploadConfirmed(db, args.poster, 'poster', uploaderUserId);
+    await requireImageUploadedBy({db}, args.poster, uploaderUserId, 'poster');
   }
 
   return toEventCreateFields(args, ticketTiers);
@@ -368,7 +368,7 @@ export async function prepareEventUpdateFields(
   }
 
   if (args.poster) {
-    await assertUploadConfirmed(db, args.poster, 'poster', uploaderUserId);
+    await requireImageUploadedBy({db}, args.poster, uploaderUserId, 'poster');
   }
 
   return toEventUpdatePatch(args, ticketTiers);

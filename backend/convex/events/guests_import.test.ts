@@ -2,7 +2,7 @@ import {convexTest} from '../setup.testing';
 import {describe, it, expect} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
-import {ADMIN_AUDIT_ACTIONS} from '../lib/admin_audit_actions';
+import {auditLog} from '../lib/audit_log';
 
 let _orgCounter = 0;
 
@@ -161,17 +161,13 @@ describe('guests.addMany', () => {
       rows: [{name: 'A'}, {name: 'B'}, {name: 'C'}],
     });
 
-    const importLogs = await t.run(async (ctx) => {
-      const logs = await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect();
-      return logs.filter((l) => l.action === ADMIN_AUDIT_ACTIONS.GUEST_IMPORT);
-    });
-    expect(importLogs).toHaveLength(1);
-    // Audit reason carries counts + batch key only, no names.
-    expect(importLogs[0].reason).toContain('batch-audit');
-    expect(importLogs[0].reason).not.toContain('A');
+    const event = await t.run((ctx) => ctx.db.get('events', eventId));
+    const entries = await t.run((ctx) =>
+      auditLog.list(ctx, event!.organizerId),
+    );
+    expect(entries.map((entry) => entry.metadata?.summary)).toEqual([
+      'Imported guests for "Test Event": 3 added, 0 skipped',
+    ]);
   });
 
   it('is idempotent under replay: repeated batch key inserts nothing', async () => {
@@ -246,7 +242,11 @@ describe('guests.addMany', () => {
     const result = await asAdmin.mutation(api.events.guests.addMany, {
       eventId,
       batchKey: 'batch-server-validate',
-      rows: [{name: longName}, {name: '   '}],
+      rows: [
+        {name: longName},
+        {name: '   '},
+        {name: 'Notes', notes: 'x'.repeat(1001)},
+      ],
     });
     expect(result.insertedCount).toBe(0);
     expect(result.outcomes.every((o) => o.status === 'invalid')).toBe(true);

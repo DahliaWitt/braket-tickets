@@ -37,6 +37,9 @@ Object.defineProperty(window, 'matchMedia', {
   }),
 });
 
+// Polyfill scrollIntoView for JSDOM - Angular Aria listboxes call it
+Element.prototype.scrollIntoView = () => undefined;
+
 // Polyfill ResizeObserver for JSDOM - ApexCharts requires it
 globalThis.ResizeObserver = class ResizeObserver {
   observe() {

@@ -52,8 +52,4 @@ storybook-static
 .storybook/documentation.json
 documentation.json
 
-# Visual audit artifacts (local-only, never committed)
-e2e/audit/screenshots/
-e2e/audit/reports/
-
 .wrangler/

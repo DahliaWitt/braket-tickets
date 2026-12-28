@@ -1,12 +1,13 @@
 import {v} from 'convex/values';
 import type {Doc, Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
-import {addMember, addTrustLink, authz, organizerScope} from '../lib/authz';
-import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {
-  refreshOrganizerDirectoryForMembershipChange,
-  refreshOrganizerDirectoryForTrustedMembers,
-} from '../lib/users/organizer_directory';
+  addMember,
+  addTrustLink,
+  grantCommunityAdminMembership,
+  grantCommunityScannerRole,
+} from '../lib/authz';
+import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {
   prepareCommunityCreateData,
   resolveCommunitySlugForCreate,
@@ -132,10 +133,6 @@ export async function addSeedMembership(
 ): Promise<void> {
   await addMember(ctx, userId, organizerId);
   await ensureApprovedMarketingPreference(ctx.db, {userId, organizerId});
-  await refreshOrganizerDirectoryForMembershipChange(ctx, {
-    organizerId,
-    userId,
-  });
 }
 
 export async function addSeedTrustLink(
@@ -144,10 +141,6 @@ export async function addSeedTrustLink(
   trustedOrganizerId: Id<'organizers'>,
 ): Promise<void> {
   await addTrustLink(ctx, trustingOrganizerId, trustedOrganizerId);
-  await refreshOrganizerDirectoryForTrustedMembers(ctx, {
-    organizerId: trustingOrganizerId,
-    trustedOrganizerId,
-  });
 }
 
 /**
@@ -171,7 +164,7 @@ export const seedOrganizer = testingMutation({
     description: v.optional(v.string()),
     website: v.optional(v.string()),
     codeOfConduct: v.optional(v.string()),
-    logoStorageId: v.optional(v.union(v.id('_storage'), v.null())),
+    logoStorageId: v.optional(v.nullable(v.id('_storage'))),
   },
   returns: v.id('organizers'),
   handler: async (ctx, args) => {
@@ -187,16 +180,23 @@ export const seedOrganizer = testingMutation({
  * PROTECTED: Only callable when IS_TEST env var is set.
  */
 export const seedOrganizerNoVetting = testingMutation({
-  args: {name: v.string()},
+  args: {
+    name: v.string(),
+    email: v.optional(v.string()),
+    isPublicDirectory: v.optional(v.boolean()),
+    /** Leaves `status` unset, as on rows created before the field existed. */
+    omitStatus: v.optional(v.boolean()),
+  },
   returns: v.id('organizers'),
-  handler: async ({db}, {name}) => {
+  handler: async ({db}, {name, email, isPublicDirectory, omitStatus}) => {
     const slug = await resolveCommunitySlugForCreate(db, {name});
     // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Intentionally invalid state: published org without vetting questions
     return db.insert('organizers', {
       name,
+      email,
       slug,
-      status: 'published',
-      isPublicDirectory: true,
+      ...(omitStatus ? {} : {status: 'published' as const}),
+      isPublicDirectory: isPublicDirectory ?? true,
     });
   },
 });
@@ -212,10 +212,9 @@ export const seedCommunityAdmin = testingMutation({
     grantedBy: v.id('users'),
   },
   returns: v.null(),
-  handler: async (ctx, {userId, organizerId}) => {
-    await authz.assignRole(ctx, userId, 'community_admin', {
-      type: 'organizer',
-      id: organizerId as string,
+  handler: async (ctx, {userId, organizerId, grantedBy}) => {
+    await grantCommunityAdminMembership(ctx, userId, organizerId, {
+      actorId: grantedBy,
     });
     await addSeedMembership(ctx, userId, organizerId);
     return null;
@@ -223,15 +222,14 @@ export const seedCommunityAdmin = testingMutation({
 });
 
 /**
- * Seeds `count` synthetic `member` role assignments on an organizer via the authz
- * component, so a test can drive an organizer to (or past) `AUTHZ_RELATION_QUERY_CAP`
- * without inserting that many real user documents. The subjects are throwaway id
- * strings (`cap-user-<organizerId>-<index>`), never real `users` rows — these
- * assignments only exist to exercise the member-cap threshold in enumeration/count
- * helpers.
+ * Seeds `count` synthetic `member` role assignments on an organizer through
+ * `addMember` so authz roles and the sharded member counter stay aligned,
+ * without inserting that many real user documents. The subjects are throwaway
+ * id strings (`cap-user-<organizerId>-<index>`), never real `users` rows —
+ * these assignments exist to exercise multi-page enumeration and counting.
  *
  * Role assignment is reserved for dedicated seed helpers (see
- * `backend/convex/testing/AGENTS.md`), so bulk member-cap seeding lives here rather
+ * `backend/convex/testing/AGENTS.md`), so bulk member seeding lives here rather
  * than inline in test files.
  * PROTECTED: Only callable when IS_TEST env var is set.
  */
@@ -243,11 +241,10 @@ export const seedOrganizerMemberRolesAtScale = testingMutation({
   returns: v.null(),
   handler: async (ctx, {organizerId, count}) => {
     for (let index = 0; index < count; index += 1) {
-      await authz.assignRole(
+      await addMember(
         ctx,
-        `cap-user-${organizerId}-${index}`,
-        'member',
-        organizerScope(organizerId),
+        `cap-user-${organizerId}-${index}` as Id<'users'>,
+        organizerId,
       );
     }
     return null;
@@ -265,10 +262,9 @@ export const seedCommunityScanner = testingMutation({
     grantedBy: v.id('users'),
   },
   returns: v.null(),
-  handler: async (ctx, {userId, organizerId}) => {
-    await authz.assignRole(ctx, userId, 'community_scanner', {
-      type: 'organizer',
-      id: organizerId as string,
+  handler: async (ctx, {userId, organizerId, grantedBy}) => {
+    await grantCommunityScannerRole(ctx, userId, organizerId, {
+      actorId: grantedBy,
     });
     await addSeedMembership(ctx, userId, organizerId);
     return null;

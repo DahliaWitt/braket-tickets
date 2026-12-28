@@ -9,7 +9,6 @@ import {
   Injector,
   runInInjectionContext,
 } from '@angular/core';
-import {UpperCasePipe} from '@angular/common';
 import {AuthService} from '@/core/services/auth.service';
 import {PaymentService} from '@/features/tickets/services/payment.service';
 import {ResaleService} from '@/features/tickets/services/resale.service';
@@ -20,6 +19,7 @@ import {RouterLink} from '@angular/router';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
+import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
@@ -52,7 +52,7 @@ interface TicketResaleInfo {
   imports: [
     EventDatePipe,
     EventEndTimePipe,
-    UpperCasePipe,
+    BraStatusBadgeComponent,
     RouterLink,
     ZardCardComponent,
     AppQrComponent,
@@ -75,16 +75,10 @@ interface TicketResaleInfo {
             MY TICKETS
             @if (isLoading() && tickets().length > 0) {
               <span
-                class="ml-4 inline-flex animate-in items-center gap-1.5 rounded-full border border-secondary/20 bg-secondary/10 px-2 py-0.5 duration-300 fade-in"
+                class="ml-4 font-mono text-xs font-normal text-muted-foreground normal-case"
+                data-testid="tickets-refreshing"
+                >refreshing...</span
               >
-                <span
-                  class="h-1.5 w-1.5 animate-pulse rounded-full bg-secondary"
-                ></span>
-                <span
-                  class="font-mono text-2xs tracking-widest text-secondary-text uppercase"
-                  >Refreshing</span
-                >
-              </span>
             }
           </h1>
         </div>
@@ -124,7 +118,7 @@ interface TicketResaleInfo {
             </p>
             <a
               routerLink="/"
-              class="font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+              class="font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
             >
               ← Back to Home
             </a>
@@ -148,7 +142,7 @@ interface TicketResaleInfo {
                 "
               >
                 <ng-template #ticketTitle>
-                  <div class="flex w-full items-start justify-between">
+                  <div class="flex w-full items-start justify-between gap-3">
                     <div>
                       <div
                         class="font-display tracking-wide text-secondary-text uppercase"
@@ -157,19 +151,21 @@ interface TicketResaleInfo {
                         {{ ticket.resolvedEvent?.title }}
                       </div>
                       <p
-                        class="mt-1 font-mono text-2xs text-muted-foreground uppercase"
+                        class="mt-1 font-mono text-2xs font-normal text-muted-foreground lowercase"
                       >
                         @if (ticket.resolvedEvent?.date; as eventDate) {
                           {{ eventDate | eventDate: 'fullDate' }},
-                          {{ eventDate | eventDate: 'shortTime'
-                          }}{{
-                            ticket.resolvedEvent.endDate
-                              | eventEndTime: eventDate
-                          }}
+                          <span class="whitespace-nowrap"
+                            >{{ eventDate | eventDate: 'shortTime'
+                            }}{{
+                              ticket.resolvedEvent.endDate
+                                | eventEndTime: eventDate
+                            }}</span
+                          >
                         }
                       </p>
                       <p
-                        class="mono-label mt-0.5 text-2xs text-muted-foreground"
+                        class="mono-label mt-0.5 text-2xs font-normal text-muted-foreground"
                         data-testid="ticket-tier"
                       >
                         {{ tierName(ticket) }}
@@ -179,35 +175,31 @@ interface TicketResaleInfo {
                     @if (getResaleInfo(ticket._id); as resale) {
                       @switch (resale.status) {
                         @case ('listed') {
-                          <span
+                          <bra-status-badge
                             data-testid="ticket-status-badge"
-                            class="rounded border border-info/30 bg-info/10 px-2 py-0.5 font-mono text-2xs text-info-text"
+                            status="info"
+                            size="md"
+                            >listed</bra-status-badge
                           >
-                            LISTED
-                          </span>
                         }
                         @case ('pending') {
-                          <span
+                          <bra-status-badge
                             data-testid="ticket-status-badge"
-                            class="rounded border border-warning/30 bg-warning/10 px-2 py-0.5 font-mono text-2xs text-warning"
+                            status="warning"
+                            size="md"
+                            >pending</bra-status-badge
                           >
-                            PENDING
-                          </span>
                         }
                       }
                     } @else {
-                      <span
+                      <bra-status-badge
                         data-testid="ticket-status-badge"
-                        class="rounded border px-2 py-0.5 font-mono text-2xs"
-                        [class.border-success/30]="ticket.status === 'valid'"
-                        [class.text-success]="ticket.status === 'valid'"
-                        [class.border-border]="ticket.status !== 'valid'"
-                        [class.text-muted-foreground]="
-                          ticket.status !== 'valid'
+                        [status]="
+                          ticket.status === 'valid' ? 'success' : 'muted'
                         "
+                        size="md"
+                        >{{ ticket.status }}</bra-status-badge
                       >
-                        {{ ticket.status | uppercase }}
-                      </span>
                     }
                   </div>
                 </ng-template>
@@ -225,7 +217,7 @@ interface TicketResaleInfo {
                     class="mt-4 flex min-w-0 items-center gap-2 overflow-hidden text-muted-foreground"
                   >
                     <p
-                      class="min-w-0 font-mono text-2xs tracking-tighter break-all uppercase select-all"
+                      class="min-w-0 font-mono text-2xs tracking-tighter break-all lowercase select-all"
                     >
                       {{ ticket._id }}
                     </p>
@@ -252,7 +244,7 @@ interface TicketResaleInfo {
                       type="button"
                       z-button
                       zType="outline"
-                      class="mt-3 min-h-11 w-full border-border/50 font-mono text-xs tracking-widest text-muted-foreground uppercase hover:text-foreground"
+                      class="mt-3 min-h-11 w-full border-border/50 font-mono text-xs tracking-widest text-muted-foreground lowercase hover:text-foreground"
                       data-testid="ticket-download-pdf"
                       [attr.aria-label]="'Download ticket PDF ' + ticket._id"
                       [zDisabled]="isDownloadingPdf() === ticket._id"
@@ -292,7 +284,7 @@ interface TicketResaleInfo {
                               </p>
                             </div>
                             <p
-                              class="ml-6 font-mono text-2xs tracking-widest text-primary uppercase"
+                              class="ml-6 font-mono text-2xs tracking-widest text-primary lowercase"
                             >
                               {{ getResaleQueueCount(ticket.eventId) }}
                               listing{{
@@ -322,7 +314,7 @@ interface TicketResaleInfo {
                               </p>
                             </div>
                             <p
-                              class="ml-6 font-mono text-2xs tracking-widest text-info-text uppercase"
+                              class="ml-6 font-mono text-2xs tracking-widest text-info-text lowercase"
                             >
                               {{ getResaleQueueCount(ticket.eventId) }}
                               listing{{
@@ -339,7 +331,7 @@ interface TicketResaleInfo {
                           type="button"
                           z-button
                           zType="outline"
-                          class="mt-3 min-h-11 w-full border-destructive/30 font-mono text-xs tracking-widest text-destructive-text uppercase hover:bg-destructive/10"
+                          class="mt-3 min-h-11 w-full border-destructive/30 font-mono text-xs tracking-widest text-destructive-text lowercase hover:bg-destructive/10"
                           aria-label="Cancel resale listing"
                           (click)="
                             cancelResaleListing(resale.listingId, ticket._id)
@@ -405,7 +397,7 @@ interface TicketResaleInfo {
                             />
                             <div class="min-w-0">
                               <p
-                                class="font-mono text-xs tracking-widest text-primary uppercase"
+                                class="font-mono text-xs tracking-widest text-primary lowercase"
                               >
                                 Ready to list it?
                               </p>
@@ -422,7 +414,7 @@ interface TicketResaleInfo {
                                   data-testid="resale-seller-disclosure"
                                 >
                                   <div class="flex justify-between gap-3">
-                                    <dt class="text-muted-foreground">
+                                    <dt class="text-muted-foreground lowercase">
                                       Original ticket price
                                     </dt>
                                     <dd class="text-foreground">
@@ -430,7 +422,7 @@ interface TicketResaleInfo {
                                     </dd>
                                   </div>
                                   <div class="flex justify-between gap-3">
-                                    <dt class="text-muted-foreground">
+                                    <dt class="text-muted-foreground lowercase">
                                       Resale fee
                                     </dt>
                                     <dd class="text-foreground">
@@ -440,7 +432,7 @@ interface TicketResaleInfo {
                                     </dd>
                                   </div>
                                   <div class="flex justify-between gap-3">
-                                    <dt class="text-muted-foreground">
+                                    <dt class="text-muted-foreground lowercase">
                                       Expected refund
                                     </dt>
                                     <dd class="text-foreground">
@@ -473,7 +465,7 @@ interface TicketResaleInfo {
                               type="button"
                               z-button
                               zType="default"
-                              class="min-h-11 font-mono text-xs tracking-widest uppercase"
+                              class="min-h-11 font-mono text-xs tracking-widest lowercase"
                               [id]="resaleConfirmButtonId(ticket._id)"
                               data-testid="ticket-confirm-resale"
                               aria-label="Confirm resale listing"
@@ -500,7 +492,7 @@ interface TicketResaleInfo {
                               type="button"
                               z-button
                               zType="outline"
-                              class="min-h-11 border-border/60 font-mono text-xs tracking-widest text-muted-foreground uppercase hover:text-foreground"
+                              class="min-h-11 border-border/60 font-mono text-xs tracking-widest text-muted-foreground lowercase hover:text-foreground"
                               data-testid="ticket-cancel-resale-flow"
                               aria-label="Keep this ticket instead of listing it"
                               (click)="closeResaleListingFlow(ticket._id)"
@@ -515,7 +507,7 @@ interface TicketResaleInfo {
                           type="button"
                           z-button
                           zType="outline"
-                          class="mt-4 min-h-11 w-full border-primary/50 font-mono text-xs tracking-widest text-primary uppercase hover:bg-primary/10"
+                          class="mt-4 min-h-11 w-full border-primary/50 font-mono text-xs tracking-widest text-primary lowercase hover:bg-primary/10"
                           aria-label="List this ticket for resale"
                           (click)="openResaleListingFlow(ticket._id)"
                           [zDisabled]="isListingForResale() !== null"
@@ -549,7 +541,7 @@ interface TicketResaleInfo {
                     <z-button
                       routerLink="/"
                       zType="outline"
-                      class="mt-4 border-border text-muted-foreground hover:border-foreground/50 hover:text-foreground"
+                      class="mt-4 border-border tracking-widest text-muted-foreground lowercase hover:border-foreground/50 hover:text-foreground"
                       >BROWSE EVENTS</z-button
                     >
                   </app-empty-state>

@@ -12,14 +12,14 @@ import {logger} from '@/utils/logger';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {generateId} from '@ui/utils/merge-classes';
+import {
+  DEFAULT_SOURCE_LABEL,
+  MAX_IMPORTED_LABEL_LENGTH,
+} from '@shared/domain/import-rules';
 import {parseImportText} from './import-parser';
 import {buildPreview, extractValidValues} from './import-preview';
 import {generateTemplateCsv, templateFilename} from './import-template';
-import {
-  DEFAULT_SOURCE_LABEL,
-  IMPORT_FIELD_LIMITS,
-  type ImportTargetConfig,
-} from './import-config';
+import type {ImportTargetConfig} from './import-config';
 import {
   IMPORT_HEADER_SYNONYMS,
   canonicalHeaderFor,
@@ -313,25 +313,25 @@ import type {
                   <tr>
                     <th
                       scope="col"
-                      class="mono-label px-3 py-2 text-left text-2xs text-muted-foreground"
+                      class="mono-label px-3 py-2 text-left text-2xs font-medium text-muted-foreground"
                     >
                       row
                     </th>
                     <th
                       scope="col"
-                      class="mono-label px-3 py-2 text-left text-2xs text-muted-foreground"
+                      class="mono-label px-3 py-2 text-left text-2xs font-medium text-muted-foreground"
                     >
                       name
                     </th>
                     <th
                       scope="col"
-                      class="mono-label px-3 py-2 text-left text-2xs text-muted-foreground"
+                      class="mono-label px-3 py-2 text-left text-2xs font-medium text-muted-foreground"
                     >
                       state
                     </th>
                     <th
                       scope="col"
-                      class="mono-label px-3 py-2 text-left text-2xs text-muted-foreground"
+                      class="mono-label px-3 py-2 text-left text-2xs font-medium text-muted-foreground"
                     >
                       reason
                     </th>
@@ -495,7 +495,7 @@ export class ImportSurfaceComponent {
   /** Emitted when the admin confirms — carries valid rows + options + batch key. */
   readonly confirmed = output<ImportConfirmPayload>();
 
-  readonly sourceLabelMax = IMPORT_FIELD_LIMITS.sourceLabel.max;
+  readonly sourceLabelMax = MAX_IMPORTED_LABEL_LENGTH;
 
   // --- Local state ---
   private readonly step_ = signal<ImportStep>('input');

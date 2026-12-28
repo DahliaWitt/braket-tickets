@@ -15,7 +15,6 @@ import type {DataModel, Doc} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {betterAuthSigningProvider} from './auth_issuers';
 import {adapterFindMany} from './better_auth_adapter';
-import {insertAdminAuditLog} from './admin_audit_log';
 import {
   findConflictingEmailOwner,
   lookupUserByBetterAuthUserIdOrThrow,
@@ -395,22 +394,6 @@ export function buildFrontendCallbackUrl(
   );
 }
 
-// Better Auth awaits this trigger inside the credential write. An audit
-// failure must roll back the password so the user can retry.
-async function auditPasswordCreation(ctx: MutationCtx, authUserId: string) {
-  const appUser = await lookupUserByBetterAuthUserIdOrThrow(ctx, authUserId);
-  if (!appUser) return;
-
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: appUser._id,
-      action: 'account.password.created',
-      source: 'better_auth_account_trigger',
-    },
-  );
-}
-
 export const authComponent = createClient<DataModel>(components.betterAuth, {
   authFunctions,
   triggers: {
@@ -467,15 +450,6 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
             emailVerificationTime: Date.now(),
           });
 
-          await insertAdminAuditLog(
-            {db: ctx.db, meta: ctx.meta},
-            {
-              adminId: appUser._id,
-              action: 'account.email_change.completed',
-              source: 'better_auth_trigger',
-            },
-          );
-
           return;
         }
 
@@ -495,56 +469,6 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           ctx,
           typeof account.userId === 'string' ? account.userId : null,
         );
-
-        if (!['google', 'discord', 'credential'].includes(account.providerId)) {
-          return;
-        }
-
-        const linkedAccounts = await adapterFindMany(ctx, {
-          model: 'account',
-          where: [{field: 'userId', value: account.userId}],
-          paginationOpts: {
-            numItems: 2,
-            cursor: null,
-          },
-        });
-
-        // The first provider belongs to signup.
-        if (linkedAccounts.length <= 1) {
-          return;
-        }
-
-        if (account.providerId === 'credential') {
-          if (account.password)
-            await auditPasswordCreation(ctx, account.userId);
-          return;
-        }
-
-        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
-          ctx,
-          account.userId,
-        );
-        if (!appUser) return;
-
-        await insertAdminAuditLog(
-          {db: ctx.db, meta: ctx.meta},
-          {
-            adminId: appUser._id,
-            action: 'account.provider.linked',
-            source: 'better_auth_account_trigger',
-            reason: account.providerId,
-          },
-        );
-      },
-      onUpdate: async (ctx, account, previous) => {
-        // setPassword can also fill an existing passwordless credential.
-        if (
-          account.providerId === 'credential' &&
-          !previous.password &&
-          account.password
-        ) {
-          await auditPasswordCreation(ctx, account.userId);
-        }
       },
     },
     session: {
@@ -671,6 +595,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      revokeSessionsOnPasswordReset: true,
       password: {
         // Offload scrypt to the Node runtime action so V8 HTTP/action workers
         // do not block on pure-JS @noble/hashes/scrypt. Route registration

@@ -1,7 +1,7 @@
 import {Component, ChangeDetectionStrategy, inject} from '@angular/core';
 import {RouterLink} from '@angular/router';
 
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 import {FeedbackService} from '@/core/services/feedback.service';
 import {logger} from '@/utils/logger';
 
@@ -11,7 +11,7 @@ import {logger} from '@/utils/logger';
   imports: [RouterLink],
   template: `
     <footer
-      class="flex flex-col items-center gap-3 border-t border-border bg-background px-6 py-8 font-mono text-xs tracking-widest text-muted-foreground uppercase md:px-12 md:py-6"
+      class="flex flex-col items-center gap-3 border-t border-border bg-background px-6 py-8 font-mono text-xs tracking-widest text-muted-foreground lowercase md:px-12 md:py-6"
     >
       <nav
         aria-label="Footer"
@@ -40,7 +40,7 @@ import {logger} from '@/utils/logger';
         <button
           type="button"
           (click)="openFeedback()"
-          class="cursor-pointer rounded-sm py-1 text-foreground uppercase hover:underline hover:decoration-2 hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          class="cursor-pointer rounded-sm py-1 text-foreground lowercase hover:underline hover:decoration-2 hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
         >
           Feedback
         </button>
@@ -53,19 +53,18 @@ import {logger} from '@/utils/logger';
 })
 export class FooterComponent {
   private readonly feedback = inject(FeedbackService);
-  private readonly toast = inject(BraToastService);
 
   openFeedback(): void {
     void this.feedback
       .open()
       .then((opened) => {
         if (!opened) {
-          this.toast.error('feedback is unavailable right now');
+          toast.error('feedback is unavailable right now');
         }
       })
       .catch((error: unknown) => {
         logger.error('Failed to open Sentry feedback', error);
-        this.toast.error('feedback is unavailable right now');
+        toast.error('feedback is unavailable right now');
       });
   }
 }

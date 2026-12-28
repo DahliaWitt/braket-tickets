@@ -38,7 +38,7 @@ export const startTicketOrderCheckoutSession = internalAction({
     clientSecret: v.string(),
     stripeCheckoutSessionId: v.string(),
     expiresAt: v.number(),
-    connectedAccountId: v.union(v.string(), v.null()),
+    connectedAccountId: v.nullable(v.string()),
   }),
   handler: async (ctx, args) => {
     return await startTicketOrderCheckoutSessionImpl(ctx, args);
@@ -70,6 +70,7 @@ export const processStripeRefund = internalAction({
     idempotencyKey: v.string(),
     connectedAccountId: v.optional(v.string()),
     refundApplicationFee: v.optional(v.boolean()),
+    ticketIds: v.optional(v.array(v.id('tickets'))),
   },
   returns: v.object({
     success: v.boolean(),

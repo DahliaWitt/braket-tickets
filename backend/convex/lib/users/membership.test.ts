@@ -2,6 +2,7 @@ import {beforeEach, describe, expect, it} from 'vitest';
 import {api} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
 import {convexTest} from '../../setup.testing';
+import {auditLog} from '../audit_log';
 import {
   addMember,
   grantCommunityAdminMembership,
@@ -62,20 +63,15 @@ describe('removeMemberWithAdminCascade', () => {
     );
     expect(hasMember).toBe(false);
 
-    const [here, elsewhere, auditLogs] = await t.run(async (ctx) => [
+    const [here, elsewhere, entries] = await t.run(async (ctx) => [
       await isCommunityScanner(ctx, userId, organizerId),
       await isCommunityScanner(ctx, userId, otherOrganizerId),
-      await ctx.db.query('adminAuditLogs').collect(),
+      await auditLog.list(ctx, organizerId),
     ]);
     expect(here).toBe(false);
     expect(elsewhere).toBe(true);
-    expect(auditLogs).toMatchObject([
-      {
-        action: 'community_scanner.revoke',
-        adminId: actorId,
-        organizerId,
-        targetUserId: userId,
-      },
+    expect(entries).toMatchObject([
+      {type: 'community_scanner.revoke', actorRef: actorId},
     ]);
   });
 
@@ -191,15 +187,15 @@ describe('removeMemberWithAdminCascade', () => {
     );
 
     // Insert admin notification preferences for the target user
-    const prefId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup: no production mutation for admin prefs
-      return ctx.db.insert('adminNotificationPreferences', {
+    const prefId = await t.mutation(
+      api.testing.admin.seedAdminNotificationPreference,
+      {
         userId: targetId,
         organizerId,
         mode: 'all',
         digestHour: 9,
-      });
-    });
+      },
+    );
 
     // Cascade-remove the target
     await t.run((ctx) =>

@@ -20,16 +20,15 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {logger} from '@/utils/logger';
 import {
-  ACCEPTED_IMAGE_FILE_INPUT,
-  getUnsupportedImageTypeMessage,
-  isAcceptedImageMimeType,
-} from '@/features/admin/utils/image-upload-policy';
+  IMAGE_MIME_TYPES,
+  isImageMimeType,
+  UNSUPPORTED_IMAGE_TYPE_MESSAGE,
+} from '@shared/images';
 import {buildRichTextEmailExtensions} from './rich-text-extensions';
 import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
 
 /**
- * Uploads an image file and resolves to the confirmed upload's `storageId` plus
- * a short-lived signed `previewUrl`.
+ * Uploads an image file and resolves to its `storageId` plus a `previewUrl`.
  *
  * The `storageId` is the durable, load-bearing reference persisted into the
  * document (and later verified against `confirmedUploads` on send). The
@@ -38,13 +37,12 @@ import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
  * from the `storageId` at send time.
  *
  * The rich-text editor is deliberately decoupled from the Convex client: the
- * consumer (integration layer) supplies this function, typically wiring
- * `generateUploadUrl` -> PUT -> `confirmUpload`. When no uploader is provided,
- * the image toolbar button is disabled.
+ * consumer supplies this function, usually from `ImageUploadService`. When no
+ * uploader is provided, the image toolbar button is disabled.
  *
  * @param file the user-selected image file (already MIME-validated by the editor)
  * @param onProgress invoked with an integer percentage (0-100) during upload
- * @returns the confirmed `storageId` and a signed `previewUrl` for display
+ * @returns the confirmed `storageId` and a `previewUrl` for display
  */
 export type RichTextImageUploadFn = (
   file: File,
@@ -53,7 +51,7 @@ export type RichTextImageUploadFn = (
 
 /** Toolbar button styling, keyed on whether its formatting mark is active. */
 const toolbarButtonVariants = cva(
-  'rounded-sm px-2 py-1 font-mono text-2xs tracking-wider uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+  'rounded-sm px-2 py-1 font-mono text-2xs tracking-wider lowercase transition-colors disabled:cursor-not-allowed disabled:opacity-40',
   {
     variants: {
       active: {
@@ -218,7 +216,7 @@ const toolbarButtonVariants = cva(
           <button
             type="button"
             data-testid="rich-text-link-apply"
-            class="rounded-sm bg-primary px-2 py-1 font-mono text-xs tracking-wider text-primary-foreground uppercase"
+            class="rounded-sm bg-primary px-2 py-1 font-mono text-xs tracking-wider text-primary-foreground lowercase"
             (click)="applyLink()"
           >
             apply
@@ -226,7 +224,7 @@ const toolbarButtonVariants = cva(
           <button
             type="button"
             data-testid="rich-text-link-remove"
-            class="rounded-sm border border-border px-2 py-1 font-mono text-xs tracking-wider text-foreground/80 uppercase"
+            class="rounded-sm border border-border px-2 py-1 font-mono text-xs tracking-wider text-foreground/80 lowercase"
             (click)="removeLink()"
           >
             remove
@@ -234,7 +232,7 @@ const toolbarButtonVariants = cva(
           <button
             type="button"
             data-testid="rich-text-link-cancel"
-            class="rounded-sm px-2 py-1 font-mono text-xs tracking-wider text-muted-foreground uppercase"
+            class="rounded-sm px-2 py-1 font-mono text-xs tracking-wider text-muted-foreground lowercase"
             (click)="cancelLink()"
           >
             cancel
@@ -246,7 +244,7 @@ const toolbarButtonVariants = cva(
         <div
           data-testid="rich-text-upload-progress"
           role="status"
-          class="flex items-center gap-2 border-b border-border bg-muted/20 px-3 py-1.5 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="flex items-center gap-2 border-b border-border bg-muted/20 px-3 py-1.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           <z-icon zType="upload-cloud" class="h-3.5 w-3.5" />
           <span>uploading image… {{ uploadProgress() }}%</span>
@@ -353,7 +351,7 @@ export class RichTextEditorComponent {
   private readonly imageFileInput =
     viewChild<ElementRef<HTMLInputElement>>('imageFileInput');
 
-  protected readonly acceptedImageFileInput = ACCEPTED_IMAGE_FILE_INPUT;
+  protected readonly acceptedImageFileInput = IMAGE_MIME_TYPES.join(',');
 
   private editor: Editor | null = null;
 
@@ -588,8 +586,8 @@ export class RichTextEditorComponent {
     const upload = this.imageUpload();
     if (!upload) return;
 
-    if (!isAcceptedImageMimeType(file.type)) {
-      toast.error(getUnsupportedImageTypeMessage());
+    if (!isImageMimeType(file.type)) {
+      toast.error(UNSUPPORTED_IMAGE_TYPE_MESSAGE);
       return;
     }
 
@@ -603,7 +601,7 @@ export class RichTextEditorComponent {
       // A send/reset cleared the draft while this upload was in flight; drop the
       // stale insert (and its toast) so it can't mutate the new draft.
       if (generation !== this.uploadGeneration) return;
-      // Defensive UX guard on the signed preview url. The storageId is the
+      // Defensive UX guard on the preview url. The storageId is the
       // load-bearing reference; the backend re-derives a durable src from it.
       if (!isAllowedImageUrl(previewUrl)) {
         toast.error('image upload returned an unsupported url');
