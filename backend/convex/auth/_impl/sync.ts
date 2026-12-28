@@ -1,8 +1,5 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import {adapterFindMany} from '../../lib/better_auth_adapter';
-import type {AdminAuditAction} from '../../lib/admin_audit_actions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
-import {getAuditRequestFields} from '../../lib/request_metadata';
 import {normalizeEmail, sanitizeName} from '../../lib/validation';
 import {
   findConflictingEmailOwner,
@@ -128,23 +125,6 @@ function requireVerifiedIdentityEmail(args: {
   }
 
   return normalizeEmail(args.email);
-}
-
-async function insertUserScopedAuditLog(
-  ctx: MutationCtx,
-  userId: Id<'users'>,
-  action: AdminAuditAction,
-  reason?: string,
-): Promise<void> {
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action,
-      source: 'better_auth_sync',
-      ...(reason ? {reason} : {}),
-    },
-  );
 }
 
 function resolveExistingUserSocialSignupCompletion(
@@ -324,11 +304,6 @@ export async function syncUserHandler(
       verifiedIdentityEmail,
       emailMatch.user._id,
     );
-    await insertUserScopedAuditLog(
-      ctx,
-      emailMatch.user._id,
-      'auth.social_signin.linked_existing',
-    );
     return {
       userId: emailMatch.user._id,
       created: false,
@@ -362,7 +337,6 @@ export async function backfillAuthUserLinksHandler(
   ctx: MutationCtx,
   args: {
     cursor?: string | null;
-    actorUserId?: Id<'users'>;
   },
 ): Promise<{
   processed: number;
@@ -387,42 +361,16 @@ export async function backfillAuthUserLinksHandler(
   let collisions = 0;
   const collisionSample: string[] = [];
 
-  // Resolve request metadata once for the whole batch: this handler inserts one
-  // audit row per user, so passing the fields explicitly (with meta omitted)
-  // keeps insertAdminAuditLog from re-invoking the syscall on every iteration.
-  const auditFields = args.actorUserId ? await getAuditRequestFields(ctx) : {};
-  const recordBackfillAudit = async (
-    action: AdminAuditAction,
-    reason?: string,
-  ): Promise<void> => {
-    if (!args.actorUserId) {
-      return;
-    }
-
-    await insertAdminAuditLog(
-      {db: ctx.db},
-      {
-        adminId: args.actorUserId,
-        action,
-        source: 'auth_sync_backfill',
-        ...auditFields,
-        ...(reason ? {reason} : {}),
-      },
-    );
-  };
-
   for (const user of result.page) {
     processed += 1;
 
     if (user.betterAuthUserId) {
       skipped += 1;
-      await recordBackfillAudit('auth_sync.backfill.skipped', 'already_linked');
       continue;
     }
 
     if (!user.email) {
       skipped += 1;
-      await recordBackfillAudit('auth_sync.backfill.skipped', 'missing_email');
       continue;
     }
 
@@ -440,10 +388,6 @@ export async function backfillAuthUserLinksHandler(
           `app_email_collision:${user._id}:${normalizedEmail}`,
         );
       }
-      await recordBackfillAudit(
-        'auth_sync.backfill.collision',
-        'duplicate_app_email',
-      );
       continue;
     }
 
@@ -464,10 +408,6 @@ export async function backfillAuthUserLinksHandler(
           `auth_email_collision:${user._id}:${normalizedEmail}`,
         );
       }
-      await recordBackfillAudit(
-        'auth_sync.backfill.collision',
-        'auth_user_lookup',
-      );
       continue;
     }
 
@@ -475,10 +415,6 @@ export async function backfillAuthUserLinksHandler(
       typeof authUsers[0]._id === 'string' ? authUsers[0]._id : null;
     if (!authUserId) {
       skipped += 1;
-      await recordBackfillAudit(
-        'auth_sync.backfill.skipped',
-        'missing_auth_user_id',
-      );
       continue;
     }
 
@@ -492,10 +428,6 @@ export async function backfillAuthUserLinksHandler(
       if (collisionSample.length < BACKFILL_COLLISION_SAMPLE_LIMIT) {
         collisionSample.push(`ba_id_collision:${user._id}:${authUserId}`);
       }
-      await recordBackfillAudit(
-        'auth_sync.backfill.collision',
-        'better_auth_user_claimed',
-      );
       continue;
     }
 
@@ -515,7 +447,6 @@ export async function backfillAuthUserLinksHandler(
     });
 
     linked += 1;
-    await recordBackfillAudit('auth_sync.backfill.linked', authUserId);
   }
 
   return {

@@ -9,13 +9,7 @@ import {
 import {adapterFindOne} from '../../lib/better_auth_adapter';
 import {hasConfiguredEmailDeliveryCredentials} from '../../lib/email_delivery_mode';
 import {isTestEnvironment} from '../../lib/environment';
-import type {AdminAuditAction} from '../../lib/admin_audit_actions';
-import {
-  findConflictingEmailOwner,
-  lookupUserByNormalizedEmail,
-  requireUser,
-} from '../../lib/auth_identity';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {findConflictingEmailOwner, requireUser} from '../../lib/auth_identity';
 import {throwAppError, throwUnauthenticated} from '../../lib/errors';
 import {
   mapEmailChangeError,
@@ -45,21 +39,6 @@ function buildSocialLinkCallbackUrl(
   );
   callbackUrl.searchParams.set('provider', provider);
   return callbackUrl.toString();
-}
-
-async function insertAuthAuditLog(
-  ctx: Parameters<typeof insertAdminAuditLog>[0],
-  userId: Parameters<typeof insertAdminAuditLog>[1]['adminId'],
-  action: AdminAuditAction,
-  source: string,
-  reason?: string,
-): Promise<void> {
-  await insertAdminAuditLog(ctx, {
-    adminId: userId,
-    action,
-    source,
-    ...(reason ? {reason} : {}),
-  });
 }
 
 /**
@@ -98,26 +77,6 @@ export async function syncCurrentUserHandler(ctx: MutationCtx): Promise<{
       : null;
 
   if (blockedReason) {
-    const normalizedEmail = betterAuthUser.email
-      ? normalizeEmail(betterAuthUser.email)
-      : null;
-
-    if (normalizedEmail) {
-      const {user: appUser} = await lookupUserByNormalizedEmail(
-        ctx,
-        normalizedEmail,
-      );
-      if (appUser) {
-        await insertAuthAuditLog(
-          {db: ctx.db},
-          appUser._id,
-          'auth.social_signin.blocked',
-          'social_callback',
-          blockedReason,
-        );
-      }
-    }
-
     return {
       status: 'blocked',
       reason: blockedReason,
@@ -160,12 +119,6 @@ export async function completeSocialSignupOnboardingHandler(
       termsAcceptedAt: Date.now(),
       socialSignupCompletionRequired: false,
     });
-    await insertAuthAuditLog(
-      {db: ctx.db},
-      userId,
-      'auth.social_signup.completed',
-      'social_signup_completion',
-    );
   } else if (socialSignupCompletionRequired) {
     await ctx.db.patch('users', userId, {
       socialSignupCompletionRequired: false,
@@ -326,14 +279,6 @@ export async function unlinkSocialAccountHandler(
       headers,
     });
 
-    await insertAuthAuditLog(
-      {db: ctx.db},
-      userId,
-      'account.provider.unlinked',
-      'account_settings',
-      args.provider,
-    );
-
     return null;
   } catch (err: unknown) {
     mapAndThrowAuthError(
@@ -426,22 +371,13 @@ export async function cancelEmailChangeHandler(
   });
 
   if (!pendingEmail) {
-    // Nothing to cancel — return without writing to DB or audit log.
+    // Nothing to cancel, so don't write.
     return null;
   }
 
   await ctx.db.patch('users', userId, {
     pendingEmail: undefined,
   });
-
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'account.email_change.cancelled',
-      source: 'account_settings',
-    },
-  );
 
   return null;
 }
@@ -469,40 +405,20 @@ export async function requestEmailChangeHandler(
     throws: true,
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'account.email_change.requested',
-      source: 'account_settings',
-    },
-  );
-
-  const fail = async (
-    message: string,
-  ): Promise<{success: false; message: string}> => {
-    await insertAdminAuditLog(
-      {db: ctx.db, meta: ctx.meta},
-      {
-        adminId: userId,
-        action: 'account.email_change.failed',
-        source: 'account_settings',
-      },
-    );
-    return {success: false, message};
-  };
-
   const normalizedCurrentEmail = appUser.email
     ? normalizeEmail(appUser.email)
     : null;
   const normalizedNewEmail = normalizeEmail(args.newEmail);
 
   if (!normalizedNewEmail.includes('@')) {
-    return await fail('Please enter a valid email address');
+    return {success: false, message: 'Please enter a valid email address'};
   }
 
   if (normalizedCurrentEmail && normalizedNewEmail === normalizedCurrentEmail) {
-    return await fail('New email must be different from current email');
+    return {
+      success: false,
+      message: 'New email must be different from current email',
+    };
   }
 
   const exactConflict = await findConflictingEmailOwner(
@@ -512,7 +428,7 @@ export async function requestEmailChangeHandler(
   );
 
   if (exactConflict) {
-    return await fail('Email address already in use');
+    return {success: false, message: 'Email address already in use'};
   }
 
   // Better Auth 1.7 returns `{status: true}` without sending mail when the
@@ -535,16 +451,16 @@ export async function requestEmailChangeHandler(
     (!appUser.betterAuthUserId ||
       existingBetterAuthUserId !== appUser.betterAuthUserId)
   ) {
-    return await fail('Email address already in use');
+    return {success: false, message: 'Email address already in use'};
   }
 
   // Better Auth 1.7 runs sendChangeEmailConfirmation inside
   // runInBackgroundOrAwait, which logs and swallows thrown errors instead of
   // rejecting auth.api.changeEmail. Fail closed before patching pendingEmail
   // when email delivery is unconfigured so pendingEmail never gets
-  // stuck with a false verification_queued audit entry.
+  // stuck waiting on an email that was never sent.
   if (!isTestEnvironment() && !hasConfiguredEmailDeliveryCredentials()) {
-    return await fail('Email change is currently unavailable');
+    return {success: false, message: 'Email change is currently unavailable'};
   }
 
   await ctx.db.patch('users', userId, {
@@ -562,19 +478,11 @@ export async function requestEmailChangeHandler(
       headers,
     });
 
-    await insertAdminAuditLog(
-      {db: ctx.db, meta: ctx.meta},
-      {
-        adminId: userId,
-        action: 'account.email_change.verification_queued',
-        source: 'account_settings',
-      },
-    );
     return {success: true};
   } catch (err: unknown) {
     await ctx.db.patch('users', userId, {
       pendingEmail: undefined,
     });
-    return await fail(mapEmailChangeError(err));
+    return {success: false, message: mapEmailChangeError(err)};
   }
 }

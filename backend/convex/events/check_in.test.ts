@@ -2,6 +2,7 @@ import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {describe, it, expect, vi} from 'vitest';
 import type {Id} from '../_generated/dataModel';
 import {api} from '../_generated/api';
+import {auditLog} from '../lib/audit_log';
 import {authz} from '../lib/authz';
 import {insertSeedGuest} from '../testing/guests';
 import {insertSeedTicket} from '../testing/tickets';
@@ -194,14 +195,6 @@ describe('ticketCheckIn.checkIn', () => {
       expect(result.ticket?.user?.email).toBe('attendee@example.com');
 
       await finishAllScheduledFunctions(t);
-
-      const auditLogs = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-      expect(auditLogs.length).toBe(1);
-      expect(auditLogs[0].action).toBe('ticket.check-in');
-      expect(auditLogs[0].eventId).toBe(eventId);
-      expect(auditLogs[0].organizerId).toBe(orgId);
       vi.useRealTimers();
     });
 
@@ -359,12 +352,6 @@ describe('ticketCheckIn.checkIn', () => {
       expect(result.guest?.event?.title).toBe('VIP Event');
 
       await finishAllScheduledFunctions(t);
-
-      const auditLogs = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-      expect(auditLogs.length).toBe(1);
-      expect(auditLogs[0].action).toBe('guest.check-in');
       vi.useRealTimers();
     });
 
@@ -924,16 +911,13 @@ describe('checkIn / revertCheckIn — counter cascade', () => {
     await asAdmin.mutation(api.events.check_in.revertCheckIn, {ticketId});
 
     await finishAllScheduledFunctions(t);
-    const auditLogs = await t.run((ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .filter((q) => q.eq(q.field('action'), 'ticket.check-in.revert'))
-        .collect(),
+    const event = await t.run((ctx) => ctx.db.get('events', eventId));
+    const entries = await t.run((ctx) =>
+      auditLog.list(ctx, event!.organizerId),
     );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].adminId).toBe(adminId);
-    expect(auditLogs[0].eventId).toBe(eventId);
-    expect(auditLogs[0].source).toBe('admin-ui');
+    expect(entries).toMatchObject([
+      {type: 'ticket.check-in.revert', actorRef: adminId, metadata: {eventId}},
+    ]);
     vi.useRealTimers();
   });
 

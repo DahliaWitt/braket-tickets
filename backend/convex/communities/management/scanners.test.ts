@@ -3,6 +3,7 @@ import {convexTest} from '../../setup.testing';
 import {describe, it, expect} from 'vitest';
 import {api} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
+import {auditLog} from '../../lib/audit_log';
 import {authz} from '../../lib/authz';
 import {ErrorMessages} from '../../lib/errors';
 
@@ -358,9 +359,7 @@ describe('community_scanners', () => {
         organizerId: orgId,
       });
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       const result = await asAdmin.mutation(api.communities.scanners.grant, {
         userId: scannerId,
@@ -368,9 +367,7 @@ describe('community_scanners', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
     });
 
@@ -432,9 +429,7 @@ describe('community_scanners', () => {
       const {t, rootAdminId, orgId, scannerId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       // scannerId has never been granted; revoke should be a no-op.
       const result = await asAdmin.mutation(api.communities.scanners.revoke, {
@@ -443,9 +438,7 @@ describe('community_scanners', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
     });
   });
