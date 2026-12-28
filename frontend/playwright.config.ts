@@ -19,7 +19,6 @@ const chromiumOnly = !process.env.CI && !process.env.ALL_BROWSERS;
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e-spec.ts',
-  testIgnore: '**/audit/**',
   timeout: 30 * 1000, // Reduced from 60s to 30s for faster E2E test execution (use test.setTimeout() for slow tests)
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -73,20 +72,6 @@ export default defineConfig({
             grep: /@smoke/,
           },
         ]),
-    ...(process.env.AUDIT_SUITE
-      ? [
-          {
-            name: 'audit',
-            testDir: './e2e/audit',
-            testMatch: '**/*.e2e-spec.ts',
-            testIgnore: [], // Override global testIgnore which excludes **/audit/**
-            timeout: 120 * 1000,
-            use: {...devices['Desktop Chrome']},
-            dependencies: ['setup'],
-            retries: 0,
-          },
-        ]
-      : []),
   ],
   webServer: {
     // In production mode, serve the pre-built dist folder; otherwise use ng serve

@@ -200,8 +200,6 @@
         "E2E_GREP",
         "E2E_SHARD",
         "ALL_BROWSERS",
-        "AUDIT_SUITE",
-        "AUDIT_LLM_PROVIDER",
         "E2E_PROD",
         "SKIP_BACKEND_RESET",
         "CONVEX_LOCAL_BACKEND_RELEASE",
@@ -230,13 +228,10 @@
         "TOKEN_DIGEST_SECRET",
         "CONVEX_LOCAL_BACKEND_ADMIN_KEY",
         "CONVEX_LOCAL_BACKEND_INSTANCE_NAME",
-        "CONVEX_LOCAL_BACKEND_INSTANCE_SECRET",
-        "ANTHROPIC_API_KEY",
-        "OPENROUTER_API_KEY"
+        "CONVEX_LOCAL_BACKEND_INSTANCE_SECRET"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "!e2e/audit/**",
         "!**/*.md",
         "!**/*.spec.ts",
         "!**/*.stories.ts",

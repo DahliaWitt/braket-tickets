@@ -72,6 +72,7 @@ async function setup(options?: {
   adminData?: unknown[];
   scannerData?: unknown[];
   searchResultsData?: unknown[];
+  searchCapped?: boolean;
   deferSearch?: boolean;
   notifPrefData?: {mode: 'all' | 'digest'; digestHour: number} | null;
   queryParams?: Record<string, string | null>;
@@ -109,6 +110,7 @@ async function setup(options?: {
   let organizerQueryOnError: ((err: Error) => void) | null = null;
 
   const searchResultsData = options?.searchResultsData ?? [];
+  const searchCapped = options?.searchCapped ?? false;
   // When set, the search query does NOT auto-resolve. Instead every
   // subscription is recorded so a test can resolve a specific in-flight
   // request by hand and assert the stale-data window.
@@ -172,7 +174,7 @@ async function setup(options?: {
               onData,
             });
           } else {
-            emitAsync(() => onData(searchResultsData));
+            emitAsync(() => onData({results: searchResultsData, searchCapped}));
           }
         } else {
           emitAsync(() => onData([]));
@@ -253,6 +255,7 @@ async function setup(options?: {
     searchTerm: string,
     data: unknown[],
     organizerId?: string,
+    capped = false,
   ): boolean => {
     for (let i = searchSubscriptions.length - 1; i >= 0; i--) {
       const sub = searchSubscriptions[i];
@@ -260,7 +263,7 @@ async function setup(options?: {
         sub.args.searchTerm === searchTerm &&
         (organizerId === undefined || sub.args.organizerId === organizerId)
       ) {
-        sub.onData(data);
+        sub.onData({results: data, searchCapped: capped});
         return true;
       }
     }
@@ -1791,7 +1794,44 @@ describe('CommunityAdminSettingsComponent', () => {
         await searchAndWait(fixture, harness, 'nobody');
 
         expect(await harness.hasScannerSearchEmptyState()).toBe(true);
+        expect(await harness.hasScannerSearchCapped()).toBe(false);
         expect(await harness.hasScannerEmailFallback()).toBe(false);
+      });
+
+      it('shows a truncation warning instead of "no members match" when search was cut short', async () => {
+        const {fixture, harness} = await setup({
+          searchResultsData: [],
+          searchCapped: true,
+        });
+
+        await searchAndWait(fixture, harness, 'sam');
+
+        expect(await harness.hasScannerSearchEmptyState()).toBe(false);
+        expect(await harness.hasScannerSearchCapped()).toBe(true);
+        expect(await harness.getScannerSearchCappedText()).toMatch(
+          /fuller name or exact email/i,
+        );
+      });
+
+      it('shows both matching rows and the truncation warning when searchCapped is true with results', async () => {
+        const {fixture, harness} = await setup({
+          searchResultsData: [
+            {
+              _id: 'user-sam' as Id<'users'>,
+              userId: 'user-sam' as Id<'users'>,
+              organizerId: FAKE_ORG_ID,
+              displayName: 'Sam One',
+              email: 'sam1@example.com',
+            },
+          ],
+          searchCapped: true,
+        });
+
+        await searchAndWait(fixture, harness, 'sam');
+
+        expect(await harness.getScannerSearchResultCount()).toBe(1);
+        expect(await harness.hasScannerSearchCapped()).toBe(true);
+        expect(await harness.hasScannerSearchEmptyState()).toBe(false);
       });
 
       // ---------------------------------------------------------------------
