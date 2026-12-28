@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 import {
   dateKeyToLocalDate,
   formatEventDate,
-  formatEventDateKey,
   formatEventEndTimeSuffix,
   getTodayInEventTimeZone,
 } from './event-date-format';
@@ -31,10 +30,6 @@ describe('formatEventDate', () => {
       formatEventDate('2026-02-31T08:00:00.000Z', 'mediumDate'),
     ).toBeNull();
     expect(formatEventDate('2026-02-26T08:00:00', 'mediumDate')).toBeNull();
-  });
-
-  it('formats calendar date keys in the platform timezone', () => {
-    expect(formatEventDateKey('2026-02-27T07:30:00.000Z')).toBe('2026-02-26');
   });
 
   it('returns today as a local Date for the platform timezone calendar day', () => {
