@@ -103,6 +103,7 @@ test.describe('Password reset', () => {
       15000,
       'attached',
     );
+    await expect.poll(() => checkout.getQuantity()).toBe('1');
     await checkout.increaseQuantity();
     await expect.poll(() => checkout.getQuantity()).toBe('2');
   });
