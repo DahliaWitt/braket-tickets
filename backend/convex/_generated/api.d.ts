@@ -830,13 +830,16 @@ export declare const api: {
         "query",
         "public",
         { organizerId: Id<"organizers">; searchTerm: string },
-        Array<{
-          _id: Id<"users">;
-          displayName: string;
-          email?: string;
-          organizerId: Id<"organizers">;
-          userId: Id<"users">;
-        }>
+        {
+          results: Array<{
+            _id: Id<"users">;
+            displayName: string;
+            email?: string;
+            organizerId: Id<"organizers">;
+            userId: Id<"users">;
+          }>;
+          searchCapped: boolean;
+        }
       >;
     };
     trust_links: {

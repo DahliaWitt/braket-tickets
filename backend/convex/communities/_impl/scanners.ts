@@ -126,31 +126,36 @@ export async function listCommunityScanners(
  * Searches the caller's community members for door-staff grant candidates.
  * Every candidate is verified against authz membership in `organizerId`, so
  * this cannot be used to enumerate platform users outside the community.
+ * Preserves `searchCapped` from `searchCommunityMembers` so the UI never
+ * presents an incomplete search as "no members match".
  */
 export async function searchScannerGrantCandidates(
   ctx: QueryCtx,
   args: {organizerId: Id<'organizers'>; searchTerm: string},
-): Promise<CommunityUserRow[]> {
+): Promise<{results: CommunityUserRow[]; searchCapped: boolean}> {
   const {_id: callerId} = await requireUser(ctx);
   await requireManageCommunity(ctx, callerId, args.organizerId);
 
   const trimmedTerm = args.searchTerm
     .trim()
     .slice(0, GRANT_CANDIDATE_SEARCH_TERM_MAX_LENGTH);
-  if (!trimmedTerm) return [];
+  if (!trimmedTerm) return {results: [], searchCapped: false};
 
-  const {results} = await searchCommunityMembers(
+  const {results, searchCapped} = await searchCommunityMembers(
     ctx,
     args.organizerId,
     trimmedTerm,
     {source: 'ours', scopedLimit: GRANT_CANDIDATE_SEARCH_LIMIT},
   );
 
-  return await buildCommunityUserRows(
-    ctx,
-    args.organizerId,
-    results.map((row) => row.user._id),
-  );
+  return {
+    results: await buildCommunityUserRows(
+      ctx,
+      args.organizerId,
+      results.map((row) => row.user._id),
+    ),
+    searchCapped,
+  };
 }
 
 export async function hasAnyAssignment(ctx: QueryCtx): Promise<boolean> {

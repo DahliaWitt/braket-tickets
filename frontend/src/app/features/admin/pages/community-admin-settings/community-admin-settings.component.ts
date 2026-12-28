@@ -112,7 +112,7 @@ type StripeOnboardingStatus = NonNullable<
 
 type ScannerGrantCandidate = FunctionReturnType<
   typeof api.communities.scanners.searchGrantCandidates
->[number];
+>['results'][number];
 
 const SCANNER_SEARCH_DEBOUNCE_MS = 300;
 
@@ -373,7 +373,12 @@ export class CommunityAdminSettingsComponent {
       searchInput: this.scannerSearchInputValue,
       debouncedTerm: this.debouncedScannerSearchTerm,
       debounce: this.scannerDebounce,
-      results: computed(() => this.queries.results().scannerSearch ?? []),
+      results: computed(
+        () => this.queries.results().scannerSearch?.results ?? [],
+      ),
+      searchCapped: computed(
+        () => this.queries.results().scannerSearch?.searchCapped ?? false,
+      ),
       resultsAreCurrent: this.scannerResultsAreCurrent,
       resultUserId: (candidate) => candidate.userId,
       adminUserIds: computed(
