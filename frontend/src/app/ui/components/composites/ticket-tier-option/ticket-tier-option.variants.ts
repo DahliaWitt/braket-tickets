@@ -1,4 +1,4 @@
-import {cva, type VariantProps} from 'class-variance-authority';
+import {cva} from 'class-variance-authority';
 
 export const ticketTierOptionVariants = cva(
   'block rounded-lg border bg-background transition-all duration-200',
@@ -39,7 +39,3 @@ export const ticketTierOptionVariants = cva(
     },
   },
 );
-
-export type BraTicketTierOptionVariants = VariantProps<
-  typeof ticketTierOptionVariants
->;
