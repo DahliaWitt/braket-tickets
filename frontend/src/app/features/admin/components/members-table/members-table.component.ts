@@ -15,9 +15,10 @@ import {
 } from '@/features/admin/services/members.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {AuthService} from '@/core/services/auth.service';
-import {injectPaginatedQuery, injectQuery, skipToken} from 'convex-angular';
+import {injectQuery, skipToken} from 'convex-angular';
 import {getConvexErrorData} from '@/core/utils/error-message.utils';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
+import {injectPinnedPaginatedQuery} from '@/core/utils/pinned-paginated-query';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
@@ -136,7 +137,7 @@ export class AdminMembersTableComponent {
     return query ? `no results for “${query}”` : 'no members found';
   });
 
-  private readonly membersQuery = injectPaginatedQuery(
+  private readonly membersQuery = injectPinnedPaginatedQuery(
     api.users.profile.listWithApplications,
     () => {
       const orgId = this.organizerId();
@@ -152,7 +153,7 @@ export class AdminMembersTableComponent {
       return {organizerId: orgId, source};
     },
     {
-      initialNumItems: this.pageSize,
+      pageSize: this.pageSize,
       onError: (error) => {
         logger.error('Operation failed', error);
         toast.error(
@@ -288,7 +289,7 @@ export class AdminMembersTableComponent {
     if (this.isLoadingMore() || this.isDone()) return;
 
     this.showLoadMoreErrorToast.set(true);
-    const started = this.membersQuery.loadMore(this.pageSize);
+    const started = this.membersQuery.loadMore();
     if (!started) {
       this.showLoadMoreErrorToast.set(false);
     }
