@@ -8,11 +8,11 @@ import {
   inject,
   viewChild,
   DestroyRef,
+  untracked,
 } from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
-import {type FunctionReturnType} from 'convex/server';
 import {injectAction, injectQuery, skipToken} from 'convex-angular';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
@@ -30,6 +30,7 @@ import {
   formatLocalDateInput,
   parseLocalDateInput,
 } from '@/features/admin/utils/marketing-schedule.utils';
+import {logger} from '@/utils/logger';
 import {isRecord} from '@shared/type-guards';
 
 interface EventPublishDialogData {
@@ -159,19 +160,36 @@ function isPublishedEvent(value: unknown): value is PublishedEvent {
       @if (
         announcementChoice() === 'now' || announcementChoice() === 'scheduled'
       ) {
-        @if (!convexAuthSettled() || recipientCount.isLoading()) {
-          <p class="animate-pulse font-mono text-sm text-muted-foreground">
-            Counting opted-in members...
-          </p>
-        } @else {
+        @if (recipientCount.data(); as audience) {
           <p
             class="font-mono text-sm text-muted-foreground"
             data-testid="recipient-count"
           >
-            {{ recipientCount.data()?.count ?? 0 }} opted-in member{{
-              (recipientCount.data()?.count ?? 0) !== 1 ? 's' : ''
+            {{ audience.count }} opted-in member{{
+              audience.count === 1 ? '' : 's'
             }}
             will receive this.
+          </p>
+        } @else if (recipientCount.error()) {
+          <div class="space-y-2">
+            <p class="font-mono text-sm text-destructive-text" role="alert">
+              Couldn't load how many members will get this. Try again, or pick
+              "Don't send" to publish now.
+            </p>
+            <button
+              type="button"
+              z-button
+              zType="outline"
+              zSize="sm"
+              (click)="loadRecipientCount()"
+              data-testid="recipient-count-retry"
+            >
+              Try again
+            </button>
+          </div>
+        } @else {
+          <p class="animate-pulse font-mono text-sm text-muted-foreground">
+            Counting opted-in members...
           </p>
         }
       }
@@ -190,7 +208,7 @@ function isPublishedEvent(value: unknown): value is PublishedEvent {
         <button
           type="button"
           z-button
-          [zDisabled]="isAnnouncementStatusPending() || !announcementChoice()"
+          [zDisabled]="!canPublish()"
           (click)="confirmPublish()"
           data-testid="publish-dialog-confirm"
         >
@@ -245,56 +263,31 @@ export class EventPublishDialogComponent {
   });
 
   // ── Convex ──────────────────────────────────────────────────────────
-  private readonly getRecipientCountAction = injectAction(
+  protected readonly recipientCount = injectAction(
     api.marketing.emails.getRecipientCount,
+    {
+      onError: (error) =>
+        logger.error('Failed to load announcement recipient count', error),
+    },
   );
-  private readonly recipientCountData = signal<FunctionReturnType<
-    typeof api.marketing.emails.getRecipientCount
-  > | null>(null);
-  private readonly isLoadingRecipientCount = signal(true);
-
-  readonly recipientCount = {
-    data: this.recipientCountData.asReadonly(),
-    isLoading: this.isLoadingRecipientCount.asReadonly(),
-  };
+  /** Sending needs a loaded recipient count. Publishing without a send doesn't. */
+  protected readonly canPublish = computed(() => {
+    const choice = this.announcementChoice();
+    if (this.isAnnouncementStatusPending() || !choice) return false;
+    return choice === 'skip' || this.recipientCount.isSuccess();
+  });
 
   constructor() {
-    effect((onCleanup) => {
-      if (!this.convexAuthSettled()) {
-        this.isLoadingRecipientCount.set(true);
-        return;
-      }
-
-      const {eventId, communityId} = this.data;
-      const args = eventId
-        ? {eventId}
-        : communityId
-          ? {organizerId: communityId as Id<'organizers'>}
-          : null;
-      if (!args) {
-        this.recipientCountData.set(null);
-        this.isLoadingRecipientCount.set(false);
-        return;
-      }
-
-      let active = true;
-      onCleanup(() => {
-        active = false;
-      });
-      this.isLoadingRecipientCount.set(true);
-      void this.getRecipientCountAction
-        .run(args)
-        .then((result) => {
-          if (!active) return;
-          this.recipientCountData.set(result);
-          this.isLoadingRecipientCount.set(false);
-        })
-        .catch(() => {
-          if (!active) return;
-          this.recipientCountData.set(null);
-          this.isLoadingRecipientCount.set(false);
-        });
+    effect(() => {
+      if (this.convexAuthSettled()) untracked(() => this.loadRecipientCount());
     });
+  }
+
+  protected loadRecipientCount(): void {
+    const {eventId, communityId} = this.data;
+    void this.recipientCount
+      .run(eventId ? {eventId} : {organizerId: communityId as Id<'organizers'>})
+      .catch(() => undefined);
   }
 
   confirmPublish(): void {
