@@ -668,3 +668,113 @@ describe('backfillMarketingEmailShardedStats migration', () => {
     expect(await readShards()).toEqual(afterFirstRun);
   });
 });
+
+describe('magic link attribution migrations', () => {
+  it('fills in redemption communities and corrects only the wrong member labels', async () => {
+    const t = convexTest();
+    const createUser = async (name: string) =>
+      (await t.mutation(api.testing.users.createUserDirectly, {
+        email: `${name}@example.com`,
+        name,
+      })) as Id<'users'>;
+    const createCommunity = async (name: string) =>
+      (await t.mutation(api.testing.communities.seedOrganizer, {
+        name,
+      })) as Id<'organizers'>;
+
+    const usedThisCommunitysLink = await createUser('used-this-link');
+    const usedAnotherCommunitysLink = await createUser('used-another-link');
+    const community = await createCommunity('Attributed Community');
+    const otherCommunity = await createCommunity('Other Community');
+
+    for (const userId of [usedThisCommunitysLink, usedAnotherCommunitysLink]) {
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId,
+        organizerId: community,
+        grantedBy: userId,
+      });
+    }
+    const seedOldRedemption = async (
+      userId: Id<'users'>,
+      organizerId: Id<'organizers'>,
+    ) => {
+      const {linkId} = await t.mutation(api.testing.magic_links.seedMagicLink, {
+        createdBy: userId,
+        organizerId,
+      });
+      return await t.mutation(
+        api.testing.magic_links.seedRedemptionWithoutOrganizer,
+        {magicLinkId: linkId, userId},
+      );
+    };
+    const redemptionHere = await seedOldRedemption(
+      usedThisCommunitysLink,
+      community,
+    );
+    const redemptionElsewhere = await seedOldRedemption(
+      usedAnotherCommunitysLink,
+      otherCommunity,
+    );
+
+    const readState = async () =>
+      await t.run(async (ctx) => {
+        const readLabel = async (userId: Id<'users'>) =>
+          (
+            await ctx.db
+              .query('organizer_user_directory')
+              .withIndex('by_organizer_and_user', (q) =>
+                q.eq('organizerId', community).eq('userId', userId),
+              )
+              .unique()
+          )?.communityAccessSource;
+        const readCommunity = async (id: Id<'magic_link_redemption_log'>) =>
+          (await ctx.db.get('magic_link_redemption_log', id))?.organizerId ??
+          null;
+        return {
+          redemptionHere: await readCommunity(redemptionHere),
+          redemptionElsewhere: await readCommunity(redemptionElsewhere),
+          labelForThisLink: await readLabel(usedThisCommunitysLink),
+          labelForOtherLink: await readLabel(usedAnotherCommunitysLink),
+        };
+      });
+    const beforeMigration = {
+      redemptionHere: null,
+      redemptionElsewhere: null,
+      labelForThisLink: 'direct_member',
+      labelForOtherLink: 'direct_member',
+    };
+    const afterMigration = {
+      redemptionHere: community,
+      redemptionElsewhere: otherCommunity,
+      labelForThisLink: 'magic_link',
+      labelForOtherLink: 'direct_member',
+    };
+    expect(await readState()).toEqual(beforeMigration);
+
+    const attributionMigrations = [
+      internal.migrations.backfillMagicLinkRedemptionOrganizers,
+      internal.migrations.repairMagicLinkDirectoryLabels,
+    ];
+    for (const migration of attributionMigrations) {
+      await expect(
+        t.mutation(migration, {
+          cursor: null,
+          dryRun: true,
+          batchSize: 100,
+          oneBatchOnly: true,
+        }),
+      ).rejects.toThrow('DRY RUN');
+    }
+    expect(await readState()).toEqual(beforeMigration);
+
+    for (const migration of attributionMigrations) {
+      await runBackfill(t, migration);
+    }
+    expect(await readState()).toEqual(afterMigration);
+
+    for (const migration of attributionMigrations) {
+      await runBackfill(t, migration);
+    }
+    expect(await readState()).toEqual(afterMigration);
+  });
+});
