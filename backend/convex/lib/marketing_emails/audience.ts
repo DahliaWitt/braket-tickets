@@ -2,37 +2,12 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {batchGetUsers} from '../../lib/batch_utils';
 import {normalizeEmailOrNull} from '../../lib/validation';
-import type {AudienceScope} from '../../lib/validators/marketing';
-import {
-  listOrganizerMembers,
-  listPublishedTrustedAudienceOrganizers,
-} from '../../lib/authz';
+import {isCommunityMember, paginateOrganizerMembers} from '../../lib/authz';
 import {evaluateConsent} from '../audience/policy';
-import {getMarketingPreferencesByOrganizer} from './preferences';
-import {throwAppError} from '../../lib/errors';
+import {findMarketingPreferenceByUserAndOrganizer} from './preferences';
 
-/**
- * Hard cap on the total number of distinct user IDs a marketing audience
- * can enumerate across the direct-member and trust-linked lanes combined.
- *
- * Rationale: `listOrganizerMembers` paginates all members of a community and
- * `assertTrustLinkLimit` caps trusted-org fan-out at 20. `batchGetUsers` plus
- * `getMarketingPreferencesByOrganizer` over unbounded audiences would exhaust
- * a single transaction's read budget without an actionable error.
- *
- * We throw a typed `AUDIENCE_TOO_LARGE` ConvexError when the total crosses
- * the cap so the frontend can surface "contact support — audience too
- * large for a single send" instead of a generic transaction failure.
- */
-export const MAX_MARKETING_AUDIENCE_USERS = 10_000;
-
-export const MARKETING_AUDIENCE_TOO_LARGE_CODE = 'AUDIENCE_TOO_LARGE';
-
-export function isMarketingAudienceOverHardCap(
-  candidateCount: number,
-): boolean {
-  return candidateCount > MAX_MARKETING_AUDIENCE_USERS;
-}
+export const MARKETING_AUDIENCE_PAGE_SIZE = 100;
+export const RECIPIENT_COUNT_PAGE_SIZE = 250;
 
 export type MarketingAnnouncementRecipient = {
   userId: Id<'users'>;
@@ -45,166 +20,114 @@ export type MarketingAnnouncementRecipient = {
   /**
    * Snapshot of the user's `globalMarketingOptOut` flag at audience-build
    * time. Trust-linked users without a preference row need this passed
-   * through to the batch sender so `ensureUserMarketingPreferenceForSend`
+   * through to the delivery sender so `ensureUserMarketingPreferenceForSend`
    * can seed the per-organizer preference row with the correct opt-in
-   * default instead of hardcoding `false`. Always false when the user
-   * reached the recipient list (opted-out users are filtered upstream),
-   * but carried explicitly so future refactors cannot silently break the
-   * invariant.
+   * default instead of hardcoding `false`.
    */
   globalMarketingOptOut?: boolean;
 };
 
 type AudienceCtx = QueryCtx | MutationCtx;
 
-async function loadDirectVettedUserIds(
-  ctx: AudienceCtx,
-  organizerId: Id<'organizers'>,
-): Promise<Set<Id<'users'>>> {
-  const memberUserIds = await listOrganizerMembers(ctx, organizerId);
-  return new Set(memberUserIds.map((userId) => userId as Id<'users'>));
-}
+export type AnnouncementAudienceLane = 'direct' | 'trusted';
+
+export type AnnouncementAudiencePageResult = {
+  recipients: MarketingAnnouncementRecipient[];
+  scannedMembers: number;
+  isDone: boolean;
+  continueCursor: string;
+};
 
 /**
- * Returns two sets of "vetted" user IDs for the given organizer:
+ * Resolves one bounded page of eligible announcement recipients for either the
+ * host community's direct lane (`marketing-opt-in`) or a single published
+ * trusted community lane (`marketing-opt-out`).
  *
- * - `direct`: users vetted through direct approvals or magic link redemptions
- *   for this organizer.
- * - `trustLinked`: users vetted only via trusted-organizer approvals, keyed
- *   by userId with an array of the trusted organizer IDs that approved them
- *   (sorted alphabetically by organizer name). Only populated when
- *   `audienceScope` is `'community_and_trusted'`.
- *
- * Direct takes priority: a user in `direct` is never added to `trustLinked`.
- *
- * Trust links are only followed when `audienceScope` is
- * `'community_and_trusted'`. Trusted organizers with `status !== 'published'`
- * are skipped.
+ * Shared by both `getRecipientCount` (paginated action) and
+ * `sendScheduledAnnouncementPage` (paginated mutation chain) so preview counts
+ * and actual deliveries apply identical consent, direct-priority, and
+ * attribution rules without scanning an entire community in one transaction.
  */
-export async function buildVettedUserIds(
+export async function resolveAnnouncementAudiencePage(
   ctx: AudienceCtx,
-  organizerId: Id<'organizers'>,
-  audienceScope: AudienceScope = 'community',
-): Promise<{
-  direct: Set<Id<'users'>>;
-  trustLinked: Map<Id<'users'>, Id<'organizers'>[]>;
-}> {
-  const direct = await loadDirectVettedUserIds(ctx, organizerId);
+  args: {
+    hostOrganizerId: Id<'organizers'>;
+    laneOrganizerId: Id<'organizers'>;
+    lane: AnnouncementAudienceLane;
+    trustedOrganizerIds: ReadonlyArray<Id<'organizers'>>;
+    cursor: string | null;
+    numItems: number;
+    includeAttribution?: boolean;
+  },
+): Promise<AnnouncementAudiencePageResult> {
+  const memberPage = await paginateOrganizerMembers(ctx, args.laneOrganizerId, {
+    cursor: args.cursor,
+    numItems: args.numItems,
+  });
 
-  // ── Trust-linked memberships (community_and_trusted scope only) ─────
-  const trustLinked = new Map<Id<'users'>, Id<'organizers'>[]>();
+  const userIds = memberPage.page
+    .map((entry) => ctx.db.normalizeId('users', entry.userId))
+    .filter((id): id is Id<'users'> => id !== null);
 
-  if (audienceScope === 'community_and_trusted') {
-    const publishedTrustLinks = await listPublishedTrustedAudienceOrganizers(
-      ctx,
-      organizerId,
-    );
+  if (userIds.length === 0) {
+    return {
+      recipients: [],
+      scannedMembers: memberPage.page.length,
+      isDone: memberPage.isDone,
+      continueCursor: memberPage.continueCursor,
+    };
+  }
 
-    const trustedMembersByLink = await Promise.all(
-      publishedTrustLinks.map((organizer) =>
-        loadDirectVettedUserIds(ctx, organizer._id),
+  const [userMap, preferences, directMembershipFlags] = await Promise.all([
+    batchGetUsers(ctx, userIds),
+    Promise.all(
+      userIds.map((userId) =>
+        findMarketingPreferenceByUserAndOrganizer(ctx.db, {
+          userId,
+          organizerId: args.hostOrganizerId,
+        }),
       ),
-    );
+    ),
+    args.lane === 'trusted'
+      ? Promise.all(
+          userIds.map((userId) =>
+            isCommunityMember(ctx, userId, args.hostOrganizerId),
+          ),
+        )
+      : Promise.resolve<boolean[]>([]),
+  ]);
 
-    for (let index = 0; index < publishedTrustLinks.length; index++) {
-      const trustedOrganizerId = publishedTrustLinks[index]!._id;
-      const memberIds = trustedMembersByLink[index] ?? new Set<Id<'users'>>();
+  const distinctByEmail = new Map<string, MarketingAnnouncementRecipient>();
+  const includeAttribution = args.includeAttribution ?? true;
 
-      for (const userId of memberIds) {
-        // Direct takes priority — skip users already in direct.
-        if (direct.has(userId)) continue;
+  for (let index = 0; index < userIds.length; index += 1) {
+    const userId = userIds[index]!;
+    const user = userMap.get(userId);
+    const email = normalizeEmailOrNull(user?.email);
+    if (!email || distinctByEmail.has(email)) continue;
 
-        const existing = trustLinked.get(userId);
-        if (existing === undefined) {
-          // Check the combined cap BEFORE inserting a new user. This keeps
-          // the cap decisive per-distinct-user — attribution backfill on an
-          // already-seen user (the `else` branch below) never grows the
-          // total user count, so it cannot trip the cap.
-          if (direct.size + trustLinked.size >= MAX_MARKETING_AUDIENCE_USERS) {
-            throwAppError(
-              MARKETING_AUDIENCE_TOO_LARGE_CODE,
-              `Marketing audience exceeds ${MAX_MARKETING_AUDIENCE_USERS} ` +
-                'recipients across direct and trust-linked lanes. Split the ' +
-                'send by narrowing `audienceScope` or pruning trust links.',
-              {limit: MAX_MARKETING_AUDIENCE_USERS},
-            );
-          }
-          trustLinked.set(userId, [trustedOrganizerId]);
-        } else {
-          if (!existing.includes(trustedOrganizerId)) {
-            existing.push(trustedOrganizerId);
-          }
-        }
-      }
+    const preference = preferences[index] ?? null;
+
+    if (args.lane === 'direct') {
+      // Direct lane: marketing-opt-in requires an explicit opted-in row.
+      if (!preference?.optedIn) continue;
+
+      distinctByEmail.set(email, {
+        userId,
+        email,
+        marketingPreference: {
+          _id: preference._id,
+          userId: preference.userId,
+          organizerId: preference.organizerId,
+        },
+      });
+      continue;
     }
-  }
 
-  return {direct, trustLinked};
-}
+    // Direct takes priority: a direct member (even if opted out of direct
+    // marketing) must never be emailed via a trust-linked opt-out lane.
+    if (directMembershipFlags[index]) continue;
 
-/**
- * Returns opted-in announcement recipients deduplicated by inbox address so
- * preview counts, delivery fan-out, and tracking totals stay aligned.
- *
- * Consent policies differ by audience lane (see `lib/audience/policy.ts`):
- * - `direct` users: `marketing-opt-in` — explicit `optedIn: true` row required.
- * - `trustLinked` users: `marketing-opt-out` — include unless the row says
- *   opt-out or the user has `globalMarketingOptOut`.
- *
- * Trust-linked recipients carry `vettedViaOrganizerIds` for attribution. The
- * batch sender creates an eager preference row and per-email unsubscribe token
- * before delivery.
- */
-export async function getAnnouncementRecipients(
-  ctx: AudienceCtx,
-  organizerId: Id<'organizers'>,
-  audienceScope: AudienceScope = 'community',
-): Promise<MarketingAnnouncementRecipient[]> {
-  const {direct, trustLinked} = await buildVettedUserIds(
-    ctx,
-    organizerId,
-    audienceScope,
-  );
-  const preferenceByUserId = await getMarketingPreferencesByOrganizer(
-    ctx.db,
-    organizerId,
-  );
-  const userMap = await batchGetUsers(ctx, [...direct, ...trustLinked.keys()]);
-
-  const distinctRecipientsByEmail = new Map<
-    string,
-    MarketingAnnouncementRecipient
-  >();
-
-  // ── Direct lane: marketing-opt-in (explicit row required) ────────────
-  for (const userId of direct) {
-    const user = userMap.get(userId);
-    const email = normalizeEmailOrNull(user?.email);
-    if (!email) continue;
-
-    const preference = preferenceByUserId.get(userId);
-    // marketing-opt-in requires an explicit opted-in row.
-    if (!preference?.optedIn) continue;
-    if (distinctRecipientsByEmail.has(email)) continue;
-
-    distinctRecipientsByEmail.set(email, {
-      userId,
-      email,
-      marketingPreference: {
-        _id: preference._id,
-        userId: preference.userId,
-        organizerId: preference.organizerId,
-      },
-    });
-  }
-
-  // ── Trust-linked lane: marketing-opt-out (include unless negative signal) ──
-  for (const [userId, vettedViaOrgIds] of trustLinked) {
-    const user = userMap.get(userId);
-    const email = normalizeEmailOrNull(user?.email);
-    if (!email) continue;
-
-    const preference = preferenceByUserId.get(userId) ?? null;
     const globalOptOut = user?.globalMarketingOptOut === true;
     const passes = evaluateConsent(
       {kind: 'marketing-opt-out'},
@@ -214,9 +137,8 @@ export async function getAnnouncementRecipients(
       },
     );
     if (!passes) continue;
-    if (distinctRecipientsByEmail.has(email)) continue;
 
-    distinctRecipientsByEmail.set(email, {
+    distinctByEmail.set(email, {
       userId,
       email,
       ...(preference
@@ -228,26 +150,38 @@ export async function getAnnouncementRecipients(
             },
           }
         : {}),
-      vettedViaOrganizerIds: vettedViaOrgIds,
-      // Carry the flag forward even though it is always `false` when we
-      // reach this branch (opted-out users were filtered by evaluateConsent
-      // above). The batch sender uses this to derive the eager-pref
-      // opt-in default instead of hardcoding it.
+      vettedViaOrganizerIds: [args.laneOrganizerId],
       globalMarketingOptOut: globalOptOut,
     });
   }
 
-  return [...distinctRecipientsByEmail.values()];
-}
-
-export function getDistinctRecipientEmailCount(
-  recipients: ReadonlyArray<MarketingAnnouncementRecipient>,
-): number {
-  const uniqueEmails = new Set<string>();
-
-  for (const recipient of recipients) {
-    uniqueEmails.add(recipient.email);
+  const recipients = [...distinctByEmail.values()];
+  if (
+    args.lane === 'trusted' &&
+    includeAttribution &&
+    args.trustedOrganizerIds.length > 1 &&
+    recipients.length > 0
+  ) {
+    await Promise.all(
+      recipients.map(async (recipient) => {
+        const siblingFlags = await Promise.all(
+          args.trustedOrganizerIds.map((orgId) =>
+            orgId === args.laneOrganizerId
+              ? Promise.resolve(true)
+              : isCommunityMember(ctx, recipient.userId, orgId),
+          ),
+        );
+        recipient.vettedViaOrganizerIds = args.trustedOrganizerIds.filter(
+          (_orgId, orgIndex) => siblingFlags[orgIndex],
+        );
+      }),
+    );
   }
 
-  return uniqueEmails.size;
+  return {
+    recipients,
+    scannedMembers: memberPage.page.length,
+    isDone: memberPage.isDone,
+    continueCursor: memberPage.continueCursor,
+  };
 }

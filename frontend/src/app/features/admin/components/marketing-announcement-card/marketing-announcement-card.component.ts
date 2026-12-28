@@ -10,7 +10,13 @@ import {
   output,
   signal,
 } from '@angular/core';
-import {injectMutation, injectQueries, skipToken} from 'convex-angular';
+import {
+  injectAction,
+  injectMutation,
+  injectQueries,
+  skipToken,
+} from 'convex-angular';
+import {type FunctionReturnType} from 'convex/server';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
 import {api} from '@convex/_generated/api';
@@ -381,6 +387,14 @@ export class MarketingAnnouncementCardComponent {
   private readonly scheduleAnnouncementMutation = injectMutation(
     api.marketing.emails.scheduleAnnouncement,
   );
+  private readonly getRecipientCountAction = injectAction(
+    api.marketing.emails.getRecipientCount,
+  );
+  private readonly recipientCountData = signal<FunctionReturnType<
+    typeof api.marketing.emails.getRecipientCount
+  > | null>(null);
+  private readonly recipientCountPending = signal(true);
+  private readonly recipientCountFailed = signal(false);
   private readonly convexAuthSettled = injectConvexAuthSettled();
   private readonly alertDialog = inject(BraAlertDialogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -415,14 +429,7 @@ export class MarketingAnnouncementCardComponent {
     const authSettled = this.convexAuthSettled();
     const eventId = authSettled ? this.eventId() || null : null;
     const organizerId = authSettled ? this.organizerId() || null : null;
-    const audienceScope = this.audienceScope();
     return {
-      recipientCount: eventId
-        ? {
-            query: api.marketing.emails.getRecipientCount,
-            args: {eventId: eventId as Id<'events'>, audienceScope},
-          }
-        : skipToken,
       hasTrustLinks: organizerId
         ? {
             query: api.communities.trust_links.hasOutgoing,
@@ -440,16 +447,12 @@ export class MarketingAnnouncementCardComponent {
     };
   });
 
-  readonly recipientCountState = computed(
-    () => this.queries.results().recipientCount ?? null,
-  );
+  readonly recipientCountState = this.recipientCountData.asReadonly();
   readonly announcementStatus = computed(
     () => this.queries.results().announcementStatus ?? null,
   );
   readonly isLoadingRecipientCount = computed(
-    () =>
-      !this.convexAuthSettled() ||
-      this.queries.statuses().recipientCount === 'pending',
+    () => !this.convexAuthSettled() || this.recipientCountPending(),
   );
   readonly isLoadingAnnouncementStatus = computed(
     () =>
@@ -462,7 +465,7 @@ export class MarketingAnnouncementCardComponent {
   );
 
   readonly recipientCountError = computed(() => {
-    return this.queries.errors().recipientCount
+    return this.recipientCountFailed()
       ? "couldn't load the marketing audience. refresh to try again"
       : null;
   });
@@ -508,6 +511,42 @@ export class MarketingAnnouncementCardComponent {
   });
 
   constructor() {
+    effect((onCleanup) => {
+      const authSettled = this.convexAuthSettled();
+      const eventId = this.eventId() || null;
+      const audienceScope = this.audienceScope();
+      if (!authSettled || !eventId) {
+        this.recipientCountData.set(null);
+        this.recipientCountFailed.set(false);
+        this.recipientCountPending.set(!authSettled);
+        return;
+      }
+
+      let active = true;
+      onCleanup(() => {
+        active = false;
+      });
+      this.recipientCountPending.set(true);
+      this.recipientCountFailed.set(false);
+      void this.getRecipientCountAction
+        .run({
+          eventId: eventId as Id<'events'>,
+          audienceScope,
+        })
+        .then((result) => {
+          if (!active) return;
+          this.recipientCountData.set(result);
+          this.recipientCountPending.set(false);
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          logger.error('Failed to load marketing recipient count', error);
+          this.recipientCountData.set(null);
+          this.recipientCountFailed.set(true);
+          this.recipientCountPending.set(false);
+        });
+    });
+
     effect(() => {
       if (!this.hasResolvedAnnouncementStatus()) return;
 

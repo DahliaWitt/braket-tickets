@@ -155,9 +155,12 @@ describe('marketing_emails.getRecipientCount', () => {
     const asAdmin = t.withIdentity({subject: adminId});
 
     // Baseline: exactly one marketing recipient (the vetted, opted-in member).
-    const before = await asAdmin.query(api.marketing.emails.getRecipientCount, {
-      eventId,
-    });
+    const before = await asAdmin.action(
+      api.marketing.emails.getRecipientCount,
+      {
+        eventId,
+      },
+    );
     expect(before.count).toBe(1);
 
     // Import external ticket holders — one whose email matches the vetted
@@ -175,7 +178,7 @@ describe('marketing_emails.getRecipientCount', () => {
 
     // The marketing audience is membership-based and never reads the imported
     // table, so the count is unchanged.
-    const after = await asAdmin.query(api.marketing.emails.getRecipientCount, {
+    const after = await asAdmin.action(api.marketing.emails.getRecipientCount, {
       eventId,
     });
     expect(after.count).toBe(1);
@@ -214,7 +217,7 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, org1);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {
+      .action(api.marketing.emails.getRecipientCount, {
         eventId,
         audienceScope: 'community_and_trusted',
       });
@@ -253,7 +256,7 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, orgId);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {eventId});
+      .action(api.marketing.emails.getRecipientCount, {eventId});
 
     expect(result.count).toBe(1);
   });
@@ -284,7 +287,7 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, orgId);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {eventId});
+      .action(api.marketing.emails.getRecipientCount, {eventId});
 
     expect(result.count).toBe(0);
   });
@@ -316,13 +319,13 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, orgId);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {eventId});
+      .action(api.marketing.emails.getRecipientCount, {eventId});
 
     expect(result.count).toBe(1);
   });
 
   it(
-    'returns full audience count when recipients exceed 500',
+    'returns full audience count across multiple pages when recipients exceed 500',
     {timeout: 120_000},
     async () => {
       const t = convexTest();
@@ -371,7 +374,7 @@ describe('marketing_emails.getRecipientCount', () => {
 
       const result = await t
         .withIdentity({subject: adminId})
-        .query(api.marketing.emails.getRecipientCount, {eventId});
+        .action(api.marketing.emails.getRecipientCount, {eventId});
 
       expect(result.count).toBe(recipientCount);
       expect(result.cappedAt500).toBe(false);
@@ -683,25 +686,42 @@ describe('marketing_emails.sendAnnouncement', () => {
         });
       });
 
+      // The first page processes 100 members inline and schedules the next
+      // sendAnnouncementPage continuation rather than materializing all 550 in
+      // one transaction.
+      const scheduledAfterFirstPage = await t.run((ctx) =>
+        ctx.db.system.query('_scheduled_functions').collect(),
+      );
+      expect(
+        scheduledAfterFirstPage.some((job) =>
+          JSON.stringify(job).includes('sendAnnouncementPage'),
+        ),
+      ).toBe(true);
+
+      await finishAllScheduledFunctions(t);
+
       const record = await t.run((ctx) =>
         ctx.db.get('eventMarketingEmails', recordId),
       );
       expect(record?.status).toBe('sent');
       expect(record?.recipientCount).toBe(recipientCount);
 
-      const scheduledFunctions = await t.run((ctx) =>
-        ctx.db.system.query('_scheduled_functions').collect(),
+      const deliveries = await t.run((ctx) =>
+        ctx.db
+          .query('marketingEmailDeliveries')
+          .withIndex('by_eventMarketingEmail', (q) =>
+            q.eq('eventMarketingEmailId', recordId),
+          )
+          .collect(),
       );
-      const batchJobs = scheduledFunctions.filter((job) =>
-        JSON.stringify(job).includes('sendAnnouncementBatch'),
-      );
-      expect(batchJobs).toHaveLength(Math.ceil(recipientCount / 100));
-
-      const serializedBatchJobs = JSON.stringify(batchJobs);
-      expect(serializedBatchJobs).toContain(
-        `batched-recipient-${recipientCount - 1}@test.com`,
-      );
-      expect(serializedBatchJobs).toContain('marketingPreference');
+      expect(deliveries).toHaveLength(recipientCount);
+      expect(
+        deliveries.some(
+          (delivery) =>
+            delivery.recipient ===
+            `batched-recipient-${recipientCount - 1}@test.com`,
+        ),
+      ).toBe(true);
     },
   );
 
@@ -791,17 +811,16 @@ describe('marketing_emails.sendAnnouncement', () => {
     expect(record?.status).toBe('sent');
     expect(record?.recipientCount).toBe(1);
 
-    const scheduledFunctions = await t.run((ctx) =>
-      ctx.db.system.query('_scheduled_functions').collect(),
+    const deliveries = await t.run((ctx) =>
+      ctx.db
+        .query('marketingEmailDeliveries')
+        .withIndex('by_eventMarketingEmail', (q) =>
+          q.eq('eventMarketingEmailId', recordId),
+        )
+        .collect(),
     );
-    const batchJobs = scheduledFunctions.filter((job) =>
-      JSON.stringify(job).includes('sendAnnouncementBatch'),
-    );
-    expect(batchJobs).toHaveLength(1);
-
-    const sharedEmailOccurrences =
-      JSON.stringify(batchJobs).match(new RegExp(sharedEmail, 'g')) ?? [];
-    expect(sharedEmailOccurrences).toHaveLength(1);
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0]?.recipient).toBe(sharedEmail);
   });
 });
 
@@ -2095,7 +2114,7 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
     await approveUser(t, trustLinkedUser, trustedOrgId);
     // No preference row for trustLinkedUser at orgId — included by default in C&T scope
 
-    // Also seed a direct user
+    // Also seed a direct user who is opted in
     const directUser = await seedUser(
       t,
       `direct-send-${crypto.randomUUID()}@test.com`,
@@ -2105,6 +2124,20 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
       userId: directUser,
       organizerId: orgId,
       optedIn: true,
+    });
+
+    // Seed a direct member who opted OUT of host marketing AND belongs to the
+    // trusted community — direct opt-out must win over the trusted opt-out lane.
+    const directOptedOutAlsoTrusted = await seedUser(
+      t,
+      `direct-optout-trusted-${crypto.randomUUID()}@test.com`,
+    );
+    await approveUser(t, directOptedOutAlsoTrusted, orgId);
+    await approveUser(t, directOptedOutAlsoTrusted, trustedOrgId);
+    await seedMarketingPreference(t, {
+      userId: directOptedOutAlsoTrusted,
+      organizerId: orgId,
+      optedIn: false,
     });
 
     // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; pre-seeding a scheduled record with audienceScope is required to test the scope-threading behavior
@@ -2129,18 +2162,29 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
       ctx.db.get('eventMarketingEmails', recordId),
     );
     expect(record?.status).toBe('sent');
-    // Both direct + trust-linked user should be in recipientCount
+    // Both direct + trust-linked user should be in recipientCount; opted-out
+    // direct member must be excluded even though they belong to trustedOrgId.
     expect(record?.recipientCount).toBe(2);
 
-    // Confirm the trust-linked user appears in the scheduled batch args
-    const scheduledFunctions = await t.run((ctx) =>
-      ctx.db.system.query('_scheduled_functions').collect(),
+    // Confirm the trust-linked user received a delivery row with attribution
+    // and the opted-out direct member did not.
+    const deliveries = await t.run((ctx) =>
+      ctx.db
+        .query('marketingEmailDeliveries')
+        .withIndex('by_eventMarketingEmail', (q) =>
+          q.eq('eventMarketingEmailId', recordId),
+        )
+        .collect(),
     );
-    const batchJobs = scheduledFunctions.filter((job) =>
-      JSON.stringify(job).includes('sendAnnouncementBatch'),
+    expect(
+      deliveries.some(
+        (delivery) => delivery.userId === directOptedOutAlsoTrusted,
+      ),
+    ).toBe(false);
+    const trustDelivery = deliveries.find(
+      (delivery) => delivery.userId === trustLinkedUser,
     );
-    const serialized = JSON.stringify(batchJobs);
-    expect(serialized).toContain(trustLinkedUser);
+    expect(trustDelivery?.vettedViaOrganizerIds).toEqual([trustedOrgId]);
   });
 
   it('defaults to community scope when audienceScope is absent on record', async () => {
@@ -2209,14 +2253,15 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
     // Only 1 — the direct user; trust-linked excluded by default community scope
     expect(record?.recipientCount).toBe(1);
 
-    const scheduledFunctions = await t.run((ctx) =>
-      ctx.db.system.query('_scheduled_functions').collect(),
+    const deliveries = await t.run((ctx) =>
+      ctx.db
+        .query('marketingEmailDeliveries')
+        .withIndex('by_eventMarketingEmail', (q) =>
+          q.eq('eventMarketingEmailId', recordId),
+        )
+        .collect(),
     );
-    const batchJobs = scheduledFunctions.filter((job) =>
-      JSON.stringify(job).includes('sendAnnouncementBatch'),
-    );
-    const serialized = JSON.stringify(batchJobs);
-    expect(serialized).not.toContain(trustLinkedUser);
+    expect(deliveries.map((delivery) => delivery.userId)).toEqual([directUser]);
   });
 });
 

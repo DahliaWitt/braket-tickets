@@ -8,7 +8,7 @@ import {
   ChangeDetectionStrategy,
 } from '@angular/core';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {injectQuery} from 'convex-angular';
+import {injectPaginatedQuery} from 'convex-angular';
 import {type Application} from '@/features/vetting/models/application.model';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
@@ -62,16 +62,21 @@ export class AdminApplicationsTableComponent {
   readonly tableType = input<'pending' | 'history'>('pending');
   readonly organizerId = input<Id<'organizers'> | undefined>(undefined);
 
+  private readonly pageSize = 25;
+
   // State
-  private readonly applicationsQuery = injectQuery(
+  private readonly applicationsQuery = injectPaginatedQuery(
     api.communities.applications.list,
     () => {
       const base =
-        this.tableType() === 'pending' ? {status: 'pending' as const} : {};
+        this.tableType() === 'pending'
+          ? {status: 'pending' as const}
+          : {excludeStatus: 'pending' as const};
       const orgId = this.organizerId();
       return orgId ? {...base, organizerId: orgId} : base;
     },
     {
+      initialNumItems: this.pageSize,
       onError: (error) => {
         logger.error('Operation failed', error);
         toast.error('failed to load applications');
@@ -79,13 +84,10 @@ export class AdminApplicationsTableComponent {
     },
   );
   readonly allApplications = computed<Application[]>(() => {
-    const docs = this.applicationsQuery.data();
-    if (!docs) return [];
+    const docs = this.applicationsQuery.results();
     return this.tableType() === 'pending'
       ? docs
-      : docs
-          .filter((app) => app.status !== 'pending')
-          .toSorted((a, b) => b._creationTime - a._creationTime);
+      : docs.filter((app) => app.status !== 'pending');
   });
 
   readonly searchQuery = signal('');
@@ -125,7 +127,15 @@ export class AdminApplicationsTableComponent {
     });
   });
 
-  isLoading = this.applicationsQuery.isLoading;
+  readonly isLoading = this.applicationsQuery.isLoadingFirstPage;
+  readonly canLoadMore = this.applicationsQuery.canLoadMore;
+  readonly isLoadingMore = this.applicationsQuery.isLoadingMore;
+  readonly isDone = this.applicationsQuery.isExhausted;
+
+  loadMore(): void {
+    if (this.isLoadingMore() || this.isDone()) return;
+    this.applicationsQuery.loadMore(this.pageSize);
+  }
 
   readonly vettingAnswersMap = computed<Map<string, VettingAnswer[]>>(() => {
     const apps = this.allApplications();

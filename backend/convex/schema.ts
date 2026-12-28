@@ -1486,6 +1486,10 @@ const schemaTables = {
     vettedViaOrganizerIds: v.optional(v.array(v.id('organizers'))),
   })
     .index('by_eventMarketingEmail', ['eventMarketingEmailId'])
+    .index('by_eventMarketingEmail_and_recipient', [
+      'eventMarketingEmailId',
+      'recipient',
+    ])
     .index('by_open_token', ['openToken'])
     .index('by_open_tokenDigest', ['openTokenDigest'])
     .index('by_click_token', ['clickToken'])

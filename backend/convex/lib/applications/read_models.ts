@@ -1,10 +1,7 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {batchGetDocuments, batchGetUsers} from '../../lib/batch_utils';
-import {
-  applicationsByOrganizerStatusQuery,
-  applicationsByUserAndOrganizerQuery,
-} from './loaders';
+import {applicationsByUserAndOrganizerQuery} from './loaders';
 import {
   batchGetStorageUrls,
   type StorageUrlContext,
@@ -15,7 +12,6 @@ import {stripSensitiveUserFields} from '../users/helpers';
 type ApplicationDoc = Doc<'applications'>;
 type OrganizerDoc = Doc<'organizers'>;
 type UserDoc = Doc<'users'>;
-type ApplicationStatus = ApplicationDoc['status'];
 
 type ApplicationsQueryDbContext = {
   db: Pick<QueryCtx['db'], 'query'>;
@@ -145,46 +141,4 @@ export async function buildApplicationListRows(
         : undefined,
     }),
   );
-}
-
-export async function listApplicationsForOrganizer(
-  ctx: ApplicationsDbContext,
-  args: {
-    organizerId: Id<'organizers'>;
-    status?: ApplicationStatus;
-  },
-) {
-  if (args.status) {
-    return applicationsByOrganizerStatusQuery(
-      ctx.db,
-      args.organizerId,
-      args.status,
-    ).take(500);
-  }
-
-  return ctx.db
-    .query('applications')
-    .withIndex('by_organizer_status', (query) =>
-      query.eq('organizerId', args.organizerId),
-    )
-    .take(500);
-}
-
-export async function listApplicationsAcrossOrganizers(
-  ctx: ApplicationsDbContext,
-  args: {
-    organizerIds: ReadonlyArray<Id<'organizers'>>;
-    status?: ApplicationStatus;
-  },
-) {
-  const applicationsByOrganizer = await Promise.all(
-    args.organizerIds.map((organizerId) =>
-      listApplicationsForOrganizer(ctx, {
-        organizerId,
-        status: args.status,
-      }),
-    ),
-  );
-
-  return applicationsByOrganizer.flat();
 }

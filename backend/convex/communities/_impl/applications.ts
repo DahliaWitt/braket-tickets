@@ -1,6 +1,9 @@
 import {type Infer} from 'convex/values';
+import type {PaginationOptions} from 'convex/server';
+import {mergedStream, stream} from 'convex-helpers/server/stream';
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
+import schema from '../../schema';
 import {guardEmailDedup} from '../../lib/email_dedup';
 import {getAuthUserId, requireUser} from '../../lib/auth_identity';
 import {
@@ -39,8 +42,6 @@ import {ensureApprovedMarketingPreference} from '../../lib/marketing_emails/pref
 import {
   buildApplicationListRows,
   getLatestApplicationForOrganizer,
-  listApplicationsAcrossOrganizers,
-  listApplicationsForOrganizer,
   mapApplicationsWithOrganizers,
 } from '../../lib/applications/read_models';
 import {
@@ -48,6 +49,7 @@ import {
   applicationsByUserQuery,
   applicationsByUserStatusQuery,
 } from '../../lib/applications/loaders';
+import {APPLICATION_STATUSES} from '@shared/domain/application-status';
 import {
   applicationAnswersValidator,
   type ApplicationStatus,
@@ -55,9 +57,12 @@ import {
 import {throwConflict, throwNotFound} from '../../lib/errors';
 
 type AuthCtx = Parameters<typeof getAuthUserId>[0];
-type ApplicationListDoc = Parameters<
-  typeof buildApplicationListRows
->[1][number];
+
+const EMPTY_APPLICATIONS_PAGE = {
+  page: [],
+  isDone: true,
+  continueCursor: '',
+};
 
 async function requireApplicationAdmin(
   ctx: AuthCtx,
@@ -412,51 +417,114 @@ export async function reinstateApplication(
   return null;
 }
 
+function buildOrganizerApplicationsStream(
+  ctx: QueryCtx,
+  organizerId: Id<'organizers'>,
+  status?: ApplicationStatus,
+) {
+  if (status) {
+    return stream(ctx.db, schema)
+      .query('applications')
+      .withIndex('by_organizer_status', (query) =>
+        query.eq('organizerId', organizerId).eq('status', status),
+      )
+      .order('desc');
+  }
+  return stream(ctx.db, schema)
+    .query('applications')
+    .withIndex('by_organizer_and_creation', (query) =>
+      query.eq('organizerId', organizerId),
+    )
+    .order('desc');
+}
+
 export async function listApplications(
   ctx: QueryCtx,
   args: {
+    paginationOpts: PaginationOptions;
     status?: ApplicationStatus;
+    excludeStatus?: ApplicationStatus;
     organizerId?: Id<'organizers'>;
   },
 ) {
   const userId = await getAuthUserId(ctx);
-  if (!userId) return [];
+  if (!userId) return EMPTY_APPLICATIONS_PAGE;
 
-  let apps: ApplicationListDoc[];
+  if (args.paginationOpts.numItems <= 0) {
+    return {
+      page: [],
+      isDone: false,
+      continueCursor: args.paginationOpts.cursor ?? '',
+    };
+  }
 
-  if (await isPlatformAdmin(ctx, userId)) {
-    if (args.organizerId) {
-      apps = await listApplicationsForOrganizer(ctx, {
-        organizerId: args.organizerId,
-        status: args.status,
-      });
-    } else {
-      const q = ctx.db.query('applications');
-      if (args.status) {
-        apps = await q
-          .withIndex('by_status', (qi) => qi.eq('status', args.status!))
-          .take(500);
-      } else {
-        apps = await q.order('desc').take(500);
-      }
-    }
-  } else {
-    const communityIds = await getUserCommunities(ctx, userId);
-    if (communityIds.length === 0) return [];
-
-    if (args.organizerId) {
-      if (!communityIds.includes(args.organizerId)) return [];
-      apps = await listApplicationsForOrganizer(ctx, {
-        organizerId: args.organizerId,
-        status: args.status,
-      });
-    } else {
-      apps = await listApplicationsAcrossOrganizers(ctx, {
-        organizerIds: communityIds,
-        status: args.status,
-      });
+  const isRoot = await isPlatformAdmin(ctx, userId);
+  let communityIds: Id<'organizers'>[] = [];
+  if (!isRoot) {
+    communityIds = await getUserCommunities(ctx, userId);
+    if (communityIds.length === 0) return EMPTY_APPLICATIONS_PAGE;
+    if (args.organizerId && !communityIds.includes(args.organizerId)) {
+      return EMPTY_APPLICATIONS_PAGE;
     }
   }
 
-  return buildApplicationListRows(ctx, apps);
+  if (args.status !== undefined && args.status === args.excludeStatus) {
+    return EMPTY_APPLICATIONS_PAGE;
+  }
+
+  const statuses: ReadonlyArray<ApplicationStatus> | undefined =
+    args.status !== undefined
+      ? [args.status]
+      : args.excludeStatus !== undefined
+        ? APPLICATION_STATUSES.filter((status) => status !== args.excludeStatus)
+        : undefined;
+
+  const buildStream = () => {
+    const streams = (() => {
+      if (args.organizerId) {
+        return statuses
+          ? statuses.map((status) =>
+              buildOrganizerApplicationsStream(ctx, args.organizerId!, status),
+            )
+          : [buildOrganizerApplicationsStream(ctx, args.organizerId)];
+      }
+      if (isRoot) {
+        return statuses
+          ? statuses.map((status) =>
+              stream(ctx.db, schema)
+                .query('applications')
+                .withIndex('by_status', (query) => query.eq('status', status))
+                .order('desc'),
+            )
+          : [stream(ctx.db, schema).query('applications').order('desc')];
+      }
+      return communityIds.flatMap((orgId) =>
+        statuses
+          ? statuses.map((status) =>
+              buildOrganizerApplicationsStream(ctx, orgId, status),
+            )
+          : [buildOrganizerApplicationsStream(ctx, orgId)],
+      );
+    })();
+
+    return streams.length === 1
+      ? streams[0]!
+      : mergedStream(streams, ['_creationTime']);
+  };
+
+  const result = await buildStream().paginate(args.paginationOpts);
+  let isDone = result.isDone;
+  if (!isDone) {
+    const nextPeek = await buildStream().paginate({
+      cursor: result.continueCursor,
+      numItems: 1,
+    });
+    isDone = nextPeek.page.length === 0;
+  }
+
+  return {
+    page: await buildApplicationListRows(ctx, result.page),
+    isDone,
+    continueCursor: result.continueCursor,
+  };
 }

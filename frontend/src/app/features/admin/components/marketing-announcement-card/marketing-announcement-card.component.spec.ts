@@ -81,13 +81,6 @@ describe('MarketingAnnouncementCardComponent', () => {
         } else if (
           functionReferenceMatches(
             queryRef,
-            api.marketing.emails.getRecipientCount,
-          )
-        ) {
-          void Promise.resolve().then(() => onData(recipientCount));
-        } else if (
-          functionReferenceMatches(
-            queryRef,
             api.communities.trust_links.hasOutgoing,
           )
         ) {
@@ -96,8 +89,21 @@ describe('MarketingAnnouncementCardComponent', () => {
         return () => undefined;
       },
     );
+    const action = vi.fn((actionRef: unknown) => {
+      if (
+        functionReferenceMatches(
+          actionRef,
+          api.marketing.emails.getRecipientCount,
+        )
+      ) {
+        return Promise.resolve(recipientCount);
+      }
+      return Promise.resolve(undefined);
+    });
     convexMock.onUpdate = onUpdate;
     convexMock.client.onUpdate = onUpdate;
+    convexMock.action = action;
+    convexMock.client.action = action;
     convexMock.mutation.mockResolvedValue('record-1');
     convexMock.client.mutation = convexMock.mutation;
 

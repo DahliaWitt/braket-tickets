@@ -38,26 +38,6 @@ export async function findMarketingPreferenceByUserAndOrganizer(
     .first();
 }
 
-export async function getMarketingPreferencesByOrganizer(
-  db: Pick<DatabaseReader, 'query'>,
-  organizerId: Id<'organizers'>,
-): Promise<Map<Id<'users'>, Doc<'marketingEmailPreferences'>>> {
-  // Deliberate full scan: scoped to one organizer; announcement audience
-  // resolution requires the complete consent map so opted-in direct members
-  // are included and opted-out trust-linked members are reliably suppressed.
-  const preferences = await collectAllQueryUnsafe(
-    db
-      .query('marketingEmailPreferences')
-      .withIndex('by_organizer_and_user', (query) =>
-        query.eq('organizerId', organizerId),
-      ),
-  );
-
-  return new Map(
-    preferences.map((preference) => [preference.userId, preference]),
-  );
-}
-
 export async function ensureMarketingPreferenceExists(
   db: MarketingPreferenceWriter,
   args: {

@@ -1,5 +1,5 @@
-<div class="mb-4">
-  <div class="max-w-sm min-w-48">
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <div class="max-w-sm min-w-48 flex-1">
     <input
       zInput
       type="search"
@@ -11,6 +11,15 @@
       data-testid="applications-search"
     />
   </div>
+  @if (searchQuery().trim() && canLoadMore()) {
+    <p
+      role="status"
+      data-testid="search-loaded-only-notice"
+      class="font-mono text-xs text-muted-foreground"
+    >
+      Searching loaded applications — load more to check older entries.
+    </p>
+  }
 </div>
 
 @if (isLoading()) {
@@ -433,4 +442,24 @@
       />
     }
   </div>
+
+  @if (canLoadMore() || isLoadingMore()) {
+    <div class="mt-8 flex justify-center pb-8">
+      <button
+        type="button"
+        z-button
+        zType="outline"
+        [zLoading]="isLoadingMore()"
+        (click)="loadMore()"
+        data-testid="load-more-applications"
+        class="h-12 min-w-[200px] font-mono text-xs tracking-widest"
+      >
+        @if (isLoadingMore()) {
+          LOADING...
+        } @else {
+          LOAD MORE APPLICATIONS
+        }
+      </button>
+    </div>
+  }
 }

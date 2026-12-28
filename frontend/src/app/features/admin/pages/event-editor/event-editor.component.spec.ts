@@ -59,21 +59,31 @@ function makeConvexClientMock(
       if (onUpdateImpl) {
         return onUpdateImpl(queryFn, args, onData, onError);
       }
-      const count =
-        isRecord(args) && args['eventId'] === 'evt123'
-          ? 7
-          : isRecord(args) && args['organizerId'] === 'org1'
-            ? 12
-            : 0;
-      onData({count, cappedAt500: false});
+      onData(null);
       return () => undefined;
     },
   );
+  const action = vi.fn((_actionFn: unknown, args: unknown) => {
+    const count =
+      isRecord(args) && args['eventId'] === 'evt123'
+        ? 7
+        : isRecord(args) && args['organizerId'] === 'org1'
+          ? 12
+          : 0;
+    return Promise.resolve({
+      count,
+      cappedAt500: false,
+      directCount: count,
+      trustLinkedCount: 0,
+      totalCount: count,
+    });
+  });
 
   convexMock.onUpdate = onUpdate;
   convexMock.client.onUpdate = onUpdate;
   convexMock.mutation = vi.fn().mockResolvedValue(undefined);
-  convexMock.action = vi.fn().mockResolvedValue(undefined);
+  convexMock.action = action;
+  convexMock.client.action = action;
   return convexMock;
 }
 

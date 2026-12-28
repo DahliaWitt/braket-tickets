@@ -1,9 +1,10 @@
 import {v} from 'convex/values';
+import {paginationOptsValidator} from 'convex/server';
 import {mutation, query} from '../_generated/server';
 import {
   applicationAnswersValidator,
   applicationDocValidator,
-  applicationListRowValidator,
+  applicationListPageValidator,
   applicationStatusValidator,
   applicationWithOrganizerValidator,
 } from '../lib/applications/validators';
@@ -82,9 +83,11 @@ export const reinstate = mutation({
 
 export const list = query({
   args: {
+    paginationOpts: paginationOptsValidator,
     status: v.optional(applicationStatusValidator),
+    excludeStatus: v.optional(applicationStatusValidator),
     organizerId: v.optional(v.id('organizers')),
   },
-  returns: v.array(applicationListRowValidator),
+  returns: applicationListPageValidator,
   handler: listApplicationsHandler,
 });

@@ -1336,6 +1336,8 @@ describe('applications.reinstate', () => {
 });
 
 describe('applications.list', () => {
+  const DEFAULT_PAGE = {cursor: null, numItems: 50};
+
   it('lists all applications for admin', async () => {
     const t = convexTest();
 
@@ -1363,7 +1365,10 @@ describe('applications.list', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.communities.applications.list, {});
+    const {page: results} = await asAdmin.query(
+      api.communities.applications.list,
+      {paginationOpts: DEFAULT_PAGE},
+    );
 
     expect(results.length).toBe(2);
     // Should have user data joined
@@ -1399,15 +1404,23 @@ describe('applications.list', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    const pending = await asAdmin.query(api.communities.applications.list, {
-      status: 'pending',
-    });
+    const {page: pending} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        status: 'pending',
+      },
+    );
     expect(pending.length).toBe(1);
     expect(pending[0].status).toBe('pending');
 
-    const approved = await asAdmin.query(api.communities.applications.list, {
-      status: 'approved',
-    });
+    const {page: approved} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        status: 'approved',
+      },
+    );
     expect(approved.length).toBe(1);
     expect(approved[0].status).toBe('approved');
   });
@@ -1427,16 +1440,22 @@ describe('applications.list', () => {
     });
 
     const asUser = t.withIdentity({subject: userId});
-    const results = await asUser.query(api.communities.applications.list, {});
+    const results = await asUser.query(api.communities.applications.list, {
+      paginationOpts: DEFAULT_PAGE,
+    });
 
-    expect(results).toEqual([]);
+    expect(results.page).toEqual([]);
+    expect(results.isDone).toBe(true);
   });
 
   it('returns empty for unauthenticated user', async () => {
     const t = convexTest();
 
-    const results = await t.query(api.communities.applications.list, {});
-    expect(results).toEqual([]);
+    const results = await t.query(api.communities.applications.list, {
+      paginationOpts: DEFAULT_PAGE,
+    });
+    expect(results.page).toEqual([]);
+    expect(results.isDone).toBe(true);
   });
 
   it('joins processor data when present', async () => {
@@ -1457,7 +1476,10 @@ describe('applications.list', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.communities.applications.list, {});
+    const {page: results} = await asAdmin.query(
+      api.communities.applications.list,
+      {paginationOpts: DEFAULT_PAGE},
+    );
 
     expect(results[0].processor?.name).toBe('Admin');
   });
@@ -1488,7 +1510,10 @@ describe('applications.list', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.communities.applications.list, {});
+    const {page: results} = await asAdmin.query(
+      api.communities.applications.list,
+      {paginationOpts: DEFAULT_PAGE},
+    );
 
     expect(results[0].organizer?.name).toBe('Test Org');
     expect(results[0].organizer?.email).toBe('org@example.com');
@@ -1527,15 +1552,23 @@ describe('applications.list', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    const org1Results = await asAdmin.query(api.communities.applications.list, {
-      organizerId: org1Id,
-    });
+    const {page: org1Results} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        organizerId: org1Id,
+      },
+    );
     expect(org1Results.length).toBe(1);
     expect(org1Results[0].organizerId).toBe(org1Id);
 
-    const org2Results = await asAdmin.query(api.communities.applications.list, {
-      organizerId: org2Id,
-    });
+    const {page: org2Results} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        organizerId: org2Id,
+      },
+    );
     expect(org2Results.length).toBe(1);
     expect(org2Results[0].organizerId).toBe(org2Id);
   });
@@ -1569,17 +1602,25 @@ describe('applications.list', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    const pending = await asAdmin.query(api.communities.applications.list, {
-      organizerId: orgId,
-      status: 'pending',
-    });
+    const {page: pending} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        organizerId: orgId,
+        status: 'pending',
+      },
+    );
     expect(pending.length).toBe(1);
     expect(pending[0].status).toBe('pending');
 
-    const approved = await asAdmin.query(api.communities.applications.list, {
-      organizerId: orgId,
-      status: 'approved',
-    });
+    const {page: approved} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        organizerId: orgId,
+        status: 'approved',
+      },
+    );
     expect(approved.length).toBe(1);
     expect(approved[0].status).toBe('approved');
   });
@@ -1627,9 +1668,10 @@ describe('applications.list', () => {
 
     const asCommunityAdmin = t.withIdentity({subject: communityAdminId});
 
-    const org1Results = await asCommunityAdmin.query(
+    const {page: org1Results} = await asCommunityAdmin.query(
       api.communities.applications.list,
       {
+        paginationOpts: DEFAULT_PAGE,
         organizerId: org1Id,
       },
     );
@@ -1681,10 +1723,78 @@ describe('applications.list', () => {
     const results = await asCommunityAdmin.query(
       api.communities.applications.list,
       {
+        paginationOpts: DEFAULT_PAGE,
         organizerId: otherOrgId,
       },
     );
-    expect(results).toEqual([]);
+    expect(results.page).toEqual([]);
+    expect(results.isDone).toBe(true);
+  });
+
+  it('paginates history newest-first with excludeStatus without dropping rejected or revoked apps past 500 approved rows', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Large History Org',
+    })) as Id<'organizers'>;
+    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Applicant',
+      email: 'large-history@test.com',
+    })) as Id<'users'>;
+
+    // Seed 505 approved apps (exceeding the former silent .take(500) cap),
+    // plus a pending app (must be excluded by excludeStatus: 'pending') and a
+    // newer revoked app (must surface at the top of page 1).
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 505; index += 1) {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk seed >500 applications to verify pagination past the old 500 cap
+        await ctx.db.insert('applications', {
+          userId,
+          organizerId: orgId,
+          status: 'approved',
+          answers: {index},
+        });
+      }
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seed pending row excluded by history query
+      await ctx.db.insert('applications', {
+        userId,
+        organizerId: orgId,
+        status: 'pending',
+        answers: {},
+      });
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seed revoked row that used to be cut off behind 500 approved rows
+      await ctx.db.insert('applications', {
+        userId,
+        organizerId: orgId,
+        status: 'revoked',
+        answers: {},
+      });
+    });
+
+    const asAdmin = t.withIdentity({subject: adminId});
+    const collected: Array<{status: string}> = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    while (true) {
+      const result: {
+        page: Array<{status: string}>;
+        isDone: boolean;
+        continueCursor: string;
+      } = await asAdmin.query(api.communities.applications.list, {
+        paginationOpts: {cursor, numItems: 200},
+        organizerId: orgId,
+        excludeStatus: 'pending',
+      });
+      collected.push(...result.page);
+      pages += 1;
+      if (result.isDone) break;
+      cursor = result.continueCursor;
+    }
+
+    expect(pages).toBe(3);
+    expect(collected).toHaveLength(506);
+    expect(collected[0]?.status).toBe('revoked');
+    expect(collected.some((row) => row.status === 'pending')).toBe(false);
   });
 });
 
@@ -1997,9 +2107,13 @@ describe('applications.list security', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const apps = await asAdmin.query(api.communities.applications.list, {
-      status: 'approved',
-    });
+    const {page: apps} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: {cursor: null, numItems: 50},
+        status: 'approved',
+      },
+    );
 
     expect(apps.length).toBeGreaterThan(0);
     for (const app of apps) {

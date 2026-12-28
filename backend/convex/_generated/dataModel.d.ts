@@ -955,6 +955,11 @@ export type DataModel = {
       by_click_token: ["clickToken", "_creationTime"];
       by_click_tokenDigest: ["clickTokenDigest", "_creationTime"];
       by_eventMarketingEmail: ["eventMarketingEmailId", "_creationTime"];
+      by_eventMarketingEmail_and_recipient: [
+        "eventMarketingEmailId",
+        "recipient",
+        "_creationTime",
+      ];
       by_open_token: ["openToken", "_creationTime"];
       by_open_tokenDigest: ["openTokenDigest", "_creationTime"];
     };

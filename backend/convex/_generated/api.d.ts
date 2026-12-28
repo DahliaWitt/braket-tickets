@@ -190,62 +190,75 @@ export declare const api: {
         "query",
         "public",
         {
+          excludeStatus?: "pending" | "approved" | "rejected" | "revoked";
           organizerId?: Id<"organizers">;
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
           status?: "pending" | "approved" | "rejected" | "revoked";
         },
-        Array<{
-          _creationTime: number;
-          _id: Id<"applications">;
-          answers: Record<string, string | Array<string> | boolean | number>;
-          denyReason?: string;
-          organizer: {
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
             _creationTime: number;
-            _id: Id<"organizers">;
-            contactInfo?: string;
-            email?: string;
-            name: string;
-            vettingQuestions?: Array<{
-              id: string;
-              options?: Array<string>;
-              question: string;
-              required: boolean;
-              type: "text" | "long_text" | "boolean" | "select" | "checkbox";
-            }>;
-          } | null;
-          organizerId?: Id<"organizers">;
-          processedBy?: Id<"users">;
-          processor: {
-            _creationTime: number;
-            _id: Id<"users">;
-            authEmailVerified?: boolean;
-            betterAuthUserId?: string;
-            email?: string;
-            emailVerificationTime?: number;
-            globalMarketingOptOut?: boolean;
-            image?: string;
-            name?: string;
-            pendingEmail?: string;
-            socialSignupCompletionRequired?: boolean;
-            termsAcceptedAt?: number;
-          } | null;
-          reason?: string;
-          status: "pending" | "approved" | "rejected" | "revoked";
-          user: {
-            _creationTime: number;
-            _id: Id<"users">;
-            authEmailVerified?: boolean;
-            betterAuthUserId?: string;
-            email?: string;
-            emailVerificationTime?: number;
-            globalMarketingOptOut?: boolean;
-            image?: string;
-            name?: string;
-            pendingEmail?: string;
-            socialSignupCompletionRequired?: boolean;
-            termsAcceptedAt?: number;
-          } | null;
-          userId: Id<"users">;
-        }>
+            _id: Id<"applications">;
+            answers: Record<string, string | Array<string> | boolean | number>;
+            denyReason?: string;
+            organizer: {
+              _creationTime: number;
+              _id: Id<"organizers">;
+              contactInfo?: string;
+              email?: string;
+              name: string;
+              vettingQuestions?: Array<{
+                id: string;
+                options?: Array<string>;
+                question: string;
+                required: boolean;
+                type: "text" | "long_text" | "boolean" | "select" | "checkbox";
+              }>;
+            } | null;
+            organizerId?: Id<"organizers">;
+            processedBy?: Id<"users">;
+            processor: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            } | null;
+            reason?: string;
+            status: "pending" | "approved" | "rejected" | "revoked";
+            user: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            } | null;
+            userId: Id<"users">;
+          }>;
+        }
       >;
       reinstate: FunctionReference<
         "mutation",
@@ -2198,7 +2211,7 @@ export declare const api: {
       >;
       getGlobalOptOutStatus: FunctionReference<"query", "public", {}, boolean>;
       getRecipientCount: FunctionReference<
-        "query",
+        "action",
         "public",
         {
           audienceScope?: "community" | "community_and_trusted";
@@ -4997,6 +5010,18 @@ export declare const internal: {
           } | null;
         } | null
       >;
+      loadRecipientCountPageInternal: FunctionReference<
+        "query",
+        "internal",
+        {
+          cursor: string | null;
+          hostOrganizerId: Id<"organizers">;
+          lane: "direct" | "trusted";
+          laneOrganizerId: Id<"organizers">;
+          numItems: number;
+        },
+        { continueCursor: string; emails: Array<string>; isDone: boolean }
+      >;
       recordDeliveryClick: FunctionReference<
         "mutation",
         "internal",
@@ -5008,6 +5033,19 @@ export declare const internal: {
         "internal",
         { token: string },
         boolean
+      >;
+      resolveRecipientCountScopeInternal: FunctionReference<
+        "query",
+        "internal",
+        {
+          audienceScope?: "community" | "community_and_trusted";
+          eventId?: Id<"events">;
+          organizerId?: Id<"organizers">;
+        },
+        {
+          hostOrganizerId: Id<"organizers">;
+          trustedOrganizerIds: Array<Id<"organizers">>;
+        }
       >;
       sendAnnouncement: FunctionReference<
         "mutation",
@@ -5035,6 +5073,21 @@ export declare const internal: {
             vettedViaOrganizerIds?: Array<Id<"organizers">>;
           }>;
           sentAt: number;
+        },
+        null
+      >;
+      sendAnnouncementPage: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          batchIndex: number;
+          cursor: string | null;
+          eventId: Id<"events">;
+          eventMarketingEmailId: Id<"eventMarketingEmails">;
+          laneIndex: number;
+          organizerId: Id<"organizers">;
+          sentAt: number;
+          trustedOrganizerIds: Array<Id<"organizers">>;
         },
         null
       >;

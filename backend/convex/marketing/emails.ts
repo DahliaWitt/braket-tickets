@@ -1,11 +1,13 @@
-import {v, ConvexError} from 'convex/values';
+import {v} from 'convex/values';
 import {
+  action,
   internalMutation,
   internalQuery,
   mutation,
   query,
   type MutationCtx,
 } from '../_generated/server';
+import {internal} from '../_generated/api';
 import {throwAppError, throwInvalidInput} from '../lib/errors';
 import type {Id} from '../_generated/dataModel';
 import {getAuthUser, getAuthUserId, requireUser} from '../lib/auth_identity';
@@ -30,12 +32,8 @@ import {
   recordMarketingDeliveryOpen,
 } from '../lib/marketing_emails/tracking';
 import {
-  getAnnouncementRecipients as getAudienceRecipients,
-  getDistinctRecipientEmailCount,
-  isMarketingAudienceOverHardCap,
-  MARKETING_AUDIENCE_TOO_LARGE_CODE,
-  MAX_MARKETING_AUDIENCE_USERS,
-  type MarketingAnnouncementRecipient,
+  RECIPIENT_COUNT_PAGE_SIZE,
+  resolveAnnouncementAudiencePage,
 } from '../lib/marketing_emails/audience';
 import {
   getUserMarketingPreferences,
@@ -62,9 +60,86 @@ import {
   replaceScheduledAnnouncement,
   sendScheduledAnnouncement,
   sendScheduledAnnouncementBatch,
+  sendScheduledAnnouncementPage,
 } from '../lib/marketing_emails/announcements';
 
-export const getRecipientCount = query({
+export const resolveRecipientCountScopeInternal = internalQuery({
+  args: {
+    eventId: v.optional(v.id('events')),
+    organizerId: v.optional(v.id('organizers')),
+    audienceScope: v.optional(audienceScopeValidator),
+  },
+  returns: v.object({
+    hostOrganizerId: v.id('organizers'),
+    trustedOrganizerIds: v.array(v.id('organizers')),
+  }),
+  handler: async (ctx, args) => {
+    const {_id: actorId} = await requireUser(ctx);
+    if (!!args.eventId === !!args.organizerId) {
+      throwInvalidInput('Provide exactly one of eventId or organizerId.');
+    }
+
+    let hostOrganizerId: Id<'organizers'>;
+    if (args.eventId !== undefined) {
+      const event = await loadEventOrThrow(ctx, args.eventId);
+      await requireEditEvent(ctx, actorId, event);
+      hostOrganizerId = event.organizerId;
+    } else {
+      hostOrganizerId = args.organizerId!;
+      await requireManageCommunity(ctx, actorId, hostOrganizerId);
+    }
+
+    const scope = args.audienceScope ?? 'community';
+    const trustedOrganizerIds =
+      scope === 'community_and_trusted'
+        ? (
+            await listPublishedTrustedAudienceOrganizers(ctx, hostOrganizerId)
+          ).map((organizer) => organizer._id)
+        : [];
+
+    return {hostOrganizerId, trustedOrganizerIds};
+  },
+});
+
+export const loadRecipientCountPageInternal = internalQuery({
+  args: {
+    hostOrganizerId: v.id('organizers'),
+    laneOrganizerId: v.id('organizers'),
+    lane: v.union(v.literal('direct'), v.literal('trusted')),
+    cursor: v.union(v.string(), v.null()),
+    numItems: v.number(),
+  },
+  returns: v.object({
+    emails: v.array(v.string()),
+    isDone: v.boolean(),
+    continueCursor: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    const page = await resolveAnnouncementAudiencePage(ctx, {
+      hostOrganizerId: args.hostOrganizerId,
+      laneOrganizerId: args.laneOrganizerId,
+      lane: args.lane,
+      trustedOrganizerIds: [],
+      cursor: args.cursor,
+      numItems: args.numItems,
+      includeAttribution: false,
+    });
+
+    return {
+      emails: page.recipients.map((recipient) => recipient.email),
+      isDone: page.isDone,
+      continueCursor: page.continueCursor,
+    };
+  },
+});
+
+/**
+ * Computes exact, email-deduplicated marketing recipient counts by paging
+ * through direct and (optionally) trusted community memberships in bounded
+ * transactions, avoiding Convex's 4,096 index-ranges-read limit on single
+ * queries past ~4,000 members.
+ */
+export const getRecipientCount = action({
   args: {
     eventId: v.optional(v.id('events')),
     organizerId: v.optional(v.id('organizers')),
@@ -78,67 +153,66 @@ export const getRecipientCount = query({
     totalCount: v.number(),
   }),
   handler: async (ctx, args) => {
-    const {_id: actorId} = await requireUser(ctx);
-    if (!!args.eventId === !!args.organizerId) {
-      throwInvalidInput('Provide exactly one of eventId or organizerId.');
-    }
-
-    let organizerId: Id<'organizers'>;
-    if (args.eventId !== undefined) {
-      const event = await loadEventOrThrow(ctx, args.eventId);
-      await requireEditEvent(ctx, actorId, event);
-      organizerId = event.organizerId;
-    } else {
-      organizerId = args.organizerId!;
-      await requireManageCommunity(ctx, actorId, organizerId);
-    }
-
-    const scope = args.audienceScope ?? 'community';
-    let recipients: MarketingAnnouncementRecipient[];
-    try {
-      recipients = await getAudienceRecipients(ctx, organizerId, scope);
-    } catch (e) {
-      // Surface AUDIENCE_TOO_LARGE through the preview contract rather than
-      // bubbling a transaction error. The frontend gates Schedule/Queue on
-      // `cappedAt500`, so a silent throw here would leave the buttons
-      // enabled and the organizer would only discover the cap at send time
-      // (for scheduled announcements, hours later). Any other error is
-      // re-thrown so real failures are not masked.
-      if (
-        e instanceof ConvexError &&
-        typeof e.data === 'object' &&
-        e.data !== null &&
-        (e.data as {code?: string}).code === MARKETING_AUDIENCE_TOO_LARGE_CODE
-      ) {
-        return {
-          count: MAX_MARKETING_AUDIENCE_USERS,
-          cappedAt500: true,
-          directCount: 0,
-          trustLinkedCount: 0,
-          totalCount: MAX_MARKETING_AUDIENCE_USERS,
-        };
-      }
-      throw e;
-    }
-    const directCount = recipients.filter(
-      (recipient) => recipient.vettedViaOrganizerIds === undefined,
-    ).length;
-    const trustLinkedCount = recipients.filter(
-      (recipient) => recipient.vettedViaOrganizerIds !== undefined,
-    ).length;
-    const count = getDistinctRecipientEmailCount(recipients);
-
-    // Legacy field name: the frontend treats `cappedAt500` as a hard block.
-    // Exact-limit audiences are still legal; only over-limit direct audiences
-    // reach this branch and need to be blocked. Trust-linked over-limit cases
-    // throw above and are mapped into the preview contract.
-    const cappedAt500 = isMarketingAudienceOverHardCap(
-      directCount + trustLinkedCount,
+    const {hostOrganizerId, trustedOrganizerIds} = await ctx.runQuery(
+      internal.marketing.emails.resolveRecipientCountScopeInternal,
+      args,
     );
+
+    const collectLaneEmails = async (
+      laneOrganizerId: Id<'organizers'>,
+      lane: 'direct' | 'trusted',
+    ): Promise<Set<string>> => {
+      const emails = new Set<string>();
+      let cursor: string | null = null;
+      while (true) {
+        const page: {
+          emails: string[];
+          isDone: boolean;
+          continueCursor: string;
+        } =
+          // eslint-disable-next-line no-sequential-db-queries/sequential-db-get -- Cursor pagination is inherently sequential: each page's cursor comes from the previous result. Not an N+1 per-id fetch.
+          await ctx.runQuery(
+            internal.marketing.emails.loadRecipientCountPageInternal,
+            {
+              hostOrganizerId,
+              laneOrganizerId,
+              lane,
+              cursor,
+              numItems: RECIPIENT_COUNT_PAGE_SIZE,
+            },
+          );
+        for (const email of page.emails) {
+          emails.add(email);
+        }
+        if (page.isDone) break;
+        cursor = page.continueCursor;
+      }
+      return emails;
+    };
+
+    const [directEmails, ...trustedEmailSets] = await Promise.all([
+      collectLaneEmails(hostOrganizerId, 'direct'),
+      ...trustedOrganizerIds.map((trustedOrgId) =>
+        collectLaneEmails(trustedOrgId, 'trusted'),
+      ),
+    ]);
+
+    const trustLinkedEmails = new Set<string>();
+    for (const laneEmails of trustedEmailSets) {
+      for (const email of laneEmails) {
+        if (!directEmails.has(email)) {
+          trustLinkedEmails.add(email);
+        }
+      }
+    }
+
+    const directCount = directEmails.size;
+    const trustLinkedCount = trustLinkedEmails.size;
+    const count = directCount + trustLinkedCount;
 
     return {
       count,
-      cappedAt500,
+      cappedAt500: false,
       directCount,
       trustLinkedCount,
       totalCount: count,
@@ -223,6 +297,24 @@ export const sendAnnouncement = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     await sendScheduledAnnouncement(ctx, args.eventMarketingEmailId);
+    return null;
+  },
+});
+
+export const sendAnnouncementPage = internalMutation({
+  args: {
+    eventMarketingEmailId: v.id('eventMarketingEmails'),
+    eventId: v.id('events'),
+    organizerId: v.id('organizers'),
+    trustedOrganizerIds: v.array(v.id('organizers')),
+    laneIndex: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    sentAt: v.number(),
+    batchIndex: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await sendScheduledAnnouncementPage(ctx, args);
     return null;
   },
 });
