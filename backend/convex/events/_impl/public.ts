@@ -5,9 +5,7 @@ import {
   canViewCommunity,
   canViewEvent,
   filterViewableEvents,
-  isPlatformAdmin,
 } from '../../lib/access';
-import {countMatchingInQuery} from '../../lib/query_scan';
 import {
   formatEventDateTime,
   hasEventEnded,
@@ -134,20 +132,9 @@ export async function getEventById(ctx: QueryCtx, args: {id: Id<'events'>}) {
     return null;
   }
 
-  const isRootAdminUser =
-    userId !== null ? await isPlatformAdmin(ctx, userId) : false;
-
-  const [posterUrl, organizer, guestCount] = await Promise.all([
+  const [posterUrl, organizer] = await Promise.all([
     getPosterUrl(ctx, event.poster),
     ctx.db.get('organizers', event.organizerId),
-    isRootAdminUser
-      ? countMatchingInQuery(
-          ctx.db
-            .query('guests')
-            .withIndex('by_event', (q) => q.eq('eventId', event._id)),
-          () => true,
-        )
-      : Promise.resolve(0),
   ]);
 
   const organizerLogoUrl = await resolveCommunityLogoUrl(
@@ -158,7 +145,6 @@ export async function getEventById(ctx: QueryCtx, args: {id: Id<'events'>}) {
     posterUrl,
     organizer,
     organizerLogoUrl,
-    guestCount,
   });
 }
 

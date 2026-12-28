@@ -1793,7 +1793,6 @@ export declare const api: {
           date: string;
           description?: string;
           endDate?: string;
-          guestCount: number;
           inventoryId?: Id<"event_inventory">;
           isPlatformOrganizer: boolean;
           lastCheckInAt?: number | null;
