@@ -12,7 +12,9 @@
     "!src/stories/**!",
     "!src/test-setup.ts!",
     "!src/testing/**!",
-    "!src/app/testing/**!"
+    "!src/app/testing/**!",
+    "!src/app/features/admin/pages/event-management/components/testing/chart-options.fixture.ts!",
+    "!src/storybook/mocks/convex.ts!"
   ],
   "ignoreFiles": [
     ".storybook/typings.d.ts",

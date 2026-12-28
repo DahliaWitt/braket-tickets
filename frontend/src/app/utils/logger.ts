@@ -1,8 +1,6 @@
 import {environment} from '../../environments/environment';
 import {sanitize, sanitizeString} from '@shared/log-sanitizer';
 
-export {REDACTED_VALUE, sanitize} from '@shared/log-sanitizer';
-
 /**
  * Production-safe logger utility with localStorage debug override and PII scrubbing.
  *
