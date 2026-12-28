@@ -91,7 +91,7 @@ export class EventsService {
     onProgress?: (pct: number) => void,
     signal?: AbortSignal,
   ): Promise<UpdatedEvent> {
-    let poster: string | undefined = undefined;
+    let poster: Id<'_storage'> | undefined;
 
     if (posterFile && posterFile.size > 0) {
       const image = await this.imageUploads.upload(posterFile, {

@@ -147,7 +147,8 @@ const schemaTables = {
     .index('by_stripeConnectedAccountId', ['stripeConnectedAccountId'])
     .index('by_isPublicDirectory', ['isPublicDirectory'])
     .index('by_slug', ['slug'])
-    .index('by_isPlatformOrganizer', ['isPlatformOrganizer']),
+    .index('by_isPlatformOrganizer', ['isPlatformOrganizer'])
+    .index('by_logoStorageId', ['logoStorageId']),
 
   /**
    * Events available for ticket purchase or application.
@@ -169,7 +170,7 @@ const schemaTables = {
      */
     endDate: v.optional(v.string()),
     location: v.optional(v.string()),
-    poster: v.optional(v.string()), // URL or Storage ID
+    poster: v.optional(v.id('_storage')),
     /**
      * Ticket tiers the organizer sells for this event, in display order.
      * Bounded by MAX_TICKET_TIERS_PER_EVENT. Read through
@@ -282,7 +283,8 @@ const schemaTables = {
       'organizerId',
       'visibility',
       'date',
-    ]),
+    ])
+    .index('by_poster', ['poster']),
 
   /**
    * Canonical scarce-ticket inventory for primary ticket sales.

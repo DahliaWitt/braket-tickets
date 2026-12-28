@@ -59,7 +59,7 @@ const seedEventArgsValidator = {
   resaleEnabled: v.optional(v.boolean()),
   resaleFeePct: v.optional(v.number()),
   soldCount: v.optional(v.number()),
-  poster: v.optional(v.string()),
+  poster: v.optional(v.id('_storage')),
   paidOutAt: v.optional(v.number()),
 } as const;
 
@@ -117,7 +117,7 @@ interface InsertSeedEventArgs {
   organizerId: Id<'organizers'>;
   description?: string;
   location?: string;
-  poster?: string;
+  poster?: Id<'_storage'>;
   totalTickets?: number;
   status?: EventStatus;
   visibility?: EventVisibility;

@@ -202,15 +202,7 @@ export async function getPublicEventPreview(
   // invariant enforced by the type system rather than an unchecked assertion.
   if (!organizer) return null;
 
-  const rawPosterUrl = await getImageUrl(ctx, event.poster);
-  // http:// og:image values are rejected by unfurlers and arbitrary schemes
-  // must never reach the OG card — only pass through https:// URLs. Convex
-  // storage URLs are always https, so this only affects legacy http poster
-  // values (e.g. seed data or external sources).
-  const posterUrl =
-    rawPosterUrl !== null && rawPosterUrl.startsWith('https://')
-      ? rawPosterUrl
-      : null;
+  const posterUrl = await getImageUrl(ctx, event.poster);
 
   return {
     _id: event._id,

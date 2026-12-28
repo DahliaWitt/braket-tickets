@@ -792,7 +792,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1306,7 +1306,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1349,7 +1349,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           status: "draft" | "published" | "cancelled";
           ticketTiers: Array<{
             description?: string;
@@ -1392,7 +1392,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1441,7 +1441,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1505,7 +1505,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1591,7 +1591,7 @@ export declare const api: {
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
             paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1682,7 +1682,7 @@ export declare const api: {
           location?: string | null;
           maxTicketsPerUser?: number | null;
           organizerId?: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status?: "draft" | "published" | "cancelled";
@@ -1722,7 +1722,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1802,7 +1802,7 @@ export declare const api: {
           } | null;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1982,7 +1982,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -2032,7 +2032,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            poster?: string;
+            poster?: Id<"_storage">;
             posterUrl: string | null;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -2082,7 +2082,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -3018,7 +3018,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status: "draft" | "published" | "cancelled";
@@ -3085,7 +3085,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -3144,7 +3144,7 @@ export declare const api: {
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
             paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -3754,7 +3754,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -4735,7 +4735,7 @@ export declare const internal: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status: "draft" | "published" | "cancelled";
