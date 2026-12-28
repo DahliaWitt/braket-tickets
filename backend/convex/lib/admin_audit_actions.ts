@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 
 export const ADMIN_AUDIT_ACTIONS = {
   ACCOUNT_EMAIL_CHANGE_CANCELLED: 'account.email_change.cancelled',
@@ -98,16 +99,16 @@ export type AdminAuditActionCategory =
   | 'account'
   | 'email';
 
-export const adminAuditActionCategoryValidator = v.union(
-  v.literal('event'),
-  v.literal('application'),
-  v.literal('check-in'),
-  v.literal('payment'),
-  v.literal('trust-link'),
-  v.literal('role'),
-  v.literal('magic-link'),
-  v.literal('account'),
-  v.literal('email'),
+export const adminAuditActionCategoryValidator = literals(
+  'event',
+  'application',
+  'check-in',
+  'payment',
+  'trust-link',
+  'role',
+  'magic-link',
+  'account',
+  'email',
 );
 
 const adminAuditActionLiterals = Object.values(ADMIN_AUDIT_ACTIONS).map(
@@ -122,10 +123,10 @@ export const adminAuditActionValidator = v.union(
   v.literal(ADMIN_AUDIT_ACTIONS.EVENT_ORGANIZER_REASSIGN_TO),
 );
 
-export const adminAuditCheckInActionValidator = v.union(
-  v.literal(ADMIN_AUDIT_ACTIONS.TICKET_CHECK_IN),
-  v.literal(ADMIN_AUDIT_ACTIONS.GUEST_CHECK_IN),
-  v.literal(ADMIN_AUDIT_ACTIONS.IMPORTED_TICKET_CHECK_IN),
+export const adminAuditCheckInActionValidator = literals(
+  ADMIN_AUDIT_ACTIONS.TICKET_CHECK_IN,
+  ADMIN_AUDIT_ACTIONS.GUEST_CHECK_IN,
+  ADMIN_AUDIT_ACTIONS.IMPORTED_TICKET_CHECK_IN,
 );
 
 export const ADMIN_AUDIT_ACTIONS_BY_CATEGORY = {

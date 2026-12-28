@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {internalMutation, internalQuery} from '../_generated/server';
 import {emailDeliverySourceValidator} from '../lib/validators/email_delivery';
 import {components} from '../_generated/api';
@@ -36,7 +37,7 @@ export const recordDelivery = internalMutation({
     source: emailDeliverySourceValidator,
     sourceId: v.string(),
     recipient: v.string(),
-    provider: v.union(v.literal('resend'), v.literal('smtp')),
+    provider: literals('resend', 'smtp'),
   },
   returns: v.null(),
   handler: async (ctx, args) => {

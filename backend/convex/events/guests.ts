@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
   internalMutation,
   internalQuery,
@@ -85,13 +86,8 @@ export const beginGuestTicketSend = internalMutation({
   args: {id: v.id('guests'), requireUnsent: v.boolean()},
   returns: v.object({
     claimed: v.boolean(),
-    reason: v.union(
-      v.literal('claimed'),
-      v.literal('already_sent'),
-      v.literal('in_flight'),
-      v.literal('not_found'),
-    ),
-    lockToken: v.union(v.number(), v.null()),
+    reason: literals('claimed', 'already_sent', 'in_flight', 'not_found'),
+    lockToken: v.nullable(v.number()),
   }),
   handler: beginGuestTicketSendImpl,
 });
