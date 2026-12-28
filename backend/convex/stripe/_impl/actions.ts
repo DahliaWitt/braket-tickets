@@ -314,6 +314,9 @@ async function refreshConnectedOrganizerForCheckout(
     stripeChargesEnabled: status.chargesEnabled,
     stripePayoutsEnabled: status.payoutsEnabled,
     stripeCurrentlyDue: status.currentlyDue,
+    // If Stripe and our record disagree, checkout sets the hold again.
+    stripeHoldsResaleMinimum:
+      organizer.stripeHoldsResaleMinimum && status.holdsResaleMinimum,
   };
 }
 

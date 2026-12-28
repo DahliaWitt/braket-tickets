@@ -238,6 +238,8 @@ export interface ConnectedAccountStatus {
    * re-implements it.
    */
   onboardingStatus: OnboardingStatus;
+  /** True when Stripe keeps part of the balance back from payouts. */
+  holdsResaleMinimum: boolean;
 }
 
 /**
@@ -312,6 +314,9 @@ export function mapV2AccountStatus(
     userRequirementsClear,
     currentlyDue,
     onboardingStatus,
+    holdsResaleMinimum:
+      (balanceSettings.payments.payouts?.minimum_balance_by_currency?.['usd'] ??
+        0) > 0,
   };
 }
 

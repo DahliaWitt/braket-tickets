@@ -7,7 +7,6 @@ import type {ActionCtx} from '../../_generated/server';
 import {internal} from '../../_generated/api';
 import {isTestEnvironment} from '../../lib/environment';
 import {logger} from '../../lib/logger';
-import {withRetry} from '../../lib/resilience';
 import {summarizeStripeError} from '../../lib/stripe';
 import {getStripeClient} from '../../lib/stripe_node';
 
@@ -20,6 +19,9 @@ import {getStripeClient} from '../../lib/stripe_node';
  * up, Stripe holds back $200. It is a buffer, not a guarantee.
  */
 const RESALE_MINIMUM_CENTS = 20_000;
+
+/** A buyer waits for this at checkout, and the next checkout tries again. */
+const SETTINGS_REQUEST = {timeout: 10_000, maxNetworkRetries: 1};
 
 type ConnectedOrganizer = Pick<
   Doc<'organizers'>,
@@ -34,30 +36,36 @@ async function setResaleMinimum(
 ): Promise<void> {
   const {stripeConnectedAccountId} = organizer;
   if (!stripeConnectedAccountId || isTestEnvironment()) return;
-  await withRetry(() =>
-    getStripeClient().balanceSettings.update(
-      {
-        payments: {
-          payouts: {
-            // Sent together with the minimum, so a payout can't run in between.
-            ...(schedule ? {schedule} : {}),
-            // An empty string is how Stripe clears one currency's minimum.
-            minimum_balance_by_currency: {
-              usd: holdsMinimum ? RESALE_MINIMUM_CENTS : '',
-            },
+  const record = () =>
+    ctx.runMutation(internal.stripe.payouts.recordResaleMinimum, {
+      organizerId: organizer._id,
+      holdsMinimum,
+    });
+  // The hourly job releases only what is recorded. Record a hold first, or a
+  // lost answer from Stripe would leave the money held for good.
+  if (holdsMinimum) await record();
+  await getStripeClient().balanceSettings.update(
+    {
+      payments: {
+        payouts: {
+          // Sent together with the minimum, so a payout can't run in between.
+          ...(schedule ? {schedule} : {}),
+          // An empty string is how Stripe clears one currency's minimum.
+          minimum_balance_by_currency: {
+            usd: holdsMinimum ? RESALE_MINIMUM_CENTS : '',
           },
         },
       },
-      {stripeAccount: stripeConnectedAccountId},
-    ),
+    },
+    {stripeAccount: stripeConnectedAccountId, ...SETTINGS_REQUEST},
   );
-  await ctx.runMutation(internal.stripe.payouts.recordResaleMinimum, {
-    organizerId: organizer._id,
-    holdsMinimum,
-  });
+  if (!holdsMinimum) await record();
 }
 
-/** Checkout calls this before a buyer can pay for an event with resale. */
+/**
+ * Checkout calls this before a buyer can pay for an event with resale. By then
+ * `stripeHoldsResaleMinimum` is only true if Stripe says so too.
+ */
 export async function holdResaleMinimum(
   ctx: Pick<ActionCtx, 'runMutation'>,
   organizer: ConnectedOrganizer,

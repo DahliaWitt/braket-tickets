@@ -58,7 +58,7 @@ flowchart TD
 
   subgraph Convex["Convex"]
     Functions["Server Functions<br/>queries · mutations · actions"]
-    Cron["Scheduled Jobs<br/>payouts · digests · cleanup"] -.->|triggers| Functions
+    Cron["Scheduled Jobs<br/>refunds · digests · cleanup"] -.->|triggers| Functions
     Functions --> AuthZ["ReBAC Authorization<br/>roles · membership · trust"]
     AuthZ --> DB[(Database)]
   end
@@ -66,7 +66,7 @@ flowchart TD
   BetterAuth["Better Auth"] -.->|session token| Functions
   BetterAuth --> OAuth["Google / Discord"]
 
-  Functions --> Stripe["Stripe Connect<br/>destination charges + platform fee"]
+  Functions --> Stripe["Stripe Connect<br/>direct charges + platform fee"]
   Functions --> Email["Resend email<br/>Ethereal SMTP preview"]
 ```
 
@@ -74,9 +74,9 @@ This is a real-time system, not a REST API. The [Angular](https://angular.dev) f
 
 Auth and authz are separate concerns. [Better Auth](https://better-auth.com) handles identity (email/password, Google, Discord OAuth). Authorization runs through a [ReBAC](https://en.wikipedia.org/wiki/Relationship-based_access_control) model ([`@djpanda/convex-authz`](https://github.com/dbjpanda/convex-authz)). Roles, community membership, and cross-organizer trust are stored as relationships in a permission graph. Every server function goes through this layer before touching data. See [docs/security.md](docs/security.md) for the full model.
 
-Payments use Stripe Connect destination charges. Each organizer connects their own Stripe account. When someone buys a ticket, the charge goes to the organizer with a platform fee deducted automatically. The platform never holds funds.
+Payments use Stripe Connect direct charges. Each organizer connects their own Stripe account. When someone buys a ticket, the charge goes to the organizer with a platform fee deducted automatically. The platform never holds funds.
 
-Scheduled jobs handle payout processing, vetting digest emails, and session/log cleanup. Event images use Convex's built-in file storage; QR codes for tickets are generated on demand, not stored.
+Scheduled jobs follow up unpaid refunds, send vetting digest emails, and clean up sessions and logs. Stripe pays organizers. Event images use Convex's built-in file storage; QR codes for tickets are generated on demand, not stored.
 
 ## Project structure
 

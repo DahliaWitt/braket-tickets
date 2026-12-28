@@ -1013,6 +1013,8 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
 });
 
 describe('dispatchStripeEvent — payout routing', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   function payoutEvent(
     id: string,
     type: 'payout.paid' | 'payout.failed',
@@ -1021,77 +1023,64 @@ describe('dispatchStripeEvent — payout routing', () => {
     return {id, type, data: {object}} as unknown as Stripe.Event;
   }
 
-  it('routes payout.paid to confirmPayout with the full webhook context', async () => {
+  /** One payout Stripe made itself, then one the old payout code made. */
+  async function dispatchBothKinds(type: 'payout.paid' | 'payout.failed') {
     const {ctx, runMutation} = makeClaimingCtx();
+    for (const [id, metadata] of [
+      ['po_stripe', {}],
+      ['po_braket', {braketBatchId: 'batch_meta_1'}],
+    ] as const) {
+      await dispatchStripeEvent(
+        ctx,
+        payoutEvent(`evt_${id}`, type, {
+          id,
+          amount: 2_400,
+          currency: 'usd',
+          failure_message:
+            type === 'payout.failed' ? 'insufficient_funds' : null,
+          failure_code: null,
+          metadata,
+        }),
+        NOOP_STRIPE,
+        'acct_x',
+      );
+    }
+    return runMutation;
+  }
 
-    await dispatchStripeEvent(
-      ctx,
-      payoutEvent('evt_payout_paid', 'payout.paid', {
-        id: 'po_paid_1',
-        amount: 2_400,
-        currency: 'usd',
-        metadata: {braketBatchId: 'batch_meta_1'},
-      }),
-      NOOP_STRIPE,
-      'acct_x',
-    );
+  it('confirms a paid payout only when the old payout code made it', async () => {
+    const runMutation = await dispatchBothKinds('payout.paid');
 
-    const confirmCalls = mutationCalls(runMutation, isConfirmPayout);
-    expect(confirmCalls).toStrictEqual([
+    expect(mutationCalls(runMutation, isConfirmPayout)).toStrictEqual([
       {
-        stripePayoutId: 'po_paid_1',
+        stripePayoutId: 'po_braket',
         amountCents: 2_400,
         currency: 'usd',
         metadataBatchId: 'batch_meta_1',
         connectedAccountId: 'acct_x',
       },
     ]);
-
-    const finalizeCalls = mutationCalls(runMutation, isFinalizeMutation);
-    expect(finalizeCalls[0]).toMatchObject({outcome: 'completed'});
+    expect(mutationCalls(runMutation, isFinalizeMutation)).toMatchObject([
+      {outcome: 'completed'},
+      {outcome: 'completed'},
+    ]);
   });
 
-  it("leaves Stripe's own payouts out of the per-event ledger", async () => {
-    const {ctx, runMutation} = makeClaimingCtx();
+  it('logs every failed payout with its amount, and marks the one the old payout code made as failed', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const runMutation = await dispatchBothKinds('payout.failed');
 
-    for (const type of ['payout.paid', 'payout.failed'] as const) {
-      await dispatchStripeEvent(
-        ctx,
-        payoutEvent(`evt_${type}`, type, {
-          id: 'po_stripe',
-          amount: 2_400,
-          currency: 'usd',
-          automatic: true,
-          metadata: {},
-        }),
-        NOOP_STRIPE,
-        'acct_x',
-      );
-    }
-
-    expect(mutationCalls(runMutation, isConfirmPayout)).toEqual([]);
-    expect(mutationCalls(runMutation, isFailPayout)).toEqual([]);
-  });
-
-  it('routes payout.failed to failPayout with failure message', async () => {
-    const {ctx, runMutation} = makeClaimingCtx();
-
-    await dispatchStripeEvent(
-      ctx,
-      payoutEvent('evt_payout_fail', 'payout.failed', {
-        id: 'po_fail_1',
-        failure_message: 'insufficient_funds',
-        failure_code: null,
-        metadata: {braketBatchId: 'batch_meta_1'},
-      }),
-      NOOP_STRIPE,
-      'acct_x',
+    expect(errorSpy.mock.calls.map(([, , details]) => details)).toEqual(
+      ['po_stripe', 'po_braket'].map((stripePayoutId) => ({
+        connectedAccountId: 'acct_x',
+        stripePayoutId,
+        amountCents: 2_400,
+        reason: 'insufficient_funds',
+      })),
     );
-
-    const failCalls = mutationCalls(runMutation, isFailPayout);
-    expect(failCalls).toStrictEqual([
+    expect(mutationCalls(runMutation, isFailPayout)).toStrictEqual([
       {
-        stripePayoutId: 'po_fail_1',
+        stripePayoutId: 'po_braket',
         failureReason: 'insufficient_funds',
         metadataBatchId: 'batch_meta_1',
         connectedAccountId: 'acct_x',

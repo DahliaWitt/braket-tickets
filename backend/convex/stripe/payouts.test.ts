@@ -1,3 +1,4 @@
+import migrationsTest from '@convex-dev/migrations/test';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
@@ -9,15 +10,27 @@ const {updateSettings, createSession} = vi.hoisted(() => ({
 }));
 /** What Stripe holds back per account, in cents. */
 const heldBack = new Map<string, number>();
+/** What Stripe held back each time a buyer could start to pay. */
+const heldAtCheckout: number[] = [];
+type RequestOptions = {stripeAccount: string};
 
 vi.mock('stripe', () => ({
   default: class StripeMock {
     static errors = {};
     balanceSettings = {
       update: updateSettings,
-      retrieve: async () => ({
-        payments: {payouts: {status: 'enabled', schedule: {interval: 'daily'}}},
-      }),
+      retrieve: async (_params: undefined, options: RequestOptions) => {
+        const usd = heldBack.get(options.stripeAccount);
+        return {
+          payments: {
+            payouts: {
+              status: 'enabled',
+              schedule: {interval: 'daily'},
+              minimum_balance_by_currency: usd ? {usd} : null,
+            },
+          },
+        };
+      },
     };
     checkout = {sessions: {create: createSession}};
     v2 = {
@@ -43,6 +56,8 @@ const settings = (usd: number | '', interval?: 'daily') => ({
     },
   },
 });
+const forAccount = (stripeAccount: string) =>
+  expect.objectContaining({stripeAccount});
 
 describe('daily payouts with a resale minimum', () => {
   beforeEach(() => {
@@ -50,18 +65,24 @@ describe('daily payouts with a resale minimum', () => {
     vi.stubEnv('IS_TEST', 'false');
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_fake');
     heldBack.clear();
+    heldAtCheckout.length = 0;
     createSession.mockReset();
-    createSession.mockImplementation(async () => ({
-      id: `cs_${createSession.mock.calls.length}`,
-      client_secret: 'cs_secret',
-      status: 'open',
-      expires_at: Math.floor(Date.now() / 1000) + 3600,
-    }));
+    createSession.mockImplementation(
+      async (_params: unknown, {stripeAccount}: RequestOptions) => {
+        heldAtCheckout.push(heldBack.get(stripeAccount) ?? 0);
+        return {
+          id: `cs_${createSession.mock.calls.length}`,
+          client_secret: 'cs_secret',
+          status: 'open',
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+        };
+      },
+    );
     updateSettings.mockReset();
     updateSettings.mockImplementation(
       async (
         params: ReturnType<typeof settings>,
-        {stripeAccount}: {stripeAccount: string},
+        {stripeAccount}: RequestOptions,
       ) => {
         const {usd} = params.payments.payouts.minimum_balance_by_currency;
         heldBack.set(stripeAccount, Number(usd));
@@ -124,43 +145,38 @@ describe('daily payouts with a resale minimum', () => {
     };
   }
 
-  it('holds $200 back before the first checkout that allows resale, and only then', async () => {
+  it('has Stripe hold $200 before a buyer can pay for an event with resale, and asks only when it does not', async () => {
     const {seedOrganizer, seedEvent, openCheckout} = setUp();
     const organizerId = await seedOrganizer('acct_checkout');
-    const pay = await openCheckout(
-      await seedEvent(organizerId, {resaleEnabled: false}),
-    );
-    await pay();
-    expect(updateSettings).not.toHaveBeenCalled();
-    expect(createSession).toHaveBeenCalledTimes(1);
-
+    const plainEventId = await seedEvent(organizerId, {resaleEnabled: false});
     const resaleEventId = await seedEvent(organizerId, {resaleEnabled: true});
+    const checkOut = async (eventId: Id<'events'>) => {
+      const pay = await openCheckout(eventId);
+      await pay();
+    };
+
+    await checkOut(plainEventId);
+    expect(updateSettings).not.toHaveBeenCalled();
+
     // Stripe refusing the setting must not stop the sale. The next one retries.
     updateSettings.mockRejectedValueOnce(
       Object.assign(new Error('Refused'), {statusCode: 400}),
     );
-    await (
-      await openCheckout(resaleEventId)
-    )();
-    expect(createSession).toHaveBeenCalledTimes(2);
-    expect(heldBack.has('acct_checkout')).toBe(false);
+    await checkOut(resaleEventId);
+    await checkOut(resaleEventId);
+    expect(updateSettings).toHaveBeenCalledTimes(2);
 
-    createSession.mockImplementationOnce(async () => {
-      expect(heldBack.get('acct_checkout')).toBe(20_000);
-      return {id: 'cs_resale', client_secret: 'cs_secret', status: 'open'};
-    });
-    await (
-      await openCheckout(resaleEventId)
-    )();
-    updateSettings.mockClear();
-    await (
-      await openCheckout(resaleEventId)
-    )();
-    expect(createSession).toHaveBeenCalledTimes(4);
-    expect(updateSettings).not.toHaveBeenCalled();
+    // Stripe holds it now, so there is nothing to ask.
+    await checkOut(resaleEventId);
+    expect(updateSettings).toHaveBeenCalledTimes(2);
+
+    // Someone cleared it at Stripe, and our own record still says it is held.
+    heldBack.delete('acct_checkout');
+    await checkOut(resaleEventId);
+    expect(heldAtCheckout).toEqual([0, 0, 20_000, 20_000, 20_000]);
   });
 
-  it('gives the $200 back once the last published resale event has ended', async () => {
+  it('gives the $200 back once the last published resale event has ended, even if the answer to the hold was lost', async () => {
     const {t, seedOrganizer, seedEvent, openCheckout} = setUp();
     const organizerId = await seedOrganizer('acct_release');
     const firstEventId = await seedEvent(organizerId, {resaleEnabled: true});
@@ -168,7 +184,13 @@ describe('daily payouts with a resale minimum', () => {
     // Neither of these needs the money.
     await seedEvent(organizerId, {resaleEnabled: false});
     await seedEvent(organizerId, {resaleEnabled: true, status: 'draft'});
-    await t.action(internal.stripe.actions.startDailyPayouts, {organizerId});
+    updateSettings.mockImplementationOnce(async () => {
+      heldBack.set('acct_release', 20_000);
+      throw new Error('Request timed out');
+    });
+    await (
+      await openCheckout(firstEventId)
+    )();
     const end = (eventId: Id<'events'>) =>
       t.mutation(api.testing.events.overrideEventDates, {
         eventId,
@@ -185,9 +207,10 @@ describe('daily payouts with a resale minimum', () => {
     expect(await release()).toBe(20_000);
     await end(lastEventId);
     expect(await release()).toBe(0);
-    expect(updateSettings).toHaveBeenLastCalledWith(settings(''), {
-      stripeAccount: 'acct_release',
-    });
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      settings(''),
+      forAccount('acct_release'),
+    );
 
     const nextEventId = await seedEvent(organizerId, {resaleEnabled: true});
     await (
@@ -196,28 +219,25 @@ describe('daily payouts with a resale minimum', () => {
     expect(heldBack.get('acct_release')).toBe(20_000);
   });
 
-  it('switches every connected organizer in one call each when the deploy migration runs', async () => {
+  it('switches every connected organizer in one call each, on the first deploy only', async () => {
     const {t, seedOrganizer, seedEvent} = setUp();
+    migrationsTest.register(t);
     await seedOrganizer('acct_no_resale');
     await seedEvent(await seedOrganizer('acct_resale'), {resaleEnabled: true});
-    const notConnectedId = await seedOrganizer();
-    await t.mutation(internal.migrations.startDailyPayouts, {
-      cursor: null,
-      dryRun: false,
-      batchSize: 100,
-      oneBatchOnly: true,
-    });
-    await finishAllScheduledFunctions(t);
-    await t.action(internal.stripe.actions.startDailyPayouts, {
-      organizerId: notConnectedId,
-    });
+    await seedOrganizer();
+    for (let deploy = 1; deploy <= 2; deploy++) {
+      await t.mutation(internal.migrations.runPostDeployMigrations, {});
+      await finishAllScheduledFunctions(t);
+    }
 
     expect(updateSettings).toHaveBeenCalledTimes(2);
-    expect(updateSettings).toHaveBeenCalledWith(settings('', 'daily'), {
-      stripeAccount: 'acct_no_resale',
-    });
-    expect(updateSettings).toHaveBeenCalledWith(settings(20_000, 'daily'), {
-      stripeAccount: 'acct_resale',
-    });
+    expect(updateSettings).toHaveBeenCalledWith(
+      settings('', 'daily'),
+      forAccount('acct_no_resale'),
+    );
+    expect(updateSettings).toHaveBeenCalledWith(
+      settings(20_000, 'daily'),
+      forAccount('acct_resale'),
+    );
   });
 });

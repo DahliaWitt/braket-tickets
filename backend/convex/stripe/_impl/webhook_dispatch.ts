@@ -785,15 +785,14 @@ async function handlePayoutFailed(
 ): Promise<HandlerResult> {
   const payout = event.data.object;
   const metadataBatchId = payout.metadata?.['braketBatchId'];
-  if (!metadataBatchId) {
-    // Stripe stops paying this bank account until the organizer updates it.
-    logger.error('stripe', 'A payout did not reach the bank', {
-      connectedAccountId,
-      stripePayoutId: payout.id,
-      reason: payout.failure_message ?? payout.failure_code,
-    });
-    return {};
-  }
+  // Stripe stops paying this bank account until the organizer updates it.
+  logger.error('stripe', 'A Stripe payout failed', {
+    connectedAccountId,
+    stripePayoutId: payout.id,
+    amountCents: payout.amount,
+    reason: payout.failure_message ?? payout.failure_code,
+  });
+  if (!metadataBatchId) return {};
   await ctx.runMutation(internal.stripe.connect.failPayout, {
     stripePayoutId: payout.id,
     failureReason: payout.failure_message ?? payout.failure_code ?? undefined,
