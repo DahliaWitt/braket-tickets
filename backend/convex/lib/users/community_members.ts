@@ -22,13 +22,7 @@ export type UserApplicationRow = {
   user: ReturnType<typeof stripSensitiveUserFields>;
   application: {
     _id: Id<'applications'>;
-    _creationTime: number;
-    userId: Id<'users'>;
-    organizerId?: Id<'organizers'>;
     status: Doc<'applications'>['status'];
-    processedBy?: Id<'users'>;
-    reason?: string;
-    answers: Doc<'applications'>['answers'];
   } | null;
   isCommunityAdmin?: boolean;
   communityAccessSource?: CommunityAccessSource;
@@ -113,16 +107,9 @@ function toApplicationRowSnapshot(
     return null;
   }
 
-  const reason = application.reason ?? application.denyReason;
   return {
     _id: application._id,
-    _creationTime: application._creationTime,
-    userId: application.userId,
-    ...(application.organizerId ? {organizerId: application.organizerId} : {}),
     status: application.status,
-    ...(application.processedBy ? {processedBy: application.processedBy} : {}),
-    ...(reason ? {reason} : {}),
-    answers: application.answers,
   };
 }
 
