@@ -8,7 +8,6 @@ import {countOrganizerMembersExactFromAuthz} from './lib/authz';
 import {reconcileOrganizerMemberCount} from './lib/communities/member_counter';
 import {reconcileShardedMarketingEmailStats} from './lib/marketing_emails/stats_counter';
 import {summarizeMarketingDeliveryStats} from './lib/marketing_emails/tracking';
-import {hasOrganizerMagicLinkRedemption} from './lib/users/organizer_directory';
 import {resolveEventTicketTiers} from './lib/events/ticket_tiers';
 import {validateTicketTiers} from '@shared/domain/ticket-tier';
 import {calculateTicketTierCounts} from './lib/orders/inventory_reconciliation';
@@ -300,27 +299,6 @@ export const backfillMagicLinkRedemptionOrganizers = migrations.define({
 });
 
 /**
- * Corrects member-list rows saved as `direct_member` for people who redeemed
- * one of the community's magic links. Saved labels are not recomputed on read.
- * Run after `backfillMagicLinkRedemptionOrganizers` so each check is a single
- * indexed lookup.
- */
-export const repairMagicLinkDirectoryLabels = migrations.define({
-  table: 'organizer_user_directory',
-  migrateOne: async (ctx, entry) => {
-    if (entry.communityAccessSource !== 'direct_member') return {};
-    const redeemedMagicLink = await hasOrganizerMagicLinkRedemption(
-      ctx,
-      entry.organizerId,
-      entry.userId,
-    );
-    return redeemedMagicLink
-      ? {communityAccessSource: 'magic_link' as const}
-      : {};
-  },
-});
-
-/**
  * Reconciles each community's sharded direct-member counter against exact
  * `effectiveRoles` membership in authz. One organizer per transaction;
  * idempotent and safe to re-run with `{reset: true}` as a drift repair task.
@@ -347,7 +325,6 @@ export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillEventCheckedInCount,
   internal.migrations.backfillMarketingEmailShardedStats,
   internal.migrations.backfillMagicLinkRedemptionOrganizers,
-  internal.migrations.repairMagicLinkDirectoryLabels,
   internal.migrations.backfillOrganizerMemberCounts,
 ]);
 

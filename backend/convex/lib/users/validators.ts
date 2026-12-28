@@ -62,6 +62,11 @@ export const communityAccessSourceValidator = v.union(
   v.literal('shared'),
 );
 
+export const communityMemberListSourceValidator = v.union(
+  v.literal('ours'),
+  v.literal('shared'),
+);
+
 export const userApplicationValidator = v.object({
   _id: v.id('applications'),
   _creationTime: v.number(),
@@ -86,6 +91,11 @@ export const userApplicationPageValidator = v.object({
   page: v.array(userApplicationRowValidator),
   isDone: v.boolean(),
   continueCursor: v.string(),
+});
+
+export const userApplicationSearchResultValidator = v.object({
+  results: v.array(userApplicationRowValidator),
+  searchCapped: v.boolean(),
 });
 
 export const communityUserRowValidator = v.object({

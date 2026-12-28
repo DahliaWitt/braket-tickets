@@ -722,31 +722,32 @@ describe('magic link attribution migrations', () => {
       otherCommunity,
     );
 
-    const readState = async () =>
-      await t.run(async (ctx) => {
-        const readLabel = async (userId: Id<'users'>) =>
-          (
-            await ctx.db
-              .query('organizer_user_directory')
-              .withIndex('by_organizer_and_user', (q) =>
-                q.eq('organizerId', community).eq('userId', userId),
-              )
-              .unique()
-          )?.communityAccessSource;
+    const asAdmin = t.withIdentity({subject: usedThisCommunitysLink});
+    const readState = async () => {
+      const list = await asAdmin.query(api.users.profile.listWithApplications, {
+        organizerId: community,
+        paginationOpts: {cursor: null, numItems: 20},
+      });
+      const readLabel = (userId: Id<'users'>) =>
+        list.page.find((row) => row.user._id === userId)?.communityAccessSource;
+      return await t.run(async (ctx) => {
         const readCommunity = async (id: Id<'magic_link_redemption_log'>) =>
           (await ctx.db.get('magic_link_redemption_log', id))?.organizerId ??
           null;
         return {
           redemptionHere: await readCommunity(redemptionHere),
           redemptionElsewhere: await readCommunity(redemptionElsewhere),
-          labelForThisLink: await readLabel(usedThisCommunitysLink),
-          labelForOtherLink: await readLabel(usedAnotherCommunitysLink),
+          labelForThisLink: readLabel(usedThisCommunitysLink),
+          labelForOtherLink: readLabel(usedAnotherCommunitysLink),
         };
       });
+    };
+    // Direct member reads already fall back to legacy redemption rows without
+    // organizerId, so the label is accurate even before backfill runs.
     const beforeMigration = {
       redemptionHere: null,
       redemptionElsewhere: null,
-      labelForThisLink: 'direct_member',
+      labelForThisLink: 'magic_link',
       labelForOtherLink: 'direct_member',
     };
     const afterMigration = {
@@ -757,30 +758,26 @@ describe('magic link attribution migrations', () => {
     };
     expect(await readState()).toEqual(beforeMigration);
 
-    const attributionMigrations = [
-      internal.migrations.backfillMagicLinkRedemptionOrganizers,
-      internal.migrations.repairMagicLinkDirectoryLabels,
-    ];
-    for (const migration of attributionMigrations) {
-      await expect(
-        t.mutation(migration, {
-          cursor: null,
-          dryRun: true,
-          batchSize: 100,
-          oneBatchOnly: true,
-        }),
-      ).rejects.toThrow('DRY RUN');
-    }
+    await expect(
+      t.mutation(internal.migrations.backfillMagicLinkRedemptionOrganizers, {
+        cursor: null,
+        dryRun: true,
+        batchSize: 100,
+        oneBatchOnly: true,
+      }),
+    ).rejects.toThrow('DRY RUN');
     expect(await readState()).toEqual(beforeMigration);
 
-    for (const migration of attributionMigrations) {
-      await runBackfill(t, migration);
-    }
+    await runBackfill(
+      t,
+      internal.migrations.backfillMagicLinkRedemptionOrganizers,
+    );
     expect(await readState()).toEqual(afterMigration);
 
-    for (const migration of attributionMigrations) {
-      await runBackfill(t, migration);
-    }
+    await runBackfill(
+      t,
+      internal.migrations.backfillMagicLinkRedemptionOrganizers,
+    );
     expect(await readState()).toEqual(afterMigration);
   });
 });

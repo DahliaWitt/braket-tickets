@@ -9,10 +9,6 @@ import {
 } from '../lib/authz';
 import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {
-  refreshOrganizerDirectoryForMembershipChange,
-  refreshOrganizerDirectoryForTrustedMembers,
-} from '../lib/users/organizer_directory';
-import {
   prepareCommunityCreateData,
   resolveCommunitySlugForCreate,
   validatePublishedCommunityRequirements,
@@ -137,10 +133,6 @@ export async function addSeedMembership(
 ): Promise<void> {
   await addMember(ctx, userId, organizerId);
   await ensureApprovedMarketingPreference(ctx.db, {userId, organizerId});
-  await refreshOrganizerDirectoryForMembershipChange(ctx, {
-    organizerId,
-    userId,
-  });
 }
 
 export async function addSeedTrustLink(
@@ -149,10 +141,6 @@ export async function addSeedTrustLink(
   trustedOrganizerId: Id<'organizers'>,
 ): Promise<void> {
   await addTrustLink(ctx, trustingOrganizerId, trustedOrganizerId);
-  await refreshOrganizerDirectoryForTrustedMembers(ctx, {
-    organizerId: trustingOrganizerId,
-    trustedOrganizerId,
-  });
 }
 
 /**

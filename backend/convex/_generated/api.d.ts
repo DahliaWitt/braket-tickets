@@ -3812,7 +3812,8 @@ export declare const api: {
             maximumRowsRead?: number;
             numItems: number;
           };
-          search?: string;
+          source?: "ours" | "shared";
+          trustedOrganizerId?: Id<"organizers">;
         },
         {
           continueCursor: string;
@@ -3861,6 +3862,56 @@ export declare const api: {
         "public",
         { organizerId: Id<"organizers">; userId: Id<"users"> },
         null
+      >;
+      searchMembers: FunctionReference<
+        "query",
+        "public",
+        {
+          organizerId: Id<"organizers">;
+          search: string;
+          source?: "ours" | "shared";
+          trustedOrganizerId?: Id<"organizers">;
+        },
+        {
+          results: Array<{
+            application: {
+              _creationTime: number;
+              _id: Id<"applications">;
+              answers: Record<
+                string,
+                string | Array<string> | boolean | number
+              >;
+              denyReason?: string;
+              organizerId?: Id<"organizers">;
+              processedBy?: Id<"users">;
+              reason?: string;
+              status: "pending" | "approved" | "rejected" | "revoked";
+              userId: Id<"users">;
+            } | null;
+            communityAccessSource?:
+              | "approved_application"
+              | "magic_link"
+              | "direct_member"
+              | "shared";
+            isCommunityAdmin?: boolean;
+            trustedViaOrganizerName?: string;
+            user: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            };
+          }>;
+          searchCapped: boolean;
+        }
       >;
       setDefaultCommunityAdminOrganizer: FunctionReference<
         "mutation",
@@ -3978,40 +4029,6 @@ export declare const internal: {
           website?: string;
         }>
       >;
-      users: {
-        propagateMembershipChangeToTrustingOrganizersInternal: FunctionReference<
-          "mutation",
-          "internal",
-          {
-            organizerId: Id<"organizers">;
-            paginationOpts?: {
-              cursor: string | null;
-              endCursor?: string | null;
-              id?: number;
-              maximumBytesRead?: number;
-              maximumRowsRead?: number;
-              numItems: number;
-            };
-            userId: Id<"users">;
-          },
-          {
-            continueCursor: string;
-            isDone: boolean;
-            processedOrganizers: number;
-          }
-        >;
-        runOrganizerDirectoryRebuildInternal: FunctionReference<
-          "mutation",
-          "internal",
-          { organizerId: Id<"organizers"> },
-          {
-            continueCursor: string;
-            isDone: boolean;
-            processedUsers: number;
-            restarted: boolean;
-          }
-        >;
-      };
     };
     management: {
       audit: {
@@ -5225,20 +5242,6 @@ export declare const internal: {
       any
     >;
     clearLegacyUserEmailChangeTokens: FunctionReference<
-      "mutation",
-      "internal",
-      {
-        batchSize?: number;
-        cursor?: string | null;
-        dryRun?: boolean;
-        fn?: string;
-        next?: Array<string>;
-        oneBatchOnly?: boolean;
-        reset?: boolean;
-      },
-      any
-    >;
-    repairMagicLinkDirectoryLabels: FunctionReference<
       "mutation",
       "internal",
       {

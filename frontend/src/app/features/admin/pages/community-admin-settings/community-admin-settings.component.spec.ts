@@ -1525,7 +1525,7 @@ describe('CommunityAdminSettingsComponent', () => {
       const {fixture} = await setup({
         adminData: [
           {
-            _id: 'ca-1' as Id<'organizer_user_directory'>,
+            _id: 'ca-1' as Id<'users'>,
             _creationTime: Date.now(),
             userId: 'user-1' as Id<'users'>,
             organizerId: FAKE_ORG_ID,
@@ -1670,7 +1670,7 @@ describe('CommunityAdminSettingsComponent', () => {
         const {fixture, harness} = await setup({
           adminData: [
             {
-              _id: 'admin-1' as Id<'organizer_user_directory'>,
+              _id: 'admin-1' as Id<'users'>,
               userId: 'user-1' as Id<'users'>,
               organizerId: FAKE_ORG_ID,
               displayName: 'Ada Lovelace',

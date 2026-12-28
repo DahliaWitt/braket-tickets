@@ -282,6 +282,19 @@ export async function hasDirectTrustedOrganizers(
   return page.page.length > 0;
 }
 
+export async function hasDirectTrustLink(
+  ctx: AuthzQueryCtx,
+  trustingOrgId: Id<'organizers'>,
+  trustedOrgId: Id<'organizers'>,
+): Promise<boolean> {
+  return await authz.hasRelation(
+    ctx,
+    {type: 'organizer', id: trustingOrgId as string},
+    'trusts',
+    {type: 'organizer', id: trustedOrgId as string},
+  );
+}
+
 export async function listDirectTrustingOrganizers(
   ctx: AuthzQueryCtx,
   organizerId: Id<'organizers'>,

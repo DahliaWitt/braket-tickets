@@ -95,10 +95,7 @@ import {
   ticketSalesStatusValidator,
 } from './lib/validators/events';
 import {guestTypeValidator} from './lib/validators/guests';
-import {
-  communityPublicationStatusValidator,
-  organizerDirectoryJobStatusValidator,
-} from './lib/validators/communities';
+import {communityPublicationStatusValidator} from './lib/validators/communities';
 import {
   onboardingStatusValidator,
   payoutAllocationStatusValidator,
@@ -110,7 +107,6 @@ import {
   webhookFailureReasonValidator,
 } from './lib/validators/stripe_webhooks';
 import {vettingQuestionValidator} from './lib/communities/validators';
-import {communityAccessSourceValidator} from './lib/users/validators';
 import {adminNotificationPreferenceModeValidator} from './lib/validators/admin_notification_preferences';
 import {adminInviteStatusValidator} from './lib/validators/admin_invites';
 import {magicLinkStatusValidator} from './lib/validators/magic_links';
@@ -546,61 +542,6 @@ const schemaTables = {
       'status',
     ])
     .index('by_organizer_and_creation', ['organizerId']),
-
-  /**
-   * Derived admin-directory rows for organizer-scoped membership review.
-   *
-   * Read model only. Never use this table for authorization or event/ticket
-   * gating; membership remains sourced from authz tuples.
-   */
-  organizer_user_directory: defineTable({
-    organizerId: v.id('organizers'),
-    userId: v.id('users'),
-    sortTime: v.number(),
-    applicationId: v.optional(v.id('applications')),
-    applicationCreationTime: v.optional(v.number()),
-    applicationStatus: v.optional(applicationStatusValidator),
-    applicationProcessedBy: v.optional(v.id('users')),
-    applicationReason: v.optional(v.string()),
-    applicationAnswers: v.optional(applicationAnswersValidator),
-    isCommunityAdmin: v.optional(v.boolean()),
-    communityAccessSource: v.optional(communityAccessSourceValidator),
-    trustedViaOrganizerName: v.optional(v.string()),
-  })
-    .index('by_organizer_and_user', ['organizerId', 'userId'])
-    .index('by_organizer_and_sortTime_and_user', [
-      'organizerId',
-      'sortTime',
-      'userId',
-    ]),
-
-  /**
-   * Coalesced rebuild state for organizer admin-directory projections.
-   *
-   * At most one row should exist per organizer. Used to avoid queueing duplicate
-   * full rebuild jobs when several writes request the same projection refresh.
-   */
-  organizer_user_directory_rebuilds: defineTable({
-    organizerId: v.id('organizers'),
-    status: organizerDirectoryJobStatusValidator,
-    continueCursor: v.optional(v.string()),
-    restartRequested: v.optional(v.boolean()),
-  }).index('by_organizer', ['organizerId']),
-
-  /**
-   * Coalesced propagation state for shared-access directory updates triggered
-   * by direct membership changes in a trusted organizer.
-   *
-   * At most one row should exist per (organizer, user) pair. Used to avoid
-   * queueing duplicate scans across trusting organizers for the same member.
-   */
-  organizer_user_directory_membership_propagations: defineTable({
-    organizerId: v.id('organizers'),
-    userId: v.id('users'),
-    status: organizerDirectoryJobStatusValidator,
-    continueCursor: v.optional(v.string()),
-    restartRequested: v.optional(v.boolean()),
-  }).index('by_organizer_and_user', ['organizerId', 'userId']),
 
   /**
    * Admin notification preferences for community admins.
