@@ -4,7 +4,10 @@ import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, removeMember, authz, authzUserId} from '../lib/authz';
 import {deactivateActiveMagicLinksForCreator} from '../lib/magic_links/deactivation';
-import {insertSeedMagicLinkRedemption} from '../testing/magic_links';
+import {
+  insertSeedMagicLink,
+  insertSeedMagicLinkRedemption,
+} from '../testing/magic_links';
 
 type MagicLinkSeedArgs = {
   token?: string;
@@ -513,9 +516,9 @@ describe('create mutation', () => {
     }
     await t.run(async (ctx) => {
       for (let i = 0; i < 5; i++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- production delete also sets status to 'disabled', which the limit's index already skips; only an active row with deletedAt reaches the filter under test
-        await ctx.db.insert('magic_links', {
-          token: `limit-test-token-${i}`,
+        // Production deletion also disables the link, which the limit already
+        // skips. Only an active link with deletedAt reaches the filter.
+        await insertSeedMagicLink(ctx.db, {
           createdBy: userId,
           organizerId: orgId,
           status: 'active',

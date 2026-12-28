@@ -7,12 +7,11 @@ import {
 } from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import type {MutationCtx} from '../_generated/server';
 import {addMember, addTrustLink, authz} from '../lib/authz';
+import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
-import {
-  insertSeedApplication,
-  insertSeedApplicationsOnly,
-} from '../testing/applications';
+import {insertSeedApplicationsOnly} from '../testing/applications';
 import {insertSeedUsers} from '../testing/users';
 
 const convexTest = createAutoDrainConvexTest();
@@ -39,6 +38,33 @@ async function seedPublishedOrg(t: T, name: string) {
 
 async function seedUser(t: T, email: string) {
   return t.mutation(api.testing.users.createUserDirectly, {name: email, email});
+}
+
+/**
+ * Adds approved members who accept marketing. Skips the directory rows, which
+ * these tests do not read and which are slow to derive hundreds of times.
+ */
+async function insertSeedApprovedMembers(
+  ctx: MutationCtx,
+  organizerId: Id<'organizers'>,
+  prefix: string,
+  count: number,
+): Promise<void> {
+  const userIds = await insertSeedUsers(
+    ctx,
+    Array.from({length: count}, (_, index) => ({
+      name: `${prefix}-${index}`,
+      email: `${prefix}-${index}@test.com`,
+    })),
+  );
+  await insertSeedApplicationsOnly(
+    ctx,
+    userIds.map((userId) => ({userId, organizerId, status: 'approved'})),
+  );
+  for (const userId of userIds) {
+    await addMember(ctx, userId, organizerId);
+    await ensureApprovedMarketingPreference(ctx.db, {userId, organizerId});
+  }
 }
 
 /** Approves without the marketing preference `seedApplication` would add. */
@@ -346,19 +372,12 @@ describe('marketing_emails.getRecipientCount', () => {
 
       const recipientCount = 550;
       await t.run(async (ctx) => {
-        for (let index = 0; index < recipientCount; index += 1) {
-          const [userId] = await insertSeedUsers(ctx, [
-            {
-              name: `large-audience-${index}`,
-              email: `large-audience-${index}@test.com`,
-            },
-          ]);
-          await insertSeedApplication(ctx, {
-            userId,
-            organizerId: orgId,
-            status: 'approved',
-          });
-        }
+        await insertSeedApprovedMembers(
+          ctx,
+          orgId,
+          'large-audience',
+          recipientCount,
+        );
       });
 
       const result = await t
@@ -639,19 +658,12 @@ describe('marketing_emails.sendAnnouncement', () => {
       const recipientCount = 550;
 
       await t.run(async (ctx) => {
-        for (let index = 0; index < recipientCount; index += 1) {
-          const [userId] = await insertSeedUsers(ctx, [
-            {
-              name: `batched-recipient-${index}`,
-              email: `batched-recipient-${index}@test.com`,
-            },
-          ]);
-          await insertSeedApplication(ctx, {
-            userId,
-            organizerId: orgId,
-            status: 'approved',
-          });
-        }
+        await insertSeedApprovedMembers(
+          ctx,
+          orgId,
+          'batched-recipient',
+          recipientCount,
+        );
       });
 
       await t.run(async (ctx) => {

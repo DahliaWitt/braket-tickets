@@ -249,6 +249,34 @@ export async function insertSeedSalesInBulk(
 }
 
 /**
+ * Adds many captured payments to one order. The production ledger writer keeps
+ * one per order; this is for tests that page through a long ledger.
+ */
+export async function insertSeedCapturesInBulk(
+  ctx: MutationCtx,
+  args: {
+    count: number;
+    orderId: Id<'ticket_orders'>;
+    eventId: Id<'events'>;
+    amountCents: number;
+  },
+): Promise<void> {
+  const {count, ...capture} = args;
+  const start = Date.now();
+  for (let index = 0; index < count; index += 1) {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper: more ledger rows than production allows
+    await ctx.db.insert('order_financial_events', {
+      ...capture,
+      currency: 'USD',
+      kind: 'payment_captured',
+      stripePaymentIntentId: `pi_bulk_${index}`,
+      stripeChargeId: `ch_bulk_${index}`,
+      occurredAt: start + index,
+    });
+  }
+}
+
+/**
  * Parks a refund confirmation email for retry. Production parks one only when
  * queueing the email fails, and always stamps the current time.
  */

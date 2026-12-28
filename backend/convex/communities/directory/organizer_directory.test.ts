@@ -3,11 +3,13 @@ import {describe, expect, it} from 'vitest';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
 import {addMember, addTrustLink} from '../../lib/authz';
-import {
-  insertSeedApplication,
-  insertSeedApplicationsOnly,
-} from '../../testing/applications';
+import {insertSeedApplicationsOnly} from '../../testing/applications';
 import {insertSeedOrganizer} from '../../testing/communities';
+import {
+  insertSeedDirectoryRow,
+  markSeedDirectoryRebuildRunning,
+  markSeedMembershipPropagationRunning,
+} from '../../testing/directory';
 import {insertSeedUsers} from '../../testing/users';
 import {
   enqueueOrganizerDirectoryRebuild,
@@ -788,15 +790,12 @@ describe('Users', () => {
 
     await t.run(async (ctx) => {
       const staleSortTime = Date.now() + 10_000;
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- stale directory rows are not producible through production writes.
-      await ctx.db.insert('organizer_user_directory', {
+      await insertSeedDirectoryRow(ctx, {
         organizerId,
         userId: staleApplicantId,
         sortTime: staleSortTime,
         applicationId: rejectedApplicationId,
-        applicationCreationTime: staleSortTime,
         applicationStatus: 'rejected',
-        applicationAnswers: {},
       });
     });
 
@@ -853,15 +852,12 @@ describe('Users', () => {
     await t.run(async (ctx) => {
       await addMember(ctx, legacyMemberId, organizerId);
       const now = Date.now();
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally seeds the pre-source projection shape that must survive rollout.
-      await ctx.db.insert('organizer_user_directory', {
+      await insertSeedDirectoryRow(ctx, {
         organizerId,
         userId: legacyMemberId,
         sortTime: now,
         applicationId: revokedApplicationId,
-        applicationCreationTime: now,
         applicationStatus: 'revoked',
-        applicationAnswers: {},
       });
     });
 
@@ -897,20 +893,26 @@ describe('Users', () => {
     await seedRootAdmin(t, adminId);
 
     const memberIds = await t.run(async (ctx) => {
-      const ids: Id<'users'>[] = [];
-      for (let index = 0; index < 505; index += 1) {
-        const [userId] = await insertSeedUsers(ctx, [
-          {
-            name: `Large Organizer Member ${index}`,
-            email: `large-organizer-${index}@example.com`,
-          },
-        ]);
-        ids.push(userId);
-        await insertSeedApplication(ctx, {
-          userId,
+      const ids = await insertSeedUsers(
+        ctx,
+        Array.from({length: 505}, (_, index) => ({
+          name: `Large Organizer Member ${index}`,
+          email: `large-organizer-${index}@example.com`,
+        })),
+      );
+      const applicationIds = await insertSeedApplicationsOnly(
+        ctx,
+        ids.map((userId) => ({userId, organizerId, status: 'approved'})),
+      );
+      const now = Date.now();
+      for (const [index, userId] of ids.entries()) {
+        await insertSeedDirectoryRow(ctx, {
           organizerId,
-          status: 'approved',
-          answers: {},
+          userId,
+          applicationId: applicationIds[index]!,
+          applicationStatus: 'approved',
+          sortTime: now + index,
+          communityAccessSource: 'approved_application',
         });
       }
       return ids;
@@ -1082,10 +1084,8 @@ describe('Users', () => {
         .unique();
 
       expect(rebuild?._id).toBeTruthy();
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test forces the queued rebuild into a running state to verify duplicate requests set restartRequested instead of creating a second row
-      await ctx.db.patch('organizer_user_directory_rebuilds', rebuild!._id, {
-        status: 'running',
-      });
+      // A request during a run must ask for a restart, not add a second row.
+      await markSeedDirectoryRebuildRunning(ctx, rebuild!._id);
 
       await enqueueOrganizerDirectoryRebuild(ctx, organizerId);
 
@@ -1153,12 +1153,8 @@ describe('Users', () => {
         .unique();
 
       expect(propagation?._id).toBeTruthy();
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test forces the queued propagation into a running state to verify duplicate requests set restartRequested instead of creating a second row
-      await ctx.db.patch(
-        'organizer_user_directory_membership_propagations',
-        propagation!._id,
-        {status: 'running'},
-      );
+      // A request during a run must ask for a restart, not add a second row.
+      await markSeedMembershipPropagationRunning(ctx, propagation!._id);
 
       await enqueueMembershipPropagation(ctx, {organizerId, userId});
 

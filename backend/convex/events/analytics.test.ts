@@ -1068,6 +1068,7 @@ describe('_getEventAttendeeRosterInternal', () => {
             eventId,
             status: 'valid',
             tier: 'regular',
+            skipCounts: true,
           });
         }
       });

@@ -91,8 +91,9 @@ export async function insertSeedResaleNotification(
  * that happens outside the order-hold path (e.g. the listing settled/sold or was
  * cancelled through another flow). Production code reaches these states through
  * settlement/cancellation mutations that also mutate related tickets/orders; this
- * helper sets only the listing status so tests can reproduce an intentionally
- * inconsistent listing state without raw-mutating the DB in the test file.
+ * helper leaves tickets and orders alone, so tests can reproduce an inconsistent
+ * listing. As in production, `listed` clears the buyer and pending order, unless
+ * the caller passes them.
  * PROTECTED: Only callable when IS_TEST env var is set.
  */
 export const setResaleListingStatus = testingMutation({

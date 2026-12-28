@@ -8,6 +8,7 @@ import {
   cleanupReplacedUpload,
 } from '../lib/upload_validation';
 import {recordPublishedEmailImages} from '../lib/email/rich_text_images';
+import {insertSeedLegacyUpload} from '../testing/storage';
 
 /**
  * Unit tests for convex/storage/files.ts
@@ -528,13 +529,7 @@ describe('files', () => {
         ]);
         const storageId = await storeTestFile(t, jpegBytes, 'image/jpeg');
 
-        await t.run(async (ctx) => {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally testing legacy confirmedUploads record without uploaderUserId; no production path creates this shape
-          await ctx.db.insert('confirmedUploads', {
-            storageId,
-            confirmedAt: Date.now(),
-          });
-        });
+        await t.run((ctx) => insertSeedLegacyUpload(ctx, storageId));
 
         const result = await asUser.action(api.storage.files.confirmUpload, {
           storageId,

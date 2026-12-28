@@ -23,6 +23,11 @@ interface InsertSeedTicketArgs {
   guestSessionId?: Id<'guest_sessions'>;
   checkedInAt?: number;
   checkedInBy?: Id<'users'>;
+  /**
+   * Leaves sold and check-in counts alone. Only for tests that seed thousands
+   * of tickets and never read those counts.
+   */
+  skipCounts?: boolean;
 }
 
 /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- Test seed helper:
@@ -51,7 +56,7 @@ export async function insertSeedTicket(
     checkedInBy: args.checkedInBy,
   });
 
-  if (args.status === 'valid' || args.status === 'used') {
+  if (!args.skipCounts && (args.status === 'valid' || args.status === 'used')) {
     const event = await ctx.db.get('events', args.eventId);
     if (event) {
       if (args.checkedInAt !== undefined) {

@@ -3,7 +3,7 @@ import {describe, expect, it} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {insertSeedGuest} from '../testing/guests';
-import {insertSeedOrder} from '../testing/orders';
+import {insertSeedOrderRow} from '../testing/orders';
 import {
   insertSeedResaleListing,
   insertSeedResaleNotification,
@@ -81,6 +81,7 @@ describe('per-surface management query oversized datasets', () => {
             userId: ticketOwnerId,
             status: 'valid',
             tier: 'regular',
+            skipCounts: true,
           });
         }
       });
@@ -130,14 +131,11 @@ describe('per-surface management query oversized datasets', () => {
     await insertMany(t, totalOrders, async (_offset, count) => {
       await t.run(async (ctx) => {
         for (let index = 0; index < count; index += 1) {
-          await insertSeedOrder(ctx, {
+          await insertSeedOrderRow(ctx, {
             userId: buyerId,
             eventId,
-            amount: 2500,
-            quantity: 1,
-            status: 'completed',
-            tier: 'regular',
-            trustSource: 'open_access',
+            amountCents: 2500,
+            state: 'completed',
           });
         }
       });

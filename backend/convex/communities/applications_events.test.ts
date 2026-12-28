@@ -4,7 +4,7 @@ import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {appendFinancialEvent} from '../lib/orders/financial_events';
 import {releaseOrderState} from '../lib/orders/release';
-import {insertSeedOrder} from '../testing/orders';
+import {insertSeedCapturesInBulk, insertSeedOrder} from '../testing/orders';
 import {insertSeedUsers} from '../testing/users';
 
 async function createRootAdmin(
@@ -228,19 +228,12 @@ describe('Events', () => {
         });
         await releaseOrderState(ctx.db, {orderId, reason: 'cancelled'});
 
-        for (let index = 0; index < 201; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- 201 ledger rows on one order; the production ledger writer keeps one capture per order
-          await ctx.db.insert('order_financial_events', {
-            orderId,
-            eventId: eventId2,
-            currency: 'USD',
-            kind: 'payment_captured',
-            amountCents: 2500,
-            stripePaymentIntentId: `pi_deep_cleanup_${index}`,
-            stripeChargeId: `ch_deep_cleanup_${index}`,
-            occurredAt: Date.now() + index,
-          });
-        }
+        await insertSeedCapturesInBulk(ctx, {
+          count: 201,
+          orderId,
+          eventId: eventId2,
+          amountCents: 2500,
+        });
 
         return {inventoryId, orderId};
       });
