@@ -135,23 +135,28 @@ describe('daily payouts with a resale minimum', () => {
     expect(createSession).toHaveBeenCalledTimes(1);
 
     const resaleEventId = await seedEvent(organizerId, {resaleEnabled: true});
-    const payWithResale = await openCheckout(resaleEventId);
+    // Stripe refusing the setting must not stop the sale. The next one retries.
     updateSettings.mockRejectedValueOnce(
       Object.assign(new Error('Refused'), {statusCode: 400}),
     );
-    await expect(payWithResale()).rejects.toThrow();
-    expect(createSession).toHaveBeenCalledTimes(1);
+    await (
+      await openCheckout(resaleEventId)
+    )();
+    expect(createSession).toHaveBeenCalledTimes(2);
+    expect(heldBack.has('acct_checkout')).toBe(false);
 
     createSession.mockImplementationOnce(async () => {
       expect(heldBack.get('acct_checkout')).toBe(20_000);
       return {id: 'cs_resale', client_secret: 'cs_secret', status: 'open'};
     });
-    await payWithResale();
+    await (
+      await openCheckout(resaleEventId)
+    )();
     updateSettings.mockClear();
     await (
       await openCheckout(resaleEventId)
     )();
-    expect(createSession).toHaveBeenCalledTimes(3);
+    expect(createSession).toHaveBeenCalledTimes(4);
     expect(updateSettings).not.toHaveBeenCalled();
   });
 

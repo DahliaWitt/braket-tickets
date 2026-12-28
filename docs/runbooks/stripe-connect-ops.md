@@ -28,6 +28,7 @@ Source of truth:
 **How organizers are paid:** Stripe pays each organizer's available balance to their bank every business day. Braket does not calculate or send payouts. While an organizer has a published resale event that has not ended, Stripe holds back $200, because resale refunds the seller before the buyer's payment clears ([payout_settings.ts](../../backend/convex/stripe/_impl/payout_settings.ts)).
 
 - The first checkout for a resale event sets the $200. An hourly job releases it after the last resale event ends (`stripe/payouts:releaseResaleMinimums`), and Stripe pays it out on its next daily run.
+- If Stripe refuses the setting, the sale still goes through and the log says `Could not hold back money for resale refunds`. The next checkout for a resale event tries again.
 - `stripeHoldsResaleMinimum` on the organizer shows whether Braket has set it. If Stripe shows something else, set the field to `false` in Convex and the next resale checkout sets it again.
 - To stop one organizer's payouts in an emergency, set their payout schedule to manual in Stripe. Braket does not change it back, and ticket sales continue.
 - `A payout did not reach the bank` in the logs means Stripe has [disabled that bank account](https://docs.stripe.com/connect/manage-connected-account-payouts). Ask the organizer to update it in **Settings → Stripe Connect**. The money stays in their Stripe balance until then.

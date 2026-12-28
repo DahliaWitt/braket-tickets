@@ -6,7 +6,9 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {ActionCtx} from '../../_generated/server';
 import {internal} from '../../_generated/api';
 import {isTestEnvironment} from '../../lib/environment';
+import {logger} from '../../lib/logger';
 import {withRetry} from '../../lib/resilience';
+import {summarizeStripeError} from '../../lib/stripe';
 import {getStripeClient} from '../../lib/stripe_node';
 
 /**
@@ -61,7 +63,18 @@ export async function holdResaleMinimum(
   organizer: ConnectedOrganizer,
 ): Promise<void> {
   if (organizer.stripeHoldsResaleMinimum) return;
-  await setResaleMinimum(ctx, organizer, true);
+  try {
+    await setResaleMinimum(ctx, organizer, true);
+  } catch (error: unknown) {
+    // Only a buffer, so it must not stop ticket sales. The next checkout for a
+    // resale event tries again.
+    logger.error(
+      'stripe',
+      'Could not hold back money for resale refunds',
+      summarizeStripeError(error),
+      {organizerId: organizer._id},
+    );
+  }
 }
 
 export async function releaseResaleMinimumImpl(
