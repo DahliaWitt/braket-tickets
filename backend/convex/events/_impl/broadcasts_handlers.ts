@@ -478,8 +478,8 @@ export async function sendBroadcast(
     subject,
     message,
     // Persist the SANITIZED document, never the raw client string: the raw
-    // bodyJson carries signed preview image URLs (capability URLs) and any
-    // attributes the validator stripped, which must not outlive the request.
+    // bodyJson carries preview image URLs, which anyone can open, and any
+    // attributes the validator stripped. Neither may outlive the request.
     bodyJson: richDoc ? JSON.stringify(richDoc) : undefined,
     recipientCount: recipients.length,
     sentAt,

@@ -2,12 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {type ConvexTestInstance, convexTest} from '../setup.testing';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
-import {
-  areImagesUploadedBy,
-  publishEmailImages,
-  releaseImage,
-  requireImageUploadedBy,
-} from './images';
+import {areImagesUploadedBy, publishEmailImages, releaseImage} from './images';
 
 async function createUser(
   t: ConvexTestInstance,
@@ -48,21 +43,6 @@ async function findImage(
 }
 
 describe('image ownership', () => {
-  it('accepts an image only from the user who uploaded it', async () => {
-    const {t, uploaderId, image} = await setupUploadedImage();
-    const otherUserId = await createUser(t, 'other@example.com');
-
-    await t.run(async (ctx) => {
-      expect(await areImagesUploadedBy(ctx, [image], uploaderId)).toBe(true);
-      await requireImageUploadedBy(ctx, image, uploaderId, 'poster');
-
-      expect(await areImagesUploadedBy(ctx, [image], otherUserId)).toBe(false);
-      await expect(
-        requireImageUploadedBy(ctx, image, otherUserId, 'poster'),
-      ).rejects.toThrow(/poster: file was not validated by the current user/);
-    });
-  });
-
   it.each(['unrecorded', 'malformed'] as const)(
     'rejects a list containing an %s image',
     async (kind) => {

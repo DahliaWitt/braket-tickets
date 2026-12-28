@@ -28,8 +28,7 @@ import {buildRichTextEmailExtensions} from './rich-text-extensions';
 import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
 
 /**
- * Uploads an image file and resolves to its `storageId` plus
- * a short-lived signed `previewUrl`.
+ * Uploads an image file and resolves to its `storageId` plus a `previewUrl`.
  *
  * The `storageId` is the durable, load-bearing reference persisted into the
  * document (and later verified against `confirmedUploads` on send). The
@@ -43,7 +42,7 @@ import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
  *
  * @param file the user-selected image file (already MIME-validated by the editor)
  * @param onProgress invoked with an integer percentage (0-100) during upload
- * @returns the confirmed `storageId` and a signed `previewUrl` for display
+ * @returns the confirmed `storageId` and a `previewUrl` for display
  */
 export type RichTextImageUploadFn = (
   file: File,
@@ -602,7 +601,7 @@ export class RichTextEditorComponent {
       // A send/reset cleared the draft while this upload was in flight; drop the
       // stale insert (and its toast) so it can't mutate the new draft.
       if (generation !== this.uploadGeneration) return;
-      // Defensive UX guard on the signed preview url. The storageId is the
+      // Defensive UX guard on the preview url. The storageId is the
       // load-bearing reference; the backend re-derives a durable src from it.
       if (!isAllowedImageUrl(previewUrl)) {
         toast.error('image upload returned an unsupported url');
