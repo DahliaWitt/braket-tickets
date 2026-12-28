@@ -1,6 +1,7 @@
 'use node';
 
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {action, type ActionCtx} from '../_generated/server';
 import {internal} from '../_generated/api';
 import * as QRCode from 'qrcode';
@@ -79,7 +80,7 @@ export const sendTicket = action({
     skipIfAlreadyEmailed: v.optional(v.boolean()),
   },
   returns: v.object({
-    status: v.union(v.literal('sent'), v.literal('skipped')),
+    status: literals('sent', 'skipped'),
   }),
   handler: async (ctx, args) => {
     const guest = await requireGuestTicketSendAccess(ctx, args.guestId);
