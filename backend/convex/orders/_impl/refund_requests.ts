@@ -63,6 +63,7 @@ const QUEUED_RETRY_AGE_MS = 5 * 60_000;
 /** Backstop for a missed webhook. Stripe normally reports the result itself. */
 const PENDING_RECHECK_AGE_MS = 60 * 60_000;
 const SWEEP_BATCH_SIZE = 50;
+const SWEEP_SCAN_SIZE = 500;
 
 async function setStatus(
   ctx: MutationCtx,
@@ -568,7 +569,8 @@ async function settleRequest(
   const isUnpaid =
     request.status === 'queued' ||
     request.status === 'pending' ||
-    (request.status === 'failed' && request.stripeRefundId !== stripeRefundId);
+    ((request.status === 'failed' || request.status === 'closed') &&
+      request.stripeRefundId !== stripeRefundId);
 
   if (refund.status === 'pending') {
     if (!isUnpaid || request.status === 'pending') return;
@@ -627,8 +629,12 @@ async function findRequestForRefund(
   const sameAmount = requests.filter(
     (r) => r.amountCents === refund.amountCents,
   );
+  // Stripe can still pay a request Braket had given up on.
   const named = sameAmount.find(
-    (r) => r._id === refund.requestId && !r.stripeRefundId,
+    (r) =>
+      r._id === refund.requestId &&
+      !r.stripeRefundId &&
+      (r.status !== 'closed' || refund.status !== 'failed'),
   );
   if (named) return named;
   if (refund.requestId || refund.status === 'failed') return undefined;
@@ -856,13 +862,20 @@ export async function sweepRefundRequestsHandler(
   ctx: MutationCtx,
 ): Promise<null> {
   const now = Date.now();
-  const olderThan = (status: 'queued' | 'pending', ageMs: number) =>
-    ctx.db
+  const olderThan = async (status: 'queued' | 'pending', ageMs: number) => {
+    const waiting = await ctx.db
       .query('refund_requests')
       .withIndex('by_status_and_statusChangedAt', (q) =>
         q.eq('status', status).lt('statusChangedAt', now - ageMs),
       )
-      .take(SWEEP_BATCH_SIZE);
+      .take(SWEEP_SCAN_SIZE);
+    // Start anywhere, so refunds that wait for weeks can't hold back the rest.
+    const start = Math.floor(Math.random() * waiting.length);
+    return [...waiting.slice(start), ...waiting.slice(0, start)].slice(
+      0,
+      SWEEP_BATCH_SIZE,
+    );
+  };
   const [queued, pending] = await Promise.all([
     olderThan('queued', QUEUED_RETRY_AGE_MS),
     olderThan('pending', PENDING_RECHECK_AGE_MS),

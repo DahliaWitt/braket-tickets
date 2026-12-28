@@ -11,14 +11,20 @@ import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
 import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../lib/orders/validators';
+import {insertRefundRequest} from '../lib/payments/refund_requests';
 import {OPS_INVARIANT_NAMES} from '../lib/validators/ops_health';
 import {insertSeedEmailFailures} from '../testing/email';
-import {insertSeedRefundConfirmationRetry} from '../testing/orders';
+import {
+  insertSeedOrderRow,
+  insertSeedRefundConfirmationRetry,
+} from '../testing/orders';
 import {insertSeedWebhookClaim} from '../testing/stripe';
 import {
   EMAIL_FAILURE_THRESHOLD,
   OPEN_ORDER_STUCK_GRACE_MS,
   RECENT_FAILURE_LOOKBACK_MS,
+  REFUND_PENDING_ALERT_AGE_MS,
+  REFUND_QUEUED_ALERT_AGE_MS,
   WEBHOOK_PENDING_ALERT_AGE_MS,
 } from './_impl/invariants';
 
@@ -146,6 +152,7 @@ describe('checkOpsInvariant', () => {
 
   afterEach(() => {
     errorSpy.mockRestore();
+    vi.useRealTimers();
   });
 
   it('logs nothing when every invariant holds near its threshold', async () => {
@@ -248,6 +255,71 @@ describe('checkOpsInvariant', () => {
         runbook: 'docs/runbooks/payments.md#release-a-stuck-open-order',
       },
     });
+  });
+
+  it('logs for refunds that failed or waited too long, until they are settled', async () => {
+    const t = convexTest();
+    const start = Date.now();
+    const openOrderId = await seedOpenOrder(t);
+    const orderId = await t.run(async (ctx) => {
+      const {eventId} = (await ctx.db.get('ticket_orders', openOrderId))!;
+      return await insertSeedOrderRow(ctx, {
+        eventId,
+        amountCents: 2500,
+        state: 'completed',
+        stripePaymentIntentId: 'pi_ops',
+      });
+    });
+    const insertRefundAt = (
+      time: number,
+      status: 'queued' | 'pending' | 'failed',
+    ) => {
+      vi.setSystemTime(time);
+      return t.run(async (ctx) => {
+        const order = (await ctx.db.get('ticket_orders', orderId))!;
+        const refund = {amountCents: 500, ticketIds: [], status};
+        return insertRefundRequest(ctx.db, order, {kind: 'admin', ...refund});
+      });
+    };
+    const alertAt = async (time: number) => {
+      vi.setSystemTime(time);
+      errorSpy.mockClear();
+      await runSweep(t);
+      return opsHealthLogs(errorSpy)[
+        '[ERROR][ops-health] invariant breach: refund_unresolved'
+      ];
+    };
+
+    // Both waiting refunds reach their own age limit at the same moment.
+    const limit = start + REFUND_PENDING_ALERT_AGE_MS;
+    const waitingIds = [
+      await insertRefundAt(start, 'pending'),
+      await insertRefundAt(limit - REFUND_QUEUED_ALERT_AGE_MS, 'queued'),
+    ];
+    expect(await alertAt(limit - MINUTE_MS)).toBeUndefined();
+    const failedId = await insertRefundAt(limit - MINUTE_MS, 'failed');
+    expect(await alertAt(limit - MINUTE_MS)).toEqual({
+      count: 1,
+      capped: false,
+      runbook: 'docs/runbooks/payments.md#resolve-an-unpaid-refund',
+    });
+    expect(await alertAt(limit + MINUTE_MS)).toMatchObject({count: 3});
+
+    await t.mutation(internal.orders.refund_requests.closeFailed, {
+      requestId: failedId,
+      note: 'paid by bank transfer',
+    });
+    await t.mutation(internal.orders.refund_requests.syncStripeRefunds, {
+      orderId,
+      refunds: waitingIds.map((requestId) => ({
+        stripeRefundId: `re_${requestId}`,
+        status: 'succeeded' as const,
+        amountCents: 500,
+        createdAtSeconds: Math.floor(limit / 1000),
+        requestId,
+      })),
+    });
+    expect(await alertAt(limit + MINUTE_MS)).toBeUndefined();
   });
 
   it('logs for refund confirmations that exhausted their retries', async () => {
