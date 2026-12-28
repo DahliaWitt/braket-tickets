@@ -1,3 +1,4 @@
+import {DatePipe} from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,15 +6,22 @@ import {
   inject,
   input,
   output,
+  resource,
   signal,
   viewChild,
 } from '@angular/core';
 import {FormField} from '@angular/forms/signals';
 import {RichTextEditorComponent} from '../rich-text-editor/rich-text-editor.component';
 import {toast} from 'ngx-sonner';
-import {injectQuery, skipToken} from 'convex-angular';
+import {
+  injectConvex,
+  injectMutation,
+  injectQuery,
+  skipToken,
+} from 'convex-angular';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
+import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
 import {injectEmailComposeState} from '@/features/admin/utils/email-compose-state';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
@@ -28,11 +36,13 @@ import {BraDialogService} from '@ui/components/composites/dialog/dialog.service'
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {logger} from '@/utils/logger';
+import {safeResourceValue} from '@/utils/resource';
 
 @Component({
   selector: 'app-ticket-reminder-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    DatePipe,
     FormField,
     RichTextEditorComponent,
     ZardButtonComponent,
@@ -43,6 +53,9 @@ import {logger} from '@/utils/logger';
   templateUrl: './ticket-reminder-tab.component.html',
 })
 export class TicketReminderTabComponent {
+  protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
+
+  private readonly convex = injectConvex();
   private adminEventsService = inject(AdminEventsService);
   private dialogService = inject(BraDialogService);
   private readonly compose = injectEmailComposeState();
@@ -71,20 +84,69 @@ export class TicketReminderTabComponent {
 
   private readonly convexAuthSettled = injectConvexAuthSettled();
 
-  readonly reminderAudienceQuery = injectQuery(
-    api.events.reminders.getTicketReminderAudience,
+  private readonly latestReminderQuery = injectQuery(
+    api.events.reminders.getLatestTicketReminder,
     () => {
       if (!this.convexAuthSettled()) return skipToken;
       const eventId = this.eventId();
       return eventId ? {eventId: eventId as Id<'events'>} : skipToken;
     },
   );
+  /** Live, so it follows a send while the emails go out. */
+  readonly latestReminder = computed(
+    () => this.latestReminderQuery.data() ?? null,
+  );
+  readonly latestReminderError = computed(() =>
+    this.latestReminderQuery.error()
+      ? "couldn't load the last reminder. refresh to try again"
+      : null,
+  );
+
+  /** Changes when a send starts or finishes, not as its count goes up. */
+  private readonly latestSendState = computed(() => {
+    const latest = this.latestReminder();
+    return latest ? `${latest._id}:${latest.status}` : null;
+  });
+
+  // The count is an action, not a live query: a large community takes several
+  // reads. It runs again whenever a send starts or finishes.
+  private readonly reminderAudienceResource = resource({
+    params: () => {
+      const eventId = this.eventId();
+      if (
+        !this.convexAuthSettled() ||
+        !eventId ||
+        this.latestReminderQuery.isLoading()
+      ) {
+        return undefined;
+      }
+      return {eventId, sendState: this.latestSendState()};
+    },
+    loader: async ({params}) => {
+      try {
+        return await this.convex.action(
+          api.events.reminders.getTicketReminderAudience,
+          {eventId: params.eventId as Id<'events'>},
+        );
+      } catch (error) {
+        logger.error('Failed to load ticket reminder audience', error);
+        throw error;
+      }
+    },
+  });
 
   readonly reminderAudience = computed(
-    () => this.reminderAudienceQuery.data() ?? null,
+    () => safeResourceValue(this.reminderAudienceResource) ?? null,
   );
   readonly isLoadingReminderAudience = computed(
-    () => !this.convexAuthSettled() || this.reminderAudienceQuery.isLoading(),
+    () =>
+      !this.convexAuthSettled() ||
+      this.latestReminderQuery.isLoading() ||
+      this.reminderAudienceResource.isLoading(),
+  );
+  /** People the latest reminder should have reached but did not. */
+  readonly missedCount = computed(
+    () => this.reminderAudience()?.missedCount ?? null,
   );
 
   readonly reminderSubjectLength = this.compose.subjectLength;
@@ -96,7 +158,7 @@ export class TicketReminderTabComponent {
     () => this.reminderAudience()?.recipientCount ?? 0,
   );
   readonly reminderAudienceError = computed(() => {
-    return this.reminderAudienceQuery.error()
+    return this.reminderAudienceResource.error()
       ? "couldn't load the reminder audience. refresh to try again"
       : null;
   });
@@ -160,8 +222,13 @@ export class TicketReminderTabComponent {
         message,
         bodyJson,
       );
-      const label = result.recipientCount === 1 ? 'recipient' : 'recipients';
-      toast.success(`Reminder sent to ${result.recipientCount} ${label}`);
+      if (result.outcome === 'duplicate') {
+        toast.error(
+          'you already sent this subject in the last 24 hours. change the subject to send another reminder',
+        );
+        return;
+      }
+      toast.success('sending your reminder. follow its progress below');
       this.resetComposeState();
       this.dataChanged.emit();
     } catch (error) {
@@ -171,6 +238,25 @@ export class TicketReminderTabComponent {
       toast.error(messageText);
     } finally {
       this.isSendingTicketReminder.set(false);
+    }
+  }
+
+  private readonly retryMutation = injectMutation(
+    api.events.reminders.retryTicketPurchaseReminder,
+  );
+  readonly isRetrying = this.retryMutation.isLoading;
+
+  async sendToMissed(): Promise<void> {
+    const latest = this.latestReminder();
+    if (latest?.status !== 'partial' || this.isRetrying()) return;
+    try {
+      await this.retryMutation.mutate({sendId: latest._id});
+    } catch (error) {
+      logger.error('Failed to retry ticket reminder', error);
+      toast.error(
+        extractErrorMessage(error) ||
+          "couldn't send to the people we missed. try again",
+      );
     }
   }
 

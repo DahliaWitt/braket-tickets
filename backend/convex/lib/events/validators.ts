@@ -277,15 +277,50 @@ export const managementResaleValidator = v.object({
 
 export const TICKET_REMINDER_SEGMENT = 'approved_no_ticket' as const;
 
+/** `partial`: finished, but an error kept some people from being emailed. */
+export const ticketReminderStatusValidator = literals(
+  'sending',
+  'sent',
+  'partial',
+);
+
 export const ticketReminderAudienceValidator = v.object({
   segment: v.literal(TICKET_REMINDER_SEGMENT),
+  /** Everyone who qualifies right now. */
   recipientCount: v.number(),
+  /** Those the latest reminder missed. 0 unless that reminder is `partial`. */
+  missedCount: v.number(),
   missingOrganizer: v.boolean(),
+});
+
+export const ticketReminderAudiencePageValidator = v.object({
+  emails: v.array(v.string()),
+  missedEmails: v.array(v.string()),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
 });
 
 export const ticketReminderSendResultValidator = v.object({
   segment: v.literal(TICKET_REMINDER_SEGMENT),
+  /** `duplicate`: this admin already sent this subject in the last 24 hours. */
+  outcome: literals('started', 'duplicate'),
+});
+
+export const latestTicketReminderValidator = v.object({
+  _id: v.id('ticketReminderSends'),
+  subject: v.string(),
+  status: ticketReminderStatusValidator,
+  /** People emailed so far. */
   recipientCount: v.number(),
+  sentAt: v.number(),
+});
+
+/** One step of a send's walk through the approved applications. */
+export const ticketReminderPageJobValidator = v.object({
+  sendId: v.id('ticketReminderSends'),
+  /** The admin who started or retried the send, for the audit log. */
+  actorId: v.id('users'),
+  cursor: v.union(v.string(), v.null()),
 });
 
 export const announcementOptionsValidator = v.union(

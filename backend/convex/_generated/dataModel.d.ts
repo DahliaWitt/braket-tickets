@@ -1622,14 +1622,33 @@ export type DataModel = {
     searchIndexes: {};
     vectorIndexes: {};
   };
+  ticketReminderDeliveries: {
+    document: {
+      email: string;
+      sendId: Id<"ticketReminderSends">;
+      _id: Id<"ticketReminderDeliveries">;
+      _creationTime: number;
+    };
+    fieldPaths: "_creationTime" | "_id" | "email" | "sendId";
+    indexes: {
+      by_id: ["_id"];
+      by_creation_time: ["_creationTime"];
+      by_email: ["email", "_creationTime"];
+      by_send_and_email: ["sendId", "email", "_creationTime"];
+    };
+    searchIndexes: {};
+    vectorIndexes: {};
+  };
   ticketReminderSends: {
     document: {
       adminId: Id<"users">;
       bodyJson?: string;
       eventId: Id<"events">;
+      lastFailureError?: string;
       message: string;
       recipientCount: number;
       sentAt: number;
+      status?: "sending" | "sent" | "partial";
       subject: string;
       _id: Id<"ticketReminderSends">;
       _creationTime: number;
@@ -1640,9 +1659,11 @@ export type DataModel = {
       | "adminId"
       | "bodyJson"
       | "eventId"
+      | "lastFailureError"
       | "message"
       | "recipientCount"
       | "sentAt"
+      | "status"
       | "subject";
     indexes: {
       by_id: ["_id"];
