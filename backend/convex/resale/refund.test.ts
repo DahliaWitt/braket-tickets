@@ -9,6 +9,7 @@ import {
   retryFailedSellerRefundState,
 } from '../lib/resale/settlement';
 import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
+import {appendFinancialEvent} from '../lib/orders/financial_events';
 
 async function seedUser(
   t: ReturnType<typeof convexTest>,
@@ -320,11 +321,10 @@ describe('resale seller refunds', () => {
       stripePaymentIntentId: 'pi_seller_refund_net',
       trustSource: 'open_access',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: snapshot the connected account onto the order as checkout does.
-      await ctx.db.patch('ticket_orders', sellerOrderId, {
-        connectedAccountId: 'acct_resale_net',
-      });
+    // Checkout stores the connected account on the order.
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId: sellerOrderId,
+      connectedAccountId: 'acct_resale_net',
     });
 
     const markRefunded = async () =>
@@ -389,21 +389,19 @@ describe('resale seller refunds', () => {
       stripePaymentIntentId: 'pi_seller_refund_enrich',
       trustSource: 'open_access',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: snapshot the connected account onto the order as checkout does.
-      await ctx.db.patch('ticket_orders', sellerOrderId, {
-        connectedAccountId: 'acct_resale_enrich',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: legacy bare refund row written by the pre-fix raw insert.
-      await ctx.db.insert('order_financial_events', {
+    // Record the refund before the order has its account, so the row stays bare.
+    await t.run((ctx) =>
+      appendFinancialEvent(ctx.db, {
         orderId: sellerOrderId,
         eventId,
-        currency: 'USD',
         kind: 'payment_refunded',
         amountCents: 2_395,
         stripeRefundId: 're_enrich_1',
-        occurredAt: Date.now(),
-      });
+      }),
+    );
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId: sellerOrderId,
+      connectedAccountId: 'acct_resale_enrich',
     });
 
     await t.run(async (ctx) =>
@@ -475,33 +473,31 @@ describe('resale seller refunds', () => {
       eventId,
       sellerId,
       status: 'completed',
-    });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: set listing into retrying refund state.
-      await ctx.db.patch('resale_listings', listingId, {
-        sellerRefundState: 'retrying',
-        sellerRefundAttempts: 1,
-      });
+      sellerRefundAmountCents: 2500,
+      sellerRefundState: 'retrying',
+      sellerRefundAttempts: 1,
     });
 
-    await t.run(async (ctx) =>
-      handleSellerRefundCompletionState(ctx, {
-        context: {
-          listingId,
-          sellerOrderId,
-          eventId,
-          idempotencyKey: `resale_seller_refund_${listingId}`,
-          refundAmountCents: 2500,
-          lostProcessingFeeCents: 0,
-          retryCount: 1,
-        },
-        result: {
-          kind: 'failed',
-          error:
-            'Refund amount exceeds remaining charge amount (amount_greater_than_remaining)',
-        },
-      }),
-    );
+    const failPermanently = (retryCount: number) =>
+      t.run(async (ctx) =>
+        handleSellerRefundCompletionState(ctx, {
+          context: {
+            listingId,
+            sellerOrderId,
+            eventId,
+            idempotencyKey: `resale_seller_refund_${listingId}`,
+            refundAmountCents: 2500,
+            lostProcessingFeeCents: 0,
+            retryCount,
+          },
+          result: {
+            kind: 'failed',
+            error:
+              'Refund amount exceeds remaining charge amount (amount_greater_than_remaining)',
+          },
+        }),
+      );
+    await failPermanently(1);
 
     const updated = await t.run(async (ctx) =>
       ctx.db.get('resale_listings', listingId),
@@ -509,12 +505,6 @@ describe('resale seller refunds', () => {
     expect(updated?.sellerRefundState).toBe('failed');
 
     // Operator recovery mutation resets failed payout state and re-enqueues it.
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: record seller refund amount on completed listing.
-      await ctx.db.patch('resale_listings', listingId, {
-        sellerRefundAmountCents: 2500,
-      });
-    });
     await t.run(async (ctx) => retryFailedSellerRefundState(ctx, {listingId}));
     const recovered = await t.run(async (ctx) =>
       ctx.db.get('resale_listings', listingId),
@@ -530,12 +520,7 @@ describe('resale seller refunds', () => {
 
     // Reconcile-only recovery completes both the ledger and listing state
     // when Stripe already issued the refund.
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: move listing back to failed state to test reconciliation.
-      await ctx.db.patch('resale_listings', listingId, {
-        sellerRefundState: 'failed',
-      });
-    });
+    await failPermanently(0);
     await t.run(async (ctx) =>
       reconcileCompletedSellerRefundState(ctx, {
         listingId,

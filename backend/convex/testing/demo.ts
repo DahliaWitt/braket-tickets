@@ -22,7 +22,7 @@ import {
   insertSeedMagicLink,
   insertSeedMagicLinkRedemption,
 } from './magic_links';
-import {insertSeedResaleListing} from './resale';
+import {insertSeedResaleListing, insertSeedResaleNotification} from './resale';
 import {
   insertSeedAdminInvite,
   insertSeedAuditLog,
@@ -1020,8 +1020,7 @@ export async function insertSeedDemoData(
   await ctx.db.patch('users', tobiasId, {globalMarketingOptOut: true});
 
   // ── 15. Resale notifications ──
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- No composite for resale_notifications — notification subscription with no business logic
-  await ctx.db.insert('resale_notifications', {
+  await insertSeedResaleNotification(ctx, {
     userId: tobiasId,
     eventId: lowFrequencyId,
     email: 'tobias@example.com',

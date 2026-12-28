@@ -1,26 +1,8 @@
 import {convexTest} from '../../setup.testing';
 import {afterEach, beforeEach, describe, it, expect, vi} from 'vitest';
 import {api} from '../../_generated/api';
-import type {Doc, Id} from '../../_generated/dataModel';
-import type {MutationCtx} from '../../_generated/server';
+import type {Id} from '../../_generated/dataModel';
 import {addMember, authz} from '../../lib/authz';
-
-type OrganizerInsert = Omit<
-  Doc<'organizers'>,
-  '_id' | '_creationTime' | 'isPublicDirectory'
-> &
-  Partial<Pick<Doc<'organizers'>, 'isPublicDirectory'>>;
-
-async function insertOrganizer(
-  ctx: MutationCtx,
-  organizer: OrganizerInsert,
-): Promise<Id<'organizers'>> {
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- helper preserves historical test fixture semantics while supplying the required schema field
-  return await ctx.db.insert('organizers', {
-    isPublicDirectory: false,
-    ...organizer,
-  });
-}
 
 // The limiter starts its window at a random moment. With the clock still,
 // the window cannot end halfway through a test.
@@ -41,10 +23,10 @@ describe('community_admins rate limiting', () => {
     orgId: Id<'organizers'>,
     email = 'caller@test.com',
   ) {
-    const callerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email}),
-    );
+    const callerId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Community Admin',
+      email,
+    });
     await t.run(async (ctx) => {
       await authz.assignRole(ctx, callerId, 'community_admin', {
         type: 'organizer',
@@ -58,23 +40,21 @@ describe('community_admins rate limiting', () => {
   it('grant: rate limited after 10 unique targets in one window', async () => {
     const t = convexTest();
 
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Test Community'}),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Test Community',
+    });
     const {asCaller} = await setupCallerAsAdmin(t, orgId);
 
     // Create 11 target users
-    const targetIds = await t.run(async (ctx) => {
-      const ids: Id<'users'>[] = [];
-      for (let i = 0; i < 11; i++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ids.push(
-          await ctx.db.insert('users', {email: `target-admin-${i}@test.com`}),
-        );
-      }
-      return ids;
-    });
+    const targetIds: Id<'users'>[] = [];
+    for (let i = 0; i < 11; i++) {
+      targetIds.push(
+        await t.mutation(api.testing.users.createUserDirectly, {
+          name: `Target admin ${i}`,
+          email: `target-admin-${i}@test.com`,
+        }),
+      );
+    }
 
     // First 10 grants consume the full rate limit budget
     for (let i = 0; i < 10; i++) {
@@ -100,16 +80,15 @@ describe('community_admins rate limiting', () => {
     // for the broader discussion on spam protection at this layer.
     const t = convexTest();
 
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Test Community'}),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Test Community',
+    });
     const {asCaller} = await setupCallerAsAdmin(t, orgId);
 
-    const targetId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email: 'idempotent-admin@test.com'}),
-    );
+    const targetId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Idempotent Admin',
+      email: 'idempotent-admin@test.com',
+    });
 
     // First call grants the role (consumes 1 of 10 budget).
     await asCaller.mutation(api.communities.admins.grant, {
@@ -131,30 +110,28 @@ describe('community_admins rate limiting', () => {
   it('revoke: rate limited after 10 revocations in one window', async () => {
     const t = convexTest();
 
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Test Community'}),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Test Community',
+    });
     const {asCaller} = await setupCallerAsAdmin(t, orgId);
 
     // Create 11 target admin rows. Caller's own row remains so the last-admin
     // guard never fires (caller is always present throughout).
-    const targetIds = await t.run(async (ctx) => {
-      const ids: Id<'users'>[] = [];
-      for (let i = 0; i < 11; i++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        const userId = await ctx.db.insert('users', {
-          email: `revoke-target-${i}@test.com`,
-        });
+    const targetIds: Id<'users'>[] = [];
+    for (let i = 0; i < 11; i++) {
+      const userId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: `Revoke Target ${i}`,
+        email: `revoke-target-${i}@test.com`,
+      });
+      await t.run(async (ctx) => {
         await authz.assignRole(ctx, userId, 'community_admin', {
           type: 'organizer',
           id: orgId,
         });
         await addMember(ctx, userId, orgId);
-        ids.push(userId);
-      }
-      return ids;
-    });
+      });
+      targetIds.push(userId);
+    }
 
     // First 10 revocations consume the full budget
     for (let i = 0; i < 10; i++) {
@@ -179,17 +156,16 @@ describe('community_admins rate limiting', () => {
     // See BRA-384 for the broader discussion on spam protection at this layer.
     const t = convexTest();
 
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Test Community'}),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Test Community',
+    });
     const {asCaller} = await setupCallerAsAdmin(t, orgId);
 
     // Target user who is NOT an admin — revoke returns null without rate-limit consume.
-    const targetId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email: 'nonexistent-admin@test.com'}),
-    );
+    const targetId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Non Admin',
+      email: 'nonexistent-admin@test.com',
+    });
 
     // 30 idempotent calls — all return null, none throw rate-limit.
     for (let i = 0; i < 30; i++) {
@@ -212,10 +188,10 @@ describe('community_scanners rate limiting', () => {
     orgId: Id<'organizers'>,
     email = 'scanner-caller@test.com',
   ) {
-    const callerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email}),
-    );
+    const callerId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Community Admin',
+      email,
+    });
     await t.run(async (ctx) => {
       await authz.assignRole(ctx, callerId, 'community_admin', {
         type: 'organizer',
@@ -229,23 +205,21 @@ describe('community_scanners rate limiting', () => {
   it('grant: rate limited after 20 unique targets in one window', async () => {
     const t = convexTest();
 
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Scanner Community'}),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Scanner Community',
+    });
     const {asCaller} = await setupCallerAsAdmin(t, orgId);
 
     // Create 21 target users
-    const targetIds = await t.run(async (ctx) => {
-      const ids: Id<'users'>[] = [];
-      for (let i = 0; i < 21; i++) {
-        ids.push(
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-          await ctx.db.insert('users', {email: `target-scanner-${i}@test.com`}),
-        );
-      }
-      return ids;
-    });
+    const targetIds: Id<'users'>[] = [];
+    for (let i = 0; i < 21; i++) {
+      targetIds.push(
+        await t.mutation(api.testing.users.createUserDirectly, {
+          name: `Target scanner ${i}`,
+          email: `target-scanner-${i}@test.com`,
+        }),
+      );
+    }
 
     // First 20 grants consume the full budget
     for (let i = 0; i < 20; i++) {
@@ -270,16 +244,15 @@ describe('community_scanners rate limiting', () => {
     // See BRA-384 for the broader discussion on spam protection at this layer.
     const t = convexTest();
 
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Scanner Community'}),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Scanner Community',
+    });
     const {asCaller} = await setupCallerAsAdmin(t, orgId);
 
-    const targetId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email: 'idempotent-scanner@test.com'}),
-    );
+    const targetId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Idempotent Scanner',
+      email: 'idempotent-scanner@test.com',
+    });
 
     // First call grants the scanner role (consumes 1 of 20).
     await asCaller.mutation(api.communities.scanners.grant, {
@@ -300,29 +273,27 @@ describe('community_scanners rate limiting', () => {
   it('revoke: rate limited after 20 revocations in one window', async () => {
     const t = convexTest();
 
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Scanner Community'}),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Scanner Community',
+    });
     const {asCaller} = await setupCallerAsAdmin(t, orgId);
 
     // Create 21 scanner rows to revoke
-    const targetIds = await t.run(async (ctx) => {
-      const ids: Id<'users'>[] = [];
-      for (let i = 0; i < 21; i++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        const userId = await ctx.db.insert('users', {
-          email: `scanner-revoke-target-${i}@test.com`,
-        });
+    const targetIds: Id<'users'>[] = [];
+    for (let i = 0; i < 21; i++) {
+      const userId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: `Revoke Target ${i}`,
+        email: `scanner-revoke-target-${i}@test.com`,
+      });
+      await t.run(async (ctx) => {
         await authz.assignRole(ctx, userId, 'community_scanner', {
           type: 'organizer',
           id: orgId,
         });
         await addMember(ctx, userId, orgId);
-        ids.push(userId);
-      }
-      return ids;
-    });
+      });
+      targetIds.push(userId);
+    }
 
     // First 20 revocations consume the full budget
     for (let i = 0; i < 20; i++) {
@@ -347,17 +318,16 @@ describe('community_scanners rate limiting', () => {
     // See BRA-384 for the broader discussion on spam protection at this layer.
     const t = convexTest();
 
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Scanner Community'}),
-    );
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Scanner Community',
+    });
     const {asCaller} = await setupCallerAsAdmin(t, orgId);
 
     // Target user who is NOT a scanner — revoke returns null without rate-limit consume.
-    const targetId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email: 'nonexistent-scanner@test.com'}),
-    );
+    const targetId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Non Scanner',
+      email: 'nonexistent-scanner@test.com',
+    });
 
     // 50 idempotent calls — all return null, none throw rate-limit.
     for (let i = 0; i < 50; i++) {
