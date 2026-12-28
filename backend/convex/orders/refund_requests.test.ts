@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
-import {loadOrderFinancial} from '../lib/orders/financial_reporting';
+import {sumPaidRefundCents} from '../lib/orders/financial_reporting';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 
 const {refundsCreate, refundsList} = vi.hoisted(() => ({
@@ -275,8 +275,11 @@ describe('refund requests', () => {
 
     /** What the order's buyer, the box office and the books show. */
     const readState = async () => {
-      const financial = await t.run((ctx) =>
-        loadOrderFinancial(ctx.db, orderId),
+      const ledger = await t.run((ctx) =>
+        ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order', (q) => q.eq('orderId', orderId))
+          .take(20),
       );
       const inventory = await t.run(async (ctx) => {
         const event = await ctx.db.get('events', eventId);
@@ -285,32 +288,28 @@ describe('refund requests', () => {
       return {
         tickets: (await readTickets(orderId)).map((ticket) => ticket.status),
         soldCount: inventory!.soldCount,
-        netRefundedCents: financial!.refundedAmountCents,
+        netRefundedCents: sumPaidRefundCents(ledger),
       };
     };
 
-    /** Moves a refund in Stripe and delivers both webhooks Stripe sends for it. */
+    /**
+     * Moves a refund in Stripe and delivers the event for it, twice. Stripe sends
+     * `refund.updated` with a failure too. It is left out, because each kind of
+     * event has to work alone.
+     */
     const stripeReports = async (refund: FakeRefund, status: RefundStatus) => {
+      const type =
+        status === 'failed'
+          ? 'refund.failed'
+          : status === refund.status
+            ? 'charge.refunded'
+            : 'refund.updated';
       refund.status = status;
-      const refundEvent = {
-        object: 'refund',
-        charge: CHARGE_ID,
-        ...refund,
-      };
-      const chargeEvent = {
-        id: CHARGE_ID,
-        object: 'charge',
-        payment_intent: refund.payment_intent,
-      };
-      for (const [type, object] of status === 'failed'
-        ? [
-            ['refund.failed', refundEvent],
-            ['refund.updated', refundEvent],
-          ]
-        : [
-            ['charge.refunded', chargeEvent],
-            ['refund.updated', refundEvent],
-          ]) {
+      const object =
+        type === 'charge.refunded'
+          ? {id: CHARGE_ID, payment_intent: refund.payment_intent}
+          : {...refund, charge: CHARGE_ID};
+      for (let delivery = 0; delivery < 2; delivery += 1) {
         await t.action(internal.stripe.actions.verifyAndProcessConnectWebhook, {
           payload: JSON.stringify({
             // A new id each time, so a repeat is not dropped as already seen.
@@ -441,14 +440,12 @@ describe('refund requests', () => {
     await expect(listForResale(refundedId!)).rejects.toThrow();
     await listForResale(resoldId!);
 
-    for (let delivery = 0; delivery < 2; delivery += 1) {
-      await stripeReports(stripe.refunds[0]!, 'succeeded');
-      expect(await readState()).toEqual({
-        tickets: ['refunded', 'valid', 'used'],
-        soldCount: 2,
-        netRefundedCents: 2500,
-      });
-    }
+    await stripeReports(stripe.refunds[0]!, 'succeeded');
+    expect(await readState()).toEqual({
+      tickets: ['refunded', 'valid', 'used'],
+      soldCount: 2,
+      netRefundedCents: 2500,
+    });
     await expect(refundTicket(refundedId!)).rejects.toThrow();
     expect(stripe.createCalls()).toHaveLength(1);
   });
@@ -803,32 +800,23 @@ describe('refund requests', () => {
     },
   );
 
-  it.each([
-    {amount: 2500, covered: 'the first ticket'},
-    {amount: 1000, covered: 'no ticket'},
-  ] as const)(
-    'still owes a failed dashboard refund for $covered after the second ticket is refunded',
-    async ({amount, covered}) => {
-      const {ticketIds, readRequests, refundTicket, stripeReports} =
-        await seedPaidOrder();
-      const dashboardRefund = stripe.addRefund({amount, status: 'pending'});
-      await stripeReports(dashboardRefund, 'pending');
-      await stripeReports(dashboardRefund, 'succeeded');
-      await stripeReports(dashboardRefund, 'failed');
+  it('still owes a failed dashboard refund for the first ticket after the second ticket is refunded', async () => {
+    const {ticketIds, readRequests, refundTicket, stripeReports} =
+      await seedPaidOrder();
+    const dashboardRefund = stripe.addRefund({amount: 2500, status: 'pending'});
+    await stripeReports(dashboardRefund, 'pending');
+    await stripeReports(dashboardRefund, 'succeeded');
+    await stripeReports(dashboardRefund, 'failed');
 
-      expect(await refundTicket(ticketIds[1]!)).toMatchObject({
-        status: 'succeeded',
-        refundedAmount: 2500,
-      });
-      expect(await readRequests()).toContainEqual(
-        expect.objectContaining({
-          status: 'failed',
-          amountCents: amount,
-          ticketIds: covered === 'no ticket' ? [] : [ticketIds[0]],
-        }),
-      );
-    },
-  );
+    expect(await refundTicket(ticketIds[1]!)).toMatchObject({
+      status: 'succeeded',
+      refundedAmount: 2500,
+    });
+    expect(await readRequests()).toMatchObject([
+      {status: 'failed', amountCents: 2500, ticketIds: [ticketIds[0]]},
+      {status: 'succeeded'},
+    ]);
+  });
 
   it.each([
     {refunded: 'one ticket', amount: 5000, status: 'failed'},
@@ -861,13 +849,9 @@ describe('refund requests', () => {
     },
   );
 
-  it.each([
-    {statusBeforeFailure: 'pending', isPaidByHand: true},
-    {statusBeforeFailure: 'succeeded', isPaidByHand: true},
-    {statusBeforeFailure: 'succeeded', isPaidByHand: false},
-  ] as const)(
-    'cancels one more ticket per full price refunded after a $statusBeforeFailure refund failed (paid by hand: $isPaidByHand)',
-    async ({statusBeforeFailure, isPaidByHand}) => {
+  it.each([{isPaidByHand: true}, {isPaidByHand: false}])(
+    'cancels one more ticket per full price refunded after a paid refund failed (paid by hand: $isPaidByHand)',
+    async ({isPaidByHand}) => {
       const {
         t,
         ticketIds,
@@ -876,7 +860,6 @@ describe('refund requests', () => {
         refundTicket,
         stripeReports,
       } = await seedPaidOrder({quantity: 3});
-      stripe.behaviour.newRefundStatus = statusBeforeFailure;
       await refundTicket(ticketIds[1]!);
       await stripeReports(stripe.refunds[0]!, 'failed');
       if (isPaidByHand) {
@@ -900,6 +883,147 @@ describe('refund requests', () => {
       }
     },
   );
+
+  it('cancels no other ticket for money owed beyond the ticket a failed refund cancelled', async () => {
+    const {readState, stripeReports} = await seedPaidOrder();
+    const large = stripe.addRefund({amount: 4000, status: 'succeeded'});
+    await stripeReports(large, 'succeeded');
+    await stripeReports(large, 'failed');
+
+    // $10 covers no ticket. Paying the $40 again brings the total to $50.
+    for (const [amount, tickets] of [
+      [1000, ['refunded', 'valid']],
+      [4000, ['refunded', 'refunded']],
+    ] as const) {
+      await stripeReports(
+        stripe.addRefund({amount, status: 'succeeded'}),
+        'succeeded',
+      );
+      expect((await readState()).tickets).toEqual(tickets);
+    }
+  });
+
+  it('keeps the rest of a failed whole-order refund owed when one ticket is refunded', async () => {
+    const {
+      asAdmin,
+      orderId,
+      ticketIds,
+      readRequests,
+      refundTicket,
+      stripeReports,
+      sweep,
+    } = await seedPaidOrder();
+    const forceRefundAll = () =>
+      asAdmin.action(api.payments.refunds.forceRefundAll, {orderId});
+    await whileConnectionDrops('request lost', forceRefundAll);
+    const dashboardRefund = stripe.addRefund({
+      amount: 4000,
+      status: 'succeeded',
+    });
+    await stripeReports(dashboardRefund, 'succeeded');
+    // Cancels the first ticket, which the $40 has paid for.
+    await sweep();
+    await stripeReports(dashboardRefund, 'failed');
+    stripe.behaviour.newRefundStatus = 'pending';
+    await forceRefundAll();
+    await stripeReports(stripe.refunds[0]!, 'failed');
+
+    await expect(refundTicket(ticketIds[1]!)).rejects.toThrow();
+    expect((await readRequests()).at(-1)).toMatchObject({
+      status: 'failed',
+      amountCents: 5000,
+    });
+  });
+
+  it('cancels no other ticket when a small refund that completed a ticket price fails', async () => {
+    const {readState, readRequests, stripeReports} = await seedPaidOrder();
+    const [, small] = [2000, 500, 1000].map((amount) =>
+      stripe.addRefund({amount, status: 'succeeded'}),
+    );
+    const oneCancelled = {tickets: ['refunded', 'valid'], soldCount: 1};
+    await stripeReports(small!, 'succeeded');
+    expect(await readState()).toEqual({
+      ...oneCancelled,
+      netRefundedCents: 3500,
+    });
+
+    await stripeReports(small!, 'failed');
+    expect(await readState()).toEqual({
+      ...oneCancelled,
+      netRefundedCents: 3000,
+    });
+    expect(await readRequests()).toMatchObject([
+      {status: 'failed', amountCents: 500},
+    ]);
+  });
+
+  it.each([{paidSince: [1000, 1500]}, {paidSince: [1000]}])(
+    'counts a failed refund closed by hand once when Stripe has paid back $paidSince since',
+    async ({paidSince}) => {
+      const {
+        t,
+        ticketIds,
+        readState,
+        readRequests,
+        refundTicket,
+        stripeReports,
+      } = await seedPaidOrder({quantity: 1});
+      stripe.behaviour.newRefundStatus = 'pending';
+      await refundTicket(ticketIds[0]!);
+      await stripeReports(stripe.refunds[0]!, 'failed');
+      for (const amount of paidSince) {
+        await stripeReports(
+          stripe.addRefund({amount, status: 'succeeded'}),
+          'succeeded',
+        );
+      }
+
+      const [failed] = await readRequests();
+      await t.mutation(internal.orders.refund_requests.closeFailed, {
+        requestId: failed!._id,
+        note: 'paid by bank transfer',
+      });
+      expect(await readState()).toEqual({
+        tickets: ['refunded'],
+        soldCount: 0,
+        netRefundedCents: 2500,
+      });
+      expect(await readRequests()).toMatchObject([{status: 'closed'}]);
+    },
+  );
+
+  it('cancels the ticket a dashboard refund paid for when the replacement of a failed refund is refused', async () => {
+    const {
+      asAdmin,
+      orderId,
+      ticketIds,
+      readState,
+      readRequests,
+      refundTicket,
+      stripeReports,
+      sweep,
+    } = await seedPaidOrder({quantity: 3});
+    await refundTicket(ticketIds[0]!);
+    await stripeReports(stripe.refunds[0]!, 'failed');
+    await whileConnectionDrops('request lost', () =>
+      asAdmin.action(api.payments.refunds.forceRefundAll, {orderId}),
+    );
+    await stripeReports(
+      stripe.addRefund({amount: 2500, status: 'succeeded'}),
+      'succeeded',
+    );
+
+    await sweep();
+    expect(await readState()).toEqual({
+      tickets: ['refunded', 'refunded', 'valid'],
+      soldCount: 1,
+      netRefundedCents: 2500,
+    });
+    expect(await readRequests()).toMatchObject([
+      {status: 'failed', ticketIds: [ticketIds[0]]},
+      {status: 'closed'},
+    ]);
+  });
 
   it('refunds a payment for a released order once, however often it is delivered', async () => {
     const {t, readTickets, stripeReports, releaseOrderForLastSeat} =

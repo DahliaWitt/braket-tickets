@@ -35,7 +35,7 @@ export async function listOrderRefundRequests(
  * Tickets a buyer refund has claimed but not paid for. They stay `valid` until
  * Stripe pays, so check-in and resale have to look here as well.
  */
-export async function getTicketIdsAwaitingRefund(
+async function getTicketIdsAwaitingRefund(
   db: ReadDb,
   orderId: Id<'ticket_orders'>,
 ): Promise<Set<string>> {

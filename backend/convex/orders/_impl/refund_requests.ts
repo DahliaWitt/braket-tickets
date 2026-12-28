@@ -163,12 +163,21 @@ export async function openAdminRefundHandler(
   // A failed refund is made good as a whole, so its money can't be split
   // between a new refund and a debt that is still open.
   const selectedIds = new Set<string>(selected.map((ticket) => ticket._id));
+  const selectedShareCents = tickets.reduce(
+    (sum, ticket, index) =>
+      selectedIds.has(ticket._id)
+        ? sum + calculateTicketShareCents(order, index)
+        : sum,
+    0,
+  );
   const replaced =
     scope.kind === 'all'
       ? failed
       : failed.filter(
           (r) =>
             r.ticketIds.length > 0 &&
+            // Money beyond these tickets is owed for something else.
+            r.amountCents <= selectedShareCents &&
             r.ticketIds.every((id) => selectedIds.has(id)),
         );
   const splitsFailedRefund = failed.some(
@@ -195,13 +204,6 @@ export async function openAdminRefundHandler(
     order.amountCents -
       paidBackCents -
       sumOpenRefundCents(openRequests.filter((r) => !replaced.includes(r))),
-  );
-  const selectedShareCents = tickets.reduce(
-    (sum, ticket, index) =>
-      selectedIds.has(ticket._id)
-        ? sum + calculateTicketShareCents(order, index)
-        : sum,
-    0,
   );
   const amountCents =
     scope.kind === 'all'
@@ -312,6 +314,18 @@ export async function openAdminRefundHandler(
   return {requestId, ...result};
 }
 
+async function loadPaidBackCents(
+  ctx: MutationCtx,
+  orderId: Id<'ticket_orders'>,
+): Promise<number> {
+  // eslint-disable-next-line @convex-dev/no-collect-in-query -- one order's ledger
+  const ledger = await ctx.db
+    .query('order_financial_events')
+    .withIndex('by_order', (q) => q.eq('orderId', orderId))
+    .collect();
+  return sumPaidRefundCents(ledger);
+}
+
 /**
  * Last check before asking Stripe to pay, in case money left the payment some
  * other way since, such as a refund in Stripe's dashboard. Returns the amount
@@ -326,17 +340,12 @@ export async function beginRefundSubmissionHandler(
   const order = await ctx.db.get('ticket_orders', request.orderId);
   if (!order) return null;
 
-  // eslint-disable-next-line @convex-dev/no-collect-in-query -- one order's ledger
-  const ledger = await ctx.db
-    .query('order_financial_events')
-    .withIndex('by_order', (q) => q.eq('orderId', order._id))
-    .collect();
   const otherOpen = (await listOrderRefundRequests(ctx.db, order._id)).filter(
     (r) => r._id !== request._id,
   );
   const remainingCents =
     order.amountCents -
-    sumPaidRefundCents(ledger) -
+    (await loadPaidBackCents(ctx, order._id)) -
     sumOpenRefundCents(otherOpen);
 
   let {amountCents} = request;
@@ -390,20 +399,13 @@ export async function recordRefundRejectedHandler(
   for (const failed of replaced) {
     if (failed) await setStatus(ctx, failed, 'failed');
   }
-  if (replaced.length > 0) {
-    await setStatus(ctx, request, 'closed', {failureReason: args.reason});
-    await markSellerUnpaid(ctx, request, args.reason);
-    return null;
-  }
   // The admin sees the refusal and the ticket stays usable. Nobody is watching
   // the other kinds, so those stay owed until someone deals with them.
   await setStatus(
     ctx,
     request,
-    request.kind === 'admin' ? 'closed' : 'failed',
-    {
-      failureReason: args.reason,
-    },
+    request.kind === 'admin' || replaced.length > 0 ? 'closed' : 'failed',
+    {failureReason: args.reason},
   );
   await markSellerUnpaid(ctx, request, args.reason);
   if (request.kind === 'admin') {
@@ -787,14 +789,21 @@ export async function closeFailedRefundHandler(
   const order = await ctx.db.get('ticket_orders', request.orderId);
   if (!order) throwNotFound('Order');
   await setStatus(ctx, request, 'closed', {failureReason: args.note});
-  await appendFinancialEvent(ctx.db, {
-    orderId: order._id,
-    eventId: order.eventId,
-    kind: 'payment_refunded',
-    amountCents: request.amountCents,
-    ticketIds: request.ticketIds,
-    note: args.note,
-  });
+  // Stripe may have paid some or all of it back since.
+  const unpaidCents = Math.min(
+    request.amountCents,
+    order.amountCents - (await loadPaidBackCents(ctx, order._id)),
+  );
+  if (unpaidCents > 0) {
+    await appendFinancialEvent(ctx.db, {
+      orderId: order._id,
+      eventId: order.eventId,
+      kind: 'payment_refunded',
+      amountCents: unpaidCents,
+      ticketIds: request.ticketIds,
+      note: args.note,
+    });
+  }
   if (request.kind === 'admin') {
     // The money is recorded above, so this only cancels tickets: the ones the
     // refund was for, or as many as the money covers if nobody chose any.

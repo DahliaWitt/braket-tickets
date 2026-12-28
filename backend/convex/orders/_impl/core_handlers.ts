@@ -54,8 +54,14 @@ import {
   getOrderForCaller,
   throwOrderError,
 } from '../../lib/orders/access';
-import {calculateRefundedTicketCount} from '../../lib/payments/refunds';
-import {getTicketIdsAwaitingRefund} from '../../lib/payments/refund_requests';
+import {
+  calculateRefundedTicketCount,
+  calculateTicketShareCents,
+} from '../../lib/payments/refunds';
+import {
+  isOpenRefundRequest,
+  listOrderRefundRequests,
+} from '../../lib/payments/refund_requests';
 import {loadOrderFinancial} from '../../lib/orders/financial_reporting';
 import {
   guardAndEnqueueRefundConfirmation,
@@ -1300,18 +1306,11 @@ export async function applyExternalRefundHandler(
   // A resale pays the seller the ticket price minus a fee that stays on the
   // order. Count that fee as paid back, or the refunded total never covers the
   // resold ticket and the next refunded ticket stays valid.
-  // A cancelled ticket whose money never arrived, or came back, does not use up
-  // any of the refunded total.
   let keptResaleFeeCents = 0;
   let paidBackTicketCount = 0;
   if (!ticketIdsToRefundSet) {
-    const unpaidTicketIds = await getTicketIdsWithReturnedRefund(
-      ctx,
-      order._id,
-    );
     for (const ticket of orderTickets) {
       if (!isRefundedTicketStatus(ticket.status)) continue;
-      if (unpaidTicketIds.has(ticket._id)) continue;
       const resale = await ctx.db
         .query('resale_listings')
         .withIndex('by_ticket_status', (q) =>
@@ -1326,10 +1325,26 @@ export async function applyExternalRefundHandler(
       keptResaleFeeCents += resale?.resaleFeeCents ?? 0;
     }
   }
-  const awaitingRefundTicketIds = await getTicketIdsAwaitingRefund(
-    ctx.db,
-    order._id,
+  const unpaidRefunds = (
+    await listOrderRefundRequests(ctx.db, order._id)
+  ).filter((r) => r.kind === 'admin' && isOpenRefundRequest(r));
+  const awaitingRefundTicketIds = new Set(
+    unpaidRefunds.flatMap((r) => r.ticketIds),
   );
+  // A cancelled ticket whose refund failed is still owed that money. Count it as
+  // paid back, so later refunds neither go to that ticket nor cancel another one
+  // too early.
+  const owedOnCancelledCents = unpaidRefunds.reduce((sum, request) => {
+    const cancelledShareCents = orderTickets.reduce(
+      (share, ticket, index) =>
+        isRefundedTicketStatus(ticket.status) &&
+        request.ticketIds.includes(ticket._id)
+          ? share + calculateTicketShareCents(order, index)
+          : share,
+      0,
+    );
+    return sum + Math.min(request.amountCents, cancelledShareCents);
+  }, 0);
   const ticketsToRefund = ticketIdsToRefundSet
     ? activeTickets.filter((ticket) => ticketIdsToRefundSet.has(ticket._id))
     : (() => {
@@ -1351,7 +1366,7 @@ export async function applyExternalRefundHandler(
         const refundableTicketCount = calculateRefundedTicketCount(
           order.amountCents,
           order.quantity,
-          args.refundedAmountCents + keptResaleFeeCents,
+          args.refundedAmountCents + keptResaleFeeCents + owedOnCancelledCents,
         );
         const newlyRefundableCount = Math.max(
           0,
@@ -1494,32 +1509,6 @@ export async function applyExternalRefundHandler(
   });
 
   return null;
-}
-
-/** Cancelled tickets whose refund later failed and was never paid again. */
-async function getTicketIdsWithReturnedRefund(
-  ctx: MutationCtx,
-  orderId: Id<'ticket_orders'>,
-): Promise<Set<string>> {
-  const paid = new Map<string, string[]>();
-  const returned = new Set<string>();
-  for await (const row of ctx.db
-    .query('order_financial_events')
-    .withIndex('by_order', (q) => q.eq('orderId', orderId))) {
-    // Money an operator paid by hand has no Stripe refund.
-    const refundId = row.stripeRefundId ?? row._id;
-    if (row.kind === 'payment_refunded')
-      paid.set(refundId, row.ticketIds ?? []);
-    if (row.kind === 'payment_refund_failed') returned.add(refundId);
-  }
-  const unpaid = new Set<string>();
-  for (const refundId of returned)
-    for (const ticketId of paid.get(refundId) ?? []) unpaid.add(ticketId);
-  for (const [refundId, ticketIds] of paid) {
-    if (returned.has(refundId)) continue;
-    for (const ticketId of ticketIds) unpaid.delete(ticketId);
-  }
-  return unpaid;
 }
 
 /**
