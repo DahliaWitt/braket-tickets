@@ -2,7 +2,11 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {batchGetUsers} from '../../lib/batch_utils';
 import {normalizeEmailOrNull} from '../../lib/validation';
-import {isCommunityMember, paginateOrganizerMembers} from '../../lib/authz';
+import {
+  isCommunityMember,
+  listUserOrganizerIdsByRoles,
+  paginateOrganizerMembers,
+} from '../../lib/authz';
 import {evaluateConsent} from '../audience/policy';
 import {findMarketingPreferenceByUserAndOrganizer} from './preferences';
 
@@ -78,27 +82,43 @@ export async function resolveAnnouncementAudiencePage(
     };
   }
 
-  const [userMap, preferences, directMembershipFlags] = await Promise.all([
-    batchGetUsers(ctx, userIds),
-    Promise.all(
-      userIds.map((userId) =>
-        findMarketingPreferenceByUserAndOrganizer(ctx.db, {
-          userId,
-          organizerId: args.hostOrganizerId,
-        }),
+  const includeAttribution = args.includeAttribution ?? true;
+  const loadMemberOrgSets =
+    args.lane === 'trusted' &&
+    includeAttribution &&
+    args.trustedOrganizerIds.length > 1;
+
+  const [userMap, preferences, directMembershipFlags, memberOrgSets] =
+    await Promise.all([
+      batchGetUsers(ctx, userIds),
+      Promise.all(
+        userIds.map((userId) =>
+          findMarketingPreferenceByUserAndOrganizer(ctx.db, {
+            userId,
+            organizerId: args.hostOrganizerId,
+          }),
+        ),
       ),
-    ),
-    args.lane === 'trusted'
-      ? Promise.all(
-          userIds.map((userId) =>
-            isCommunityMember(ctx, userId, args.hostOrganizerId),
-          ),
-        )
-      : Promise.resolve<boolean[]>([]),
-  ]);
+      args.lane === 'trusted' && !loadMemberOrgSets
+        ? Promise.all(
+            userIds.map((userId) =>
+              isCommunityMember(ctx, userId, args.hostOrganizerId),
+            ),
+          )
+        : Promise.resolve<boolean[]>([]),
+      loadMemberOrgSets
+        ? Promise.all(
+            userIds.map(
+              async (userId) =>
+                new Set(
+                  await listUserOrganizerIdsByRoles(ctx, userId, ['member']),
+                ),
+            ),
+          )
+        : Promise.resolve<Set<Id<'organizers'>>[]>([]),
+    ]);
 
   const distinctByEmail = new Map<string, MarketingAnnouncementRecipient>();
-  const includeAttribution = args.includeAttribution ?? true;
 
   for (let index = 0; index < userIds.length; index += 1) {
     const userId = userIds[index]!;
@@ -126,7 +146,11 @@ export async function resolveAnnouncementAudiencePage(
 
     // Direct takes priority: a direct member (even if opted out of direct
     // marketing) must never be emailed via a trust-linked opt-out lane.
-    if (directMembershipFlags[index]) continue;
+    const memberOrgSet = memberOrgSets[index];
+    const isDirectMember = memberOrgSet
+      ? memberOrgSet.has(args.hostOrganizerId)
+      : directMembershipFlags[index];
+    if (isDirectMember) continue;
 
     const globalOptOut = user?.globalMarketingOptOut === true;
     const passes = evaluateConsent(
@@ -137,6 +161,12 @@ export async function resolveAnnouncementAudiencePage(
       },
     );
     if (!passes) continue;
+
+    const vettedViaOrganizerIds = memberOrgSet
+      ? args.trustedOrganizerIds.filter(
+          (orgId) => orgId === args.laneOrganizerId || memberOrgSet.has(orgId),
+        )
+      : [args.laneOrganizerId];
 
     distinctByEmail.set(email, {
       userId,
@@ -150,36 +180,13 @@ export async function resolveAnnouncementAudiencePage(
             },
           }
         : {}),
-      vettedViaOrganizerIds: [args.laneOrganizerId],
+      vettedViaOrganizerIds,
       globalMarketingOptOut: globalOptOut,
     });
   }
 
-  const recipients = [...distinctByEmail.values()];
-  if (
-    args.lane === 'trusted' &&
-    includeAttribution &&
-    args.trustedOrganizerIds.length > 1 &&
-    recipients.length > 0
-  ) {
-    await Promise.all(
-      recipients.map(async (recipient) => {
-        const siblingFlags = await Promise.all(
-          args.trustedOrganizerIds.map((orgId) =>
-            orgId === args.laneOrganizerId
-              ? Promise.resolve(true)
-              : isCommunityMember(ctx, recipient.userId, orgId),
-          ),
-        );
-        recipient.vettedViaOrganizerIds = args.trustedOrganizerIds.filter(
-          (_orgId, orgIndex) => siblingFlags[orgIndex],
-        );
-      }),
-    );
-  }
-
   return {
-    recipients,
+    recipients: [...distinctByEmail.values()],
     scannedMembers: memberPage.page.length,
     isDone: memberPage.isDone,
     continueCursor: memberPage.continueCursor,
