@@ -14,3 +14,6 @@ cost-recovery operation, not a commercial product.
 External contributions are made under the project's Contributor License
 Agreement (CLA.md), which grants Braket LLC the right to include
 contributed work in the project and hosted platform.
+
+Uncut Sans is Copyright (c) 2022 Kasper Nordkvist and licensed separately under
+the SIL Open Font License 1.1. See frontend/src/fonts/UncutSans-LICENSE.txt.

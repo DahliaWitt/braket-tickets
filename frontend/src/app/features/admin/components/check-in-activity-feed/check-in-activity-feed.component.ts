@@ -65,7 +65,7 @@ function formatTimestamp(ms: number): string {
                 >{{ formatTimestamp(entry.checkedInAt) }}</span
               >
 
-              <!-- Attendee name in Inter -->
+              <!-- Attendee name in Uncut Sans -->
               <span
                 class="truncate font-sans text-sm leading-tight text-foreground"
                 data-testid="feed-entry-name"

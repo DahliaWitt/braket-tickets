@@ -92,7 +92,7 @@ function wrapEmail(
       }
   </style>
 </head>
-<body style="margin: 0; padding: 0; background-color: ${baseStyles.bgDark}; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<body style="margin: 0; padding: 0; background-color: ${baseStyles.bgDark}; font-family: 'Uncut Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
   ${safePreheader ? `<div style="display: none; max-height: 0; overflow: hidden;">${safePreheader}</div>` : ''}
   
   <!-- Email Container -->
@@ -560,15 +560,15 @@ export function ticketPurchaseReminderTemplate(args: {
       <hr style="border: none; border-top: 1px solid ${baseStyles.border}; margin: 32px 0 20px;" />
 
       <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
-                 font-family: 'Inter', sans-serif;">
+                 font-family: 'Uncut Sans', sans-serif;">
         This is a ticket reminder from Braket Tickets on behalf of ${safeOrganizerName}.
       </p>
       <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
-                 font-family: 'Inter', sans-serif;">
+                 font-family: 'Uncut Sans', sans-serif;">
         &copy; ${new Date().getFullYear()} Braket Tickets &middot; Braket LLC, 480A Clementina St, San Francisco, CA 94103
       </p>
       <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0;
-                 font-family: 'Inter', sans-serif;">
+                 font-family: 'Uncut Sans', sans-serif;">
         You're receiving this because you're an approved member of ${safeOrganizerName}'s community. &middot;
         <a href="${escapeHtml(unsubUrl)}" style="color: ${baseStyles.accentPink}; text-decoration: underline;">
           Unsubscribe from future emails from ${safeOrganizerName}
@@ -764,15 +764,15 @@ export function eventBroadcastTemplate(args: {
     <hr style="border: none; border-top: 1px solid ${baseStyles.border}; margin: 32px 0 20px;" />
 
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
-               font-family: 'Inter', sans-serif;">
+               font-family: 'Uncut Sans', sans-serif;">
       This is a broadcast email from Braket Tickets on behalf of ${safeOrganizerName}.
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
-               font-family: 'Inter', sans-serif;">
+               font-family: 'Uncut Sans', sans-serif;">
       © ${new Date().getFullYear()} Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0;
-               font-family: 'Inter', sans-serif;">
+               font-family: 'Uncut Sans', sans-serif;">
       You're receiving this because you bought a ticket or were added to the guest list for ${safeTitle}. ·
       <a href="${escapeHtml(unsubUrl)}" style="color: ${baseStyles.accentPink}; text-decoration: underline;">
         Unsubscribe from future emails from ${safeOrganizerName}
@@ -1033,7 +1033,7 @@ export function eventAnnouncementTemplate(args: {
     ${
       safeDesc
         ? `<p style="color: ${baseStyles.textLight}; font-size: 15px; line-height: 1.6;
-                  margin: 0 0 24px; font-family: 'Inter', sans-serif;">
+                  margin: 0 0 24px; font-family: 'Uncut Sans', sans-serif;">
             ${safeDesc}
           </p>`
         : ''
@@ -1046,22 +1046,22 @@ export function eventAnnouncementTemplate(args: {
     ${
       attributionText
         ? `<p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
-               font-family: 'Inter', sans-serif;">
+               font-family: 'Uncut Sans', sans-serif;">
         ${escapeHtml(attributionText)}
       </p>`
         : ''
     }
 
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
-               font-family: 'Inter', sans-serif;">
+               font-family: 'Uncut Sans', sans-serif;">
       This is a marketing email from Braket Tickets on behalf of ${safeOrgName}.
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
-               font-family: 'Inter', sans-serif;">
+               font-family: 'Uncut Sans', sans-serif;">
       © ${new Date().getFullYear()} Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0;
-               font-family: 'Inter', sans-serif;">
+               font-family: 'Uncut Sans', sans-serif;">
       You're receiving this because you're opted in to event updates from ${safeOrgName}. ·
       <a href="${escapeHtml(unsubUrl)}" style="color: ${baseStyles.accentPink}; text-decoration: underline;">
         Unsubscribe from ${safeOrgName}

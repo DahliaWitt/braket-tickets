@@ -15,7 +15,7 @@ import {
 } from '@react-pdf/renderer';
 import * as fontkit from 'fontkit';
 import {SYNE_800_BASE64} from './fonts/syne_800';
-import {INTER_400_BASE64} from './fonts/inter_400';
+import {UNCUT_SANS_400_BASE64} from './fonts/uncut_sans_400';
 import {SPACE_MONO_700_BASE64} from './fonts/space_mono_700';
 import {EVENT_DATE_TIME_ZONE} from './timezone';
 
@@ -35,8 +35,10 @@ Font.register({
 });
 
 Font.register({
-  family: 'Inter',
-  fonts: [{src: `data:font/ttf;base64,${INTER_400_BASE64}`, fontWeight: 400}],
+  family: 'Uncut Sans',
+  fonts: [
+    {src: `data:font/ttf;base64,${UNCUT_SANS_400_BASE64}`, fontWeight: 400},
+  ],
 });
 
 Font.register({
@@ -160,9 +162,9 @@ const s = StyleSheet.create({
   page: {
     backgroundColor: '#FFFFFF',
     padding: MARGIN,
-    fontFamily: 'Inter',
+    fontFamily: 'Uncut Sans',
     fontWeight: 400,
-    fontSize: 16,
+    fontSize: 17,
     color: COLOR_INK,
   },
   dateRow: {
