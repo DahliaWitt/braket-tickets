@@ -2619,11 +2619,11 @@ export declare const api: {
           };
           nomiId: Id<"users">;
           posterIds?: {
-            concreteWax: string;
-            lowFrequency: string;
-            nightMarket: string;
-            rooftopListening: string;
-            springFundraiser: string;
+            concreteWax: Id<"_storage">;
+            lowFrequency: Id<"_storage">;
+            nightMarket: Id<"_storage">;
+            rooftopListening: Id<"_storage">;
+            springFundraiser: Id<"_storage">;
           };
           seedToken: string;
           stripeAccountLot45?: string;
@@ -2693,28 +2693,6 @@ export declare const api: {
           organizerCreated: boolean;
           organizerId: Id<"organizers">;
         }
-      >;
-    };
-  };
-  storage: {
-    files: {
-      confirmUpload: FunctionReference<
-        "action",
-        "public",
-        { mimeType: string; storageId: Id<"_storage"> },
-        {
-          error?: string;
-          storageId?: Id<"_storage">;
-          url?: string;
-          valid: boolean;
-        }
-      >;
-      generateUploadUrl: FunctionReference<"mutation", "public", {}, string>;
-      validateUpload: FunctionReference<
-        "mutation",
-        "public",
-        { fileName: string; fileSize: number; mimeType: string },
-        { error?: string; valid: boolean }
       >;
     };
   };
@@ -2929,11 +2907,11 @@ export declare const api: {
           };
           nomiId: Id<"users">;
           posterIds?: {
-            concreteWax: string;
-            lowFrequency: string;
-            nightMarket: string;
-            rooftopListening: string;
-            springFundraiser: string;
+            concreteWax: Id<"_storage">;
+            lowFrequency: Id<"_storage">;
+            nightMarket: Id<"_storage">;
+            rooftopListening: Id<"_storage">;
+            springFundraiser: Id<"_storage">;
           };
           stripeAccountLot45?: string;
           stripeAccountLot45Status?: {
@@ -3303,6 +3281,14 @@ export declare const api: {
           type: "guest" | "artist guest" | "staff";
         },
         Id<"guests">
+      >;
+    };
+    images: {
+      seedImage: FunctionReference<
+        "mutation",
+        "public",
+        { contentType?: string; uploaderUserId?: Id<"users"> },
+        Id<"_storage">
       >;
     };
     magic_links: {
@@ -6008,13 +5994,7 @@ export declare const internal: {
         { afterCreationTime?: number; nowMs?: number },
         null
       >;
-      _deleteStoredFile: FunctionReference<
-        "mutation",
-        "internal",
-        { storageId: Id<"_storage"> },
-        null
-      >;
-      _markUploadConfirmed: FunctionReference<
+      _recordImageUpload: FunctionReference<
         "mutation",
         "internal",
         { storageId: Id<"_storage">; uploaderUserId: Id<"users"> },

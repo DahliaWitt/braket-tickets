@@ -1,5 +1,6 @@
 import {TestBed} from '@angular/core/testing';
 import {EventsService} from '@/features/admin/services/events.service';
+import {ImageUploadService} from '@/features/admin/services/image-upload.service';
 import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
@@ -13,6 +14,7 @@ import {
 describe('EventsService', () => {
   let service: EventsService;
   let convexClientMock: MockConvexClient;
+  const imageUploads = {upload: vi.fn()};
 
   const mockEvents = [
     {
@@ -34,11 +36,13 @@ describe('EventsService', () => {
 
   beforeEach(() => {
     convexClientMock = createMockConvexClient();
+    imageUploads.upload.mockReset();
 
     TestBed.configureTestingModule({
       providers: [
         EventsService,
         {provide: CONVEX, useValue: convexClientMock},
+        {provide: ImageUploadService, useValue: imageUploads},
         {provide: AuthService, useValue: {}}, // Minimal mock
       ],
     });
@@ -148,298 +152,29 @@ describe('EventsService', () => {
     });
   });
 
-  describe('uploadPoster confirmUpload integration', () => {
-    // Closure-based state shared between the mock class and each test
-    const xhrState = {
-      status: 200,
-      responseText: JSON.stringify({storageId: 'storage-abc'}),
-      capturedLoadHandler: undefined as (() => void) | undefined,
-      capturedAbortHandler: undefined as (() => void) | undefined,
-      wasAborted: false,
-    };
+  describe('poster upload', () => {
+    const event = {id: 'event-id' as Id<'events'>, title: 'Updated Event'};
+    const posterFile = new File(['image-bytes'], 'poster.png');
 
-    const eventData = {
-      title: 'Test Event',
-      date: '2024-01-01',
-      ticketTiers: [
-        {name: 'Regular', pricing: {kind: 'fixed' as const, priceCents: 1000}},
-      ],
-      totalTickets: 50,
-      status: 'published' as const,
-      visibility: 'public' as const,
-      organizerId: 'org-id' as Id<'organizers'>,
-    };
+    it('uploads the poster, then saves the event with it', async () => {
+      imageUploads.upload.mockResolvedValue({storageId: 'storage-1', url: ''});
 
-    beforeEach(() => {
-      xhrState.capturedLoadHandler = undefined;
-      xhrState.capturedAbortHandler = undefined;
-      xhrState.wasAborted = false;
-      xhrState.status = 200;
-      xhrState.responseText = JSON.stringify({storageId: 'storage-abc'});
-
-      // Must be a regular function (not arrow) so it can be called with `new`
-      function MockXHR(this: Record<string, unknown>) {
-        this.open = vi.fn();
-        this.setRequestHeader = vi.fn();
-        this.upload = {addEventListener: vi.fn()};
-        this.addEventListener = vi.fn((event: string, handler: () => void) => {
-          if (event === 'load') xhrState.capturedLoadHandler = handler;
-          if (event === 'abort') xhrState.capturedAbortHandler = handler;
-        });
-        this.abort = vi.fn(() => {
-          xhrState.wasAborted = true;
-          // Fire the abort handler if one was registered
-          xhrState.capturedAbortHandler?.();
-        });
-        // Fire load handler synchronously when send() is called (listeners already registered)
-        this.send = vi.fn(() => {
-          if (!xhrState.wasAborted) {
-            xhrState.capturedLoadHandler?.();
-          }
-        });
-        Object.defineProperty(this, 'status', {get: () => xhrState.status});
-        Object.defineProperty(this, 'responseText', {
-          get: () => xhrState.responseText,
-        });
-      }
-      vi.stubGlobal('XMLHttpRequest', MockXHR);
-
-      // generateUploadUrl returns the upload URL; events.create returns the new ID
-      convexClientMock.mutation
-        .mockResolvedValueOnce({valid: true})
-        .mockResolvedValueOnce('https://upload.example.com')
-        .mockResolvedValueOnce('new-event-id');
-    });
-
-    it('resolves storageId and creates event when confirmUpload returns valid: true', async () => {
-      convexClientMock.action.mockResolvedValue({
-        valid: true,
-        storageId: 'storage-abc' as Id<'_storage'>,
-      });
-
-      const file = new File(['jpeg-bytes'], 'photo.jpg', {type: 'image/jpeg'});
-      // send() fires the load handler synchronously, triggering confirmUpload.
-      // A signal that never aborts must not get in the way.
-      await service.createWithPoster(
-        eventData,
-        file,
-        undefined,
-        new AbortController().signal,
-      );
+      await service.updateWithPoster(event, posterFile);
 
       expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.storage.files.validateUpload,
-        {
-          fileName: 'photo.jpg',
-          mimeType: 'image/jpeg',
-          fileSize: file.size,
-        },
-      );
-      expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.storage.files.confirmUpload,
-        {
-          storageId: 'storage-abc',
-          mimeType: 'image/jpeg',
-        },
-      );
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.events.management.create,
-        expect.objectContaining({poster: 'storage-abc'}),
+        api.events.management.update,
+        {...event, poster: 'storage-1'},
       );
     });
 
-    it('rejects with the server error message when confirmUpload returns valid: false', async () => {
-      convexClientMock.action.mockResolvedValue({
-        valid: false,
-        error: 'Magic bytes do not match declared MIME type',
-      });
+    it('does not save the event when the poster upload fails', async () => {
+      imageUploads.upload.mockRejectedValue(new Error('upload failed'));
 
-      const file = new File(['bad-bytes'], 'fake.jpg', {type: 'image/jpeg'});
-      await expect(service.createWithPoster(eventData, file)).rejects.toThrow(
-        'Magic bytes do not match declared MIME type',
-      );
-    });
-
-    it('rejects with default message when confirmUpload returns valid: false with no error', async () => {
-      convexClientMock.action.mockResolvedValue({valid: false});
-
-      const file = new File(['bad-bytes'], 'fake.jpg', {type: 'image/jpeg'});
-      await expect(service.createWithPoster(eventData, file)).rejects.toThrow(
-        'File validation failed',
-      );
-    });
-
-    it('rejects when confirmUpload action itself throws', async () => {
-      convexClientMock.action.mockRejectedValue(new Error('Network error'));
-
-      const file = new File(['jpeg-bytes'], 'photo.jpg', {type: 'image/jpeg'});
-      await expect(service.createWithPoster(eventData, file)).rejects.toThrow(
-        'Network error',
-      );
-    });
-  });
-
-  describe('uploadPoster abort behavior', () => {
-    const eventData = {
-      title: 'Test Event',
-      date: '2024-01-01',
-      ticketTiers: [
-        {name: 'Regular', pricing: {kind: 'fixed' as const, priceCents: 1000}},
-      ],
-      totalTickets: 50,
-      status: 'published' as const,
-      visibility: 'public' as const,
-      organizerId: 'org-id' as Id<'organizers'>,
-    };
-
-    it('rejects immediately when signal is already aborted before upload starts', async () => {
-      const controller = new AbortController();
-      controller.abort();
-
-      const file = new File(['jpeg-bytes'], 'photo.jpg', {type: 'image/jpeg'});
-
-      // Setup mock for generateUploadUrl
-      convexClientMock.mutation
-        .mockResolvedValueOnce({valid: true})
-        .mockResolvedValueOnce('https://upload.example.com');
-
-      await expect(
-        service.createWithPoster(eventData, file, undefined, controller.signal),
-      ).rejects.toThrow('The operation was aborted.');
-
-      // Verify it rejected before even trying to upload
-      expect(convexClientMock.mutation).toHaveBeenCalledTimes(2); // validateUpload + generateUploadUrl
-    });
-
-    it('rejects with AbortError when signal aborts during upload', async () => {
-      let capturedAbortListener: (() => void) | undefined;
-      let xhrAbortCalled = false;
-
-      function MockXHR(this: Record<string, unknown>) {
-        this.open = vi.fn();
-        this.setRequestHeader = vi.fn();
-        this.upload = {addEventListener: vi.fn()};
-        this.addEventListener = vi.fn((event: string, handler: () => void) => {
-          if (event === 'abort') {
-            capturedAbortListener = handler;
-          }
-        });
-        this.abort = vi.fn(() => {
-          xhrAbortCalled = true;
-          // Simulate XHR abort behavior - fire the abort handler
-          capturedAbortListener?.();
-        });
-        this.send = vi.fn(); // Don't auto-fire load handler
-        Object.defineProperty(this, 'status', {get: () => 200});
-        Object.defineProperty(this, 'responseText', {
-          get: () => JSON.stringify({storageId: 'storage-abc'}),
-        });
-      }
-      vi.stubGlobal('XMLHttpRequest', MockXHR);
-
-      convexClientMock.mutation
-        .mockResolvedValueOnce({valid: true})
-        .mockResolvedValueOnce('https://upload.example.com');
-
-      const controller = new AbortController();
-      const file = new File(['jpeg-bytes'], 'photo.jpg', {type: 'image/jpeg'});
-
-      const promise = service.createWithPoster(
-        eventData,
-        file,
-        undefined,
-        controller.signal,
+      await expect(service.updateWithPoster(event, posterFile)).rejects.toThrow(
+        'upload failed',
       );
 
-      // Abort after a short delay
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      controller.abort();
-
-      await expect(promise).rejects.toThrow('The operation was aborted.');
-
-      expect(xhrAbortCalled).toBe(true);
-    });
-  });
-
-  describe('uploadRichTextImage', () => {
-    const xhrState = {
-      status: 200,
-      responseText: JSON.stringify({storageId: 'storage-abc'}),
-      capturedLoadHandler: undefined as (() => void) | undefined,
-    };
-
-    const noopProgress = (): void => undefined;
-
-    beforeEach(() => {
-      xhrState.capturedLoadHandler = undefined;
-      xhrState.status = 200;
-      xhrState.responseText = JSON.stringify({storageId: 'storage-abc'});
-
-      function MockXHR(this: Record<string, unknown>) {
-        this.open = vi.fn();
-        this.setRequestHeader = vi.fn();
-        this.upload = {addEventListener: vi.fn()};
-        this.addEventListener = vi.fn((event: string, handler: () => void) => {
-          if (event === 'load') xhrState.capturedLoadHandler = handler;
-        });
-        this.abort = vi.fn();
-        this.send = vi.fn(() => xhrState.capturedLoadHandler?.());
-        Object.defineProperty(this, 'status', {get: () => xhrState.status});
-        Object.defineProperty(this, 'responseText', {
-          get: () => xhrState.responseText,
-        });
-      }
-      vi.stubGlobal('XMLHttpRequest', MockXHR);
-
-      // validateUpload, then generateUploadUrl
-      convexClientMock.mutation
-        .mockResolvedValueOnce({valid: true})
-        .mockResolvedValueOnce('https://upload.example.com');
-    });
-
-    it('resolves to the storageId + preview url when confirmUpload returns valid: true', async () => {
-      convexClientMock.action.mockResolvedValue({
-        valid: true,
-        storageId: 'storage-abc' as Id<'_storage'>,
-        url: 'https://files.example.com/storage-abc.png',
-      });
-
-      const file = new File(['png-bytes'], 'inline.png', {type: 'image/png'});
-      const {storageId, url} = await service.uploadRichTextImage(
-        file,
-        noopProgress,
-      );
-
-      expect(storageId).toBe('storage-abc');
-      expect(url).toBe('https://files.example.com/storage-abc.png');
-      expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.storage.files.confirmUpload,
-        {storageId: 'storage-abc', mimeType: 'image/png'},
-      );
-    });
-
-    it('rejects with the server error when confirmUpload returns valid: false', async () => {
-      convexClientMock.action.mockResolvedValue({
-        valid: false,
-        error: 'Magic bytes do not match declared MIME type',
-      });
-
-      const file = new File(['bad-bytes'], 'fake.png', {type: 'image/png'});
-      await expect(
-        service.uploadRichTextImage(file, noopProgress),
-      ).rejects.toThrow('Magic bytes do not match declared MIME type');
-    });
-
-    it('rejects when confirmUpload is valid but returns no url', async () => {
-      convexClientMock.action.mockResolvedValue({
-        valid: true,
-        storageId: 'storage-abc' as Id<'_storage'>,
-      });
-
-      const file = new File(['png-bytes'], 'inline.png', {type: 'image/png'});
-      await expect(
-        service.uploadRichTextImage(file, noopProgress),
-      ).rejects.toThrow('image upload failed');
+      expect(convexClientMock.mutation).not.toHaveBeenCalled();
     });
   });
 });

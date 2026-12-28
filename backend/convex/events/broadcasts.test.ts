@@ -688,40 +688,13 @@ describe('eventBroadcasts.send — rich body', () => {
   });
 
   // ── Inline-image security gate (adversarial) ────────────────────────
-  const PNG_BYTES = new Uint8Array([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  ]);
-
-  async function seedConfirmedImage(
-    t: TestHarness,
-    asAdmin: ReturnType<TestHarness['withIdentity']>,
-  ): Promise<Id<'_storage'>> {
-    const storageId = await t.run(async (ctx) => {
-      const blob = new Blob([PNG_BYTES.buffer as ArrayBuffer], {
-        type: 'image/png',
-      });
-      return await ctx.storage.store(blob);
-    });
-    const result = await asAdmin.action(api.storage.files.confirmUpload, {
-      storageId,
-      mimeType: 'image/png',
-    });
-    expect(result.valid).toBe(true);
-    return storageId;
-  }
-
   it('rejects an image whose storageId is not a confirmed upload', async () => {
     const t = convexTest();
     const {eventId, asAdmin} = await seedAdminAndEvent(t);
     await seedTicketHolder(t, eventId, 'holder@example.com');
 
     // A well-formed but UNconfirmed storage id (stored, never confirmed).
-    const unconfirmed = await t.run(async (ctx) => {
-      const blob = new Blob([PNG_BYTES.buffer as ArrayBuffer], {
-        type: 'image/png',
-      });
-      return await ctx.storage.store(blob);
-    });
+    const unconfirmed = await t.mutation(api.testing.images.seedImage, {});
 
     const result = await asAdmin.mutation(api.events.broadcasts.send, {
       eventId,
@@ -747,9 +720,11 @@ describe('eventBroadcasts.send — rich body', () => {
 
   it('renders a confirmed image through the durable /api/images route', async () => {
     const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
+    const {adminId, eventId, asAdmin} = await seedAdminAndEvent(t);
     await seedTicketHolder(t, eventId, 'img-holder@example.com');
-    const storageId = await seedConfirmedImage(t, asAdmin);
+    const storageId = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: adminId,
+    });
 
     // Smuggle preview-only / hostile extra attrs alongside the storageId: the
     // validator ignores them for rendering, and persistence must strip them.
@@ -856,10 +831,9 @@ describe('eventBroadcasts.send — rich body', () => {
       name: 'Other Uploader',
       email: 'other-uploader@example.com',
     });
-    const storageId = await seedConfirmedImage(
-      t,
-      t.withIdentity({subject: otherId}),
-    );
+    const storageId = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: otherId,
+    });
 
     const result = await asAdmin.mutation(api.events.broadcasts.send, {
       eventId,

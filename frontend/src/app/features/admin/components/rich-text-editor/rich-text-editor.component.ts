@@ -20,16 +20,15 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {logger} from '@/utils/logger';
 import {
-  ACCEPTED_IMAGE_FILE_INPUT,
-  getUnsupportedImageTypeMessage,
-  isAcceptedImageMimeType,
-} from '@/features/admin/utils/image-upload-policy';
+  IMAGE_MIME_TYPES,
+  isImageMimeType,
+  UNSUPPORTED_IMAGE_TYPE_MESSAGE,
+} from '@shared/images';
 import {buildRichTextEmailExtensions} from './rich-text-extensions';
 import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
 
 /**
- * Uploads an image file and resolves to the confirmed upload's `storageId` plus
- * a short-lived signed `previewUrl`.
+ * Uploads an image file and resolves to its `storageId` plus a `previewUrl`.
  *
  * The `storageId` is the durable, load-bearing reference persisted into the
  * document (and later verified against `confirmedUploads` on send). The
@@ -38,13 +37,12 @@ import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
  * from the `storageId` at send time.
  *
  * The rich-text editor is deliberately decoupled from the Convex client: the
- * consumer (integration layer) supplies this function, typically wiring
- * `generateUploadUrl` -> PUT -> `confirmUpload`. When no uploader is provided,
- * the image toolbar button is disabled.
+ * consumer supplies this function, usually from `ImageUploadService`. When no
+ * uploader is provided, the image toolbar button is disabled.
  *
  * @param file the user-selected image file (already MIME-validated by the editor)
  * @param onProgress invoked with an integer percentage (0-100) during upload
- * @returns the confirmed `storageId` and a signed `previewUrl` for display
+ * @returns the confirmed `storageId` and a `previewUrl` for display
  */
 export type RichTextImageUploadFn = (
   file: File,
@@ -353,7 +351,7 @@ export class RichTextEditorComponent {
   private readonly imageFileInput =
     viewChild<ElementRef<HTMLInputElement>>('imageFileInput');
 
-  protected readonly acceptedImageFileInput = ACCEPTED_IMAGE_FILE_INPUT;
+  protected readonly acceptedImageFileInput = IMAGE_MIME_TYPES.join(',');
 
   private editor: Editor | null = null;
 
@@ -588,8 +586,8 @@ export class RichTextEditorComponent {
     const upload = this.imageUpload();
     if (!upload) return;
 
-    if (!isAcceptedImageMimeType(file.type)) {
-      toast.error(getUnsupportedImageTypeMessage());
+    if (!isImageMimeType(file.type)) {
+      toast.error(UNSUPPORTED_IMAGE_TYPE_MESSAGE);
       return;
     }
 
@@ -603,7 +601,7 @@ export class RichTextEditorComponent {
       // A send/reset cleared the draft while this upload was in flight; drop the
       // stale insert (and its toast) so it can't mutate the new draft.
       if (generation !== this.uploadGeneration) return;
-      // Defensive UX guard on the signed preview url. The storageId is the
+      // Defensive UX guard on the preview url. The storageId is the
       // load-bearing reference; the backend re-derives a durable src from it.
       if (!isAllowedImageUrl(previewUrl)) {
         toast.error('image upload returned an unsupported url');
