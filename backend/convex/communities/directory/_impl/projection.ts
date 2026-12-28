@@ -3,7 +3,7 @@ import {getAll} from 'convex-helpers/server/relationships';
 import type {Doc, Id} from '../../../_generated/dataModel';
 import type {QueryCtx} from '../../../_generated/server';
 import type {PublicCommunity} from '../../../../../shared/contracts/public-community';
-import {batchGetStorageUrls} from '../../../lib/storage_urls';
+import {getImageUrls} from '../../../lib/images';
 import {isPubliclyVisible} from '../../../lib/access';
 import {resolveCommunityLogoUrl} from '../../../lib/communities/read_models';
 import {isEligibleForPublicDirectory} from '../../../lib/communities/public';
@@ -131,7 +131,7 @@ export async function loadPublicDirectoryCommunities(ctx: {
   ).filter((community) => isEligibleForPublicDirectory(community));
 
   const communities = [...eligibleOptedIn, ...additional];
-  const logoUrlMap = await batchGetStorageUrls(
+  const logoUrlMap = await getImageUrls(
     ctx,
     communities.map((community) => community.logoStorageId),
   );
@@ -185,7 +185,7 @@ export async function loadEventsDirectoryCommunities(
 
   if (additionalDocs.length === 0) return publicCommunities;
 
-  const logoUrlMap = await batchGetStorageUrls(
+  const logoUrlMap = await getImageUrls(
     ctx,
     additionalDocs.map((c) => c.logoStorageId),
   );

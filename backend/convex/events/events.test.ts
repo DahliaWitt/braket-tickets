@@ -206,6 +206,48 @@ describe('Event management data', () => {
       {name: 'Regular', pricing: {kind: 'fixed', priceCents: 1500}},
     ]);
   });
+
+  it('only accepts a poster uploaded by the person saving the event', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t, 'Poster Admin');
+    const otherAdminId = await createRootAdmin(t, 'Other Admin');
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Poster Org'},
+    );
+    const ownPoster = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: adminId,
+    });
+    const otherPoster = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: otherAdminId,
+    });
+    const asAdmin = t.withIdentity({subject: adminId});
+    const createWithPoster = (poster: string) =>
+      asAdmin.mutation(api.events.management.create, {
+        title: 'Poster Event',
+        date: '2026-11-20T20:00:00.000Z',
+        ticketTiers: fixedPriceTiers(1500),
+        totalTickets: 20,
+        status: 'draft',
+        visibility: 'public',
+        organizerId,
+        poster,
+      });
+
+    await expect(createWithPoster(otherPoster)).rejects.toThrow(
+      /not validated by the current user/,
+    );
+    const eventId = await createWithPoster(ownPoster);
+    await expect(
+      asAdmin.mutation(api.events.management.update, {
+        id: eventId,
+        poster: otherPoster,
+      }),
+    ).rejects.toThrow(/not validated by the current user/);
+
+    const event = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(event?.poster).toBe(ownPoster);
+  });
 });
 
 describe('Events Availability', () => {

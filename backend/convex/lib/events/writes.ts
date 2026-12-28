@@ -5,7 +5,7 @@ import type {
   EventVisibility,
   TicketSalesStatus,
 } from '../../lib/validators/events';
-import {assertUploadConfirmed} from '../../lib/upload_validation';
+import {requireImageUploadedBy} from '../../lib/images';
 import {
   validateStringLength,
   validateNonNegative,
@@ -289,7 +289,7 @@ export async function prepareEventCreateFields(
   });
 
   if (args.poster) {
-    await assertUploadConfirmed(db, args.poster, 'poster', uploaderUserId);
+    await requireImageUploadedBy({db}, args.poster, uploaderUserId, 'poster');
   }
 
   return toEventCreateFields(args, ticketTiers);
@@ -368,7 +368,7 @@ export async function prepareEventUpdateFields(
   }
 
   if (args.poster) {
-    await assertUploadConfirmed(db, args.poster, 'poster', uploaderUserId);
+    await requireImageUploadedBy({db}, args.poster, uploaderUserId, 'poster');
   }
 
   return toEventUpdatePatch(args, ticketTiers);
