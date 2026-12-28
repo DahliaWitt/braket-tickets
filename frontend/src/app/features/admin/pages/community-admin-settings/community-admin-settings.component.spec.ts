@@ -624,10 +624,19 @@ describe('CommunityAdminSettingsComponent', () => {
       });
     });
 
+    it('ignores a Stripe return for another community while switching', async () => {
+      const {convexMock, routerNavigateSpy} = await setup({
+        queryParams: {community: 'previous-org', stripeOnboardingReturn: '1'},
+      });
+
+      expect(convexMock.action).not.toHaveBeenCalled();
+      expect(routerNavigateSpy).not.toHaveBeenCalled();
+    });
+
     it('stripeOnboardingRefresh=1 does not call checkAccountStatus and keeps community param', async () => {
-      const {fixture, convexMock, routerNavigateSpy} = await setup({
+      const {fixture, harness, convexMock, routerNavigateSpy} = await setup({
         queryParams: {
-          community: 'test-community',
+          community: FAKE_ORG_ID,
           stripeOnboardingRefresh: '1',
         },
         organizerData: {
@@ -642,6 +651,7 @@ describe('CommunityAdminSettingsComponent', () => {
 
       await fixture.whenStable();
 
+      expect(await harness.getStripeError()).not.toBeNull();
       expect(routerNavigateSpy).toHaveBeenCalledWith([], {
         relativeTo: TestBed.inject(ActivatedRoute),
         queryParams: {
@@ -1166,14 +1176,21 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isSaveVettingDisabled()).toBe(true);
     });
 
-    it('vettingDirty resets after saveVettingQuestions', async () => {
-      const {fixture} = await setup();
-
-      fixture.componentInstance.addQuestion();
-      expect(fixture.componentInstance.vettingDirty()).toBe(true);
-
+    it('keeps edits made during a question save dirty until they are saved', async () => {
+      const {fixture, harness, convexMock} = await setup();
+      const save = createDeferred<void>();
+      convexMock.mutation.mockReturnValueOnce(save.promise);
+      await harness.clickAddQuestion();
+      await harness.setQuestionText(0, 'Why join?');
+      const request = fixture.componentInstance.saveVettingQuestions();
+      await harness.setQuestionText(0, 'What interests you?');
+      save.resolve();
+      await request;
+      await fixture.whenStable();
+      expect(fixture.componentInstance.isDirty()).toBe(true);
+      expect(await harness.isSaveVettingDisabled()).toBe(false);
       await fixture.componentInstance.saveVettingQuestions();
-      expect(fixture.componentInstance.vettingDirty()).toBe(false);
+      expect(fixture.componentInstance.isDirty()).toBe(false);
     });
 
     it('removeQuestion does not throw orphan error and preserves remaining questions (BRA-135)', async () => {

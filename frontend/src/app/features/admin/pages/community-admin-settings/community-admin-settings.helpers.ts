@@ -67,18 +67,6 @@ export function handleScannerKeydown<TCandidate, TUserId>(
   }
 }
 
-export function buildStripeReturnCleanupQueryParams(community: string | null): {
-  stripeOnboardingReturn: null;
-  stripeOnboardingRefresh: null;
-  community?: string;
-} {
-  return {
-    stripeOnboardingReturn: null,
-    stripeOnboardingRefresh: null,
-    ...(community ? {community} : {}),
-  };
-}
-
 export function getPublishBlockReason(state: {
   status: CommunityPublicationStatus;
   hasVettingQuestions: boolean;
@@ -100,18 +88,9 @@ export function getPublishBlockReason(state: {
 
 export function parseStripeOnboardingQuery(queryParamMap: {
   get: (key: string) => string | null;
-}):
-  {kind: 'complete'; communityParam: string | null} | {kind: 'refresh'} | null {
-  if (queryParamMap.get('stripeOnboardingReturn') !== null) {
-    return {
-      kind: 'complete',
-      communityParam:
-        queryParamMap.get('communityId') ?? queryParamMap.get('community'),
-    };
-  }
-  if (queryParamMap.get('stripeOnboardingRefresh') !== null) {
-    return {kind: 'refresh'};
-  }
+}): 'complete' | 'refresh' | null {
+  if (queryParamMap.get('stripeOnboardingReturn') !== null) return 'complete';
+  if (queryParamMap.get('stripeOnboardingRefresh') !== null) return 'refresh';
   return null;
 }
 

@@ -245,6 +245,8 @@ export class CommunitySelectorComponent {
       queryParams: {
         community: option?.slug ?? null,
         communityId: null,
+        stripeOnboardingReturn: null,
+        stripeOnboardingRefresh: null,
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,

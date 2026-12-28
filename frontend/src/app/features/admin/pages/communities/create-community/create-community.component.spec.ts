@@ -129,6 +129,8 @@ describe('AdminCreateCommunityComponent', () => {
     const navigateSpy = vi.spyOn(router, 'navigate');
 
     await harness.setName('  Fresh Community  ');
+    await harness.setSlug('custom');
+    await harness.setSlug('');
     await harness.clickPublicDirectoryToggle();
     await fixture.whenStable();
     expect(component.isDirty()).toBe(true);

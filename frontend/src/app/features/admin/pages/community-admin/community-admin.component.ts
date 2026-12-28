@@ -57,6 +57,7 @@ import {AdminApplicationsTableComponent} from '@/features/admin/components/appli
 import {AdminMembersTableComponent} from '@/features/admin/components/members-table/members-table.component';
 import {AdminEventsTableComponent} from '@/features/admin/components/events-table/events-table.component';
 import {CommunityAdminSettingsComponent} from '../community-admin-settings/community-admin-settings.component';
+import {parseStripeOnboardingQuery} from '../community-admin-settings/community-admin-settings.helpers';
 import {AdminOverrideBannerComponent} from '../../components/admin-override-banner/admin-override-banner.component';
 import {AuditLogTableComponent} from '@/features/admin/components/audit-log-table/audit-log-table.component';
 import {SharedVettingTableComponent} from '../../components/shared-vetting-table/shared-vetting-table.component';
@@ -113,9 +114,17 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
   });
-  private readonly pinnedCommunityId = computed(() =>
-    this.queryParamMap().get('communityId'),
-  );
+  private readonly pinnedCommunityId = computed(() => {
+    const params = this.queryParamMap();
+    // Stripe embeds the organizer ID in ?community=, even when a slug matches it.
+    const community = params.get('community');
+    return (
+      params.get('communityId') ??
+      (parseStripeOnboardingQuery(params) && isConvexId(community)
+        ? community
+        : null)
+    );
+  });
   private readonly pinnedCommunity = computed(() => {
     const params = this.queryParamMap();
     return params.get('community') ?? params.get('organizerId');

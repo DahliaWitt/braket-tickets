@@ -79,7 +79,6 @@ export class AdminCreateCommunityComponent implements HasUnsavedChanges {
     required(f.name);
     notBlank(f.name);
     maxLength(f.name, 200);
-    required(f.slug);
     validate(f.slug, ({value}) => {
       const slug = value();
       if (!slug) return undefined;

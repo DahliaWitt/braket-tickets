@@ -80,7 +80,6 @@ import {
   buildDigestHourOptions,
   buildRemoveRoleDialogOptions,
   buildStripeEmbeddedComponents,
-  buildStripeReturnCleanupQueryParams,
   COMMUNITY_SLUG_ERROR,
   type CommunityProfileFormValue,
   DebounceTimer,
@@ -496,17 +495,13 @@ export class CommunityAdminSettingsComponent {
 
     effect(() => {
       if (this.stripeOnboardingHandled()) return;
-      const action = parseStripeOnboardingQuery(this.queryParamMap());
-      if (!action) return;
+      const params = this.queryParamMap();
+      const action = parseStripeOnboardingQuery(params);
+      if (!action || params.get('community') !== this.organizer()?._id) return;
 
       this.stripeOnboardingHandled.set(true);
-      if (action.kind === 'complete') {
-        void this.refreshStripeStatus({
-          organizerId: action.communityParam
-            ? (action.communityParam as Id<'organizers'>)
-            : (this.selectedCommunityId() ?? undefined),
-          cleanupQueryParams: true,
-        });
+      if (action === 'complete') {
+        void this.refreshStripeStatus({cleanupQueryParams: true});
       } else {
         this.stripeError.set(
           'Stripe onboarding was not completed. Please resume onboarding.',
@@ -516,17 +511,16 @@ export class CommunityAdminSettingsComponent {
     });
   }
 
-  private clearStripeOnboardingQueryParams(
-    fallbackOrganizerId?: Id<'organizers'>,
-  ): void {
-    const community =
-      this.organizer()?.slug ??
-      this.queryParamMap().get('community') ??
-      fallbackOrganizerId ??
-      this.selectedCommunityId();
+  private clearStripeOnboardingQueryParams(): void {
+    const org = this.organizer();
+    if (!org) return;
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: buildStripeReturnCleanupQueryParams(community),
+      queryParams: {
+        community: org.slug ?? org._id,
+        stripeOnboardingReturn: null,
+        stripeOnboardingRefresh: null,
+      },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
@@ -639,17 +633,17 @@ export class CommunityAdminSettingsComponent {
     }
 
     try {
-      const vettingQuestions = normalizeVettingQuestionsForSave(
-        this.vettingModel(),
-      );
+      const submitted = this.vettingModel();
+      const vettingQuestions = normalizeVettingQuestionsForSave(submitted);
 
       await this.saveVettingMutation.mutate({
         id: communityId,
         vettingQuestions,
       });
 
+      if (communityId !== this.selectedCommunityId()) return;
       this.persistedVettingQuestionCount.set(vettingQuestions.length);
-      this.vettingDirty.set(false);
+      if (this.vettingModel() === submitted) this.vettingDirty.set(false);
       toast.success('Questions saved');
     } catch (e) {
       logger.error('Failed to save vetting questions', e);
@@ -966,10 +960,9 @@ export class CommunityAdminSettingsComponent {
   }
 
   async refreshStripeStatus(opts?: {
-    organizerId?: Id<'organizers'>;
     cleanupQueryParams?: boolean;
   }): Promise<void> {
-    const organizerId = opts?.organizerId ?? this.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     this.stripeError.set(null);
@@ -979,6 +972,7 @@ export class CommunityAdminSettingsComponent {
         organizerId,
       });
 
+      if (organizerId !== this.selectedCommunityId()) return;
       this.stripeChargesEnabled.set(status.chargesEnabled);
       this.stripePayoutsEnabled.set(status.payoutsEnabled);
       this.stripeOnboardingStatus.set(status.onboardingStatus);
@@ -992,9 +986,10 @@ export class CommunityAdminSettingsComponent {
       });
 
       if (opts?.cleanupQueryParams) {
-        this.clearStripeOnboardingQueryParams(organizerId);
+        this.clearStripeOnboardingQueryParams();
       }
     } catch (e) {
+      if (organizerId !== this.selectedCommunityId()) return;
       logger.error('Failed to check Stripe account status', e);
       this.stripeError.set('Failed to verify Stripe account status.');
     }
