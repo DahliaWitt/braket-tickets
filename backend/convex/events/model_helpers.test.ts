@@ -38,7 +38,6 @@ describe('events model helpers', () => {
           stripePayoutsEnabled: true,
         },
         organizerLogoUrl: 'https://example.com/org.png',
-        guestCount: 7,
       },
     );
 
@@ -52,7 +51,6 @@ describe('events model helpers', () => {
         name: 'Org',
         logoUrl: 'https://example.com/org.png',
       },
-      guestCount: 7,
       organizerPaymentReady: true,
       isPlatformOrganizer: false,
     });
