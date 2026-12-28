@@ -27,7 +27,7 @@ describe('ConfirmPasswordResetComponent', () => {
     token: string | null = 'validtoken12345678901234',
     error: string | null = null,
   ) => {
-    const queryParams: Record<string, string> = {};
+    const queryParams: Record<string, string> = {returnUrl: '/events/abc'};
     if (token) {
       queryParams.token = token;
     }
@@ -151,7 +151,9 @@ describe('ConfirmPasswordResetComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.isSuccess()).toBe(true);
-      expect(await harness.hasLoginLink()).toBe(true);
+      expect(await harness.getLoginLinkHref()).toBe(
+        '/login?returnUrl=%2Fevents%2Fabc',
+      );
     });
   });
 

@@ -6,7 +6,13 @@ export function sanitizeInternalReturnUrl(
     return fallback;
   }
 
-  if (!returnUrl.startsWith('/') || returnUrl.startsWith('//')) {
+  // Browsers read `\` as `/` and drop tabs and newlines, so `/\evil.com` and
+  // `/<tab>/evil.com` both lead to evil.com.
+  if (
+    !returnUrl.startsWith('/') ||
+    returnUrl.startsWith('//') ||
+    /[\\\t\r\n]/.test(returnUrl)
+  ) {
     return fallback;
   }
 
@@ -15,6 +21,7 @@ export function sanitizeInternalReturnUrl(
 
 export function buildAuthCallbackUrl(
   path:
+    | '/confirm/password-reset'
     | '/confirm/social-signin'
     | '/confirm/social-link'
     | '/confirm/verification',

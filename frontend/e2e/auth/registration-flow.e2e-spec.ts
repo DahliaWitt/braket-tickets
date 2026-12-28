@@ -1,4 +1,5 @@
-import {test, expect} from '../helpers/test-setup';
+import {createEnvironment, test, expect} from '../helpers/test-setup';
+import {LoginComponentHarness} from '../../src/app/features/auth/pages/login/login.component.harness';
 import {api} from '@convex/_generated/api';
 import {LoginPage} from '../page-objects/login.page';
 import {EmailHarness} from '../helpers/email-harness';
@@ -205,14 +206,16 @@ test.describe('Registration Flow', () => {
   });
 
   test.describe('Email Verification Gate', () => {
-    test('should prevent login before email verification', async ({
+    test('blocks unverified sign-in and returns to the requested page after a resend', async ({
+      page,
       loginPage,
+      convexHelper,
     }) => {
+      test.slow();
       const testEmail = `unverified-${Date.now()}-${Math.floor(Math.random() * 100000)}@example.com`;
       const testPassword = 'ValidPassword123!';
       const testName = `Unverified User ${Date.now()}`;
 
-      // Step 1: Register the user (this creates an unverified account)
       await goToRegistrationForm(loginPage);
       await loginPage.setRegisterName(testName);
       await loginPage.setRegisterEmail(testEmail);
@@ -232,23 +235,30 @@ test.describe('Registration Flow', () => {
         },
       );
 
-      // Step 2: Switch to login tab and try to login immediately
-      await loginPage.switchToLogin();
+      // Only the resent link should carry this destination.
+      const returnUrl = '/tickets?source=checkout#details';
+      await page.goto(`/login?returnUrl=${encodeURIComponent(returnUrl)}`);
       await loginPage.waitForReady();
 
       await loginPage.setLoginEmail(testEmail);
       await loginPage.setLoginPassword(testPassword);
       await loginPage.submitLogin();
 
-      // Step 3: Verify that login fails with verification-related message
-      // The user should see an error about needing to verify their email
       await expect(loginPage.authError()).toContainText(/verif|unverified/i, {
         timeout: 15000,
       });
 
-      // There should be a "Resend verification" button (may show cooldown timer)
-      // The button text changes based on cooldown state: "Resend verification email" or "Resend in Xs"
       await expect(loginPage.authError().getByRole('button')).toBeVisible();
+      const login = await createEnvironment(page).getHarness(
+        LoginComponentHarness,
+      );
+      await login.clickResendVerification();
+      await expect(loginPage.authMessage()).toBeVisible();
+
+      const email = new EmailHarness(page, convexHelper);
+      await email.navigateToLatestEmail(testEmail, /verify your email/i);
+      await email.clickLink(/yep,\s*this is my email/i);
+      await expect(page).toHaveURL(returnUrl, {timeout: 20000});
     });
   });
 });

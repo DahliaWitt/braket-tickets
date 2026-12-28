@@ -515,7 +515,10 @@ export class LoginComponent {
 
     try {
       const {email} = this.resetModel();
-      await this.passwordService.requestPasswordReset(email);
+      await this.passwordService.requestPasswordReset(
+        email,
+        this.routeState().returnUrl,
+      );
       this.message.set(
         'Password reset email sent. Check your inbox for the reset link.',
       );
@@ -561,7 +564,10 @@ export class LoginComponent {
     this.message.set(null);
 
     try {
-      await this.passwordService.requestVerificationEmail(email);
+      await this.passwordService.requestVerificationEmail(
+        email,
+        this.routeState().returnUrl,
+      );
       this.message.set('verification email sent. check your inbox.');
       this.startResendCooldown();
     } catch (err: unknown) {

@@ -50,6 +50,7 @@ type ConfirmState = 'loading' | 'success' | 'error';
             <a
               id="login-link"
               routerLink="/login"
+              [queryParams]="{returnUrl: returnUrl()}"
               z-button
               zType="default"
               class="w-full font-display tracking-wider uppercase"
@@ -70,6 +71,7 @@ type ConfirmState = 'loading' | 'success' | 'error';
             <div class="flex gap-3">
               <a
                 routerLink="/login"
+                [queryParams]="{returnUrl: returnUrl()}"
                 z-button
                 zType="ghost"
                 class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
@@ -128,7 +130,7 @@ export class ConfirmVerificationComponent {
     });
   }
 
-  private returnUrl(): string {
+  protected returnUrl(): string {
     return sanitizeInternalReturnUrl(this.queryParamMap().get('returnUrl'));
   }
 
@@ -180,7 +182,7 @@ export class ConfirmVerificationComponent {
       if (outcome.result.completionState.requiresSocialSignupCompletion) {
         await this.router.navigate(['/confirm/social-signup-complete'], {
           queryParams: {
-            returnUrl: '/',
+            returnUrl: this.returnUrl(),
           },
           replaceUrl: true,
         });
