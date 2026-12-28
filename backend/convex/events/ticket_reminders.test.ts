@@ -1,9 +1,26 @@
-import {describe, expect, it} from 'vitest';
-import {convexTest, restoreEnv, snapshotEnv} from '../setup.testing';
+import {describe, expect, it, vi} from 'vitest';
+import {
+  createAutoDrainConvexTest,
+  finishAllScheduledFunctions,
+  restoreEnv,
+  snapshotEnv,
+  type ConvexTestInstance,
+} from '../setup.testing';
 import {api} from '../_generated/api';
 import {auditLog} from '../lib/audit_log';
+import * as applicationLoaders from '../lib/applications/loaders';
+import * as emailDelivery from '../lib/email_delivery_wrapper';
+import {upsertMarketingPreference} from '../lib/marketing_emails/preferences';
 import {insertSeedApplicationsOnly} from '../testing/applications';
-import {loadTicketReminderRecipients} from './_impl/reminders';
+import {insertSeedUsers} from '../testing/users';
+
+const convexTest = createAutoDrainConvexTest();
+
+async function emailedAddresses(t: ConvexTestInstance): Promise<string[]> {
+  return await t.run(async (ctx) =>
+    (await ctx.db.query('testEmails').collect()).map((email) => email.to),
+  );
+}
 
 /**
  * Seeds the common send-path setup shared by the rich-body reminder tests: a
@@ -116,7 +133,6 @@ describe('Event Ticket Reminder Audience', () => {
       },
     );
 
-    // hasEmail() must filter this user out of the recipient list.
     const missingEmailUserId = await t.mutation(
       api.testing.users.seedEmaillessUser,
       {name: 'No Email User'},
@@ -145,7 +161,7 @@ describe('Event Ticket Reminder Audience', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const audience = await asAdmin.query(
+    const audience = await asAdmin.action(
       api.events.reminders.getTicketReminderAudience,
       {
         eventId,
@@ -153,9 +169,7 @@ describe('Event Ticket Reminder Audience', () => {
     );
 
     expect(audience.segment).toBe('approved_no_ticket');
-    // Approximate count: includes the no-email user because countTicketReminderRecipients
-    // skips email/preference checks — those happen only at send time.
-    expect(audience.recipientCount).toBe(2);
+    expect(audience.recipientCount).toBe(1);
     expect(audience.missingOrganizer).toBe(false);
   });
 
@@ -184,7 +198,7 @@ describe('Event Ticket Reminder Audience', () => {
 
     const asUser = t.withIdentity({subject: userId});
     await expect(
-      asUser.query(api.events.reminders.getTicketReminderAudience, {eventId}),
+      asUser.action(api.events.reminders.getTicketReminderAudience, {eventId}),
     ).rejects.toThrow('Unauthorized');
   });
 
@@ -270,12 +284,22 @@ describe('Event Ticket Reminder Audience', () => {
       },
     );
 
-    expect(result.segment).toBe('approved_no_ticket');
-    expect(result.recipientCount).toBe(1);
+    expect(result).toEqual({
+      segment: 'approved_no_ticket',
+      outcome: 'started',
+    });
+    await finishAllScheduledFunctions(t);
 
     const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
     expect(entries).toMatchObject([
-      {type: 'event.reminder-email.send.approved_no_ticket', actorRef: adminId},
+      {
+        type: 'event.reminder-email.send.approved_no_ticket',
+        actorRef: adminId,
+        metadata: {
+          summary:
+            'Emailed a ticket reminder for "Send Reminder Event" to 1 member(s)',
+        },
+      },
     ]);
   });
 
@@ -308,6 +332,7 @@ describe('Event Ticket Reminder Audience', () => {
             message: 'You were approved and can now purchase your ticket.',
           },
         );
+        await finishAllScheduledFunctions(t);
 
         const captured = await t.query(api.testing.email.getSentEmails, {
           to: recipientEmail,
@@ -343,17 +368,13 @@ describe('Event Ticket Reminder Audience', () => {
       ],
     });
 
-    const result = await asAdmin.mutation(
-      api.events.reminders.sendTicketPurchaseReminder,
-      {
-        eventId,
-        subject: 'Last call for tickets',
-        message: 'client-supplied-should-be-ignored',
-        bodyJson,
-      },
-    );
-
-    expect(result.recipientCount).toBe(1);
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Last call for tickets',
+      message: 'client-supplied-should-be-ignored',
+      bodyJson,
+    });
+    await finishAllScheduledFunctions(t);
 
     const send = await t.run(async (ctx) =>
       ctx.db
@@ -418,32 +439,29 @@ describe('Event Ticket Reminder Audience', () => {
       uploaderUserId: adminId,
     });
 
-    const result = await asAdmin.mutation(
-      api.events.reminders.sendTicketPurchaseReminder,
-      {
-        eventId,
-        subject: 'Confirmed image',
-        message: 'fallback',
-        // Smuggle preview-only / hostile extra attrs alongside the storageId:
-        // the validator ignores them for rendering, and persistence must strip
-        // them from the stored bodyJson.
-        bodyJson: JSON.stringify({
-          type: 'doc',
-          content: [
-            {
-              type: 'image',
-              attrs: {
-                storageId,
-                alt: 'flyer',
-                src: 'https://signed.example/preview?sig=SECRET',
-                onerror: 'alert(1)',
-              },
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Confirmed image',
+      message: 'fallback',
+      // Smuggle preview-only / hostile extra attrs alongside the storageId:
+      // the validator ignores them for rendering, and persistence must strip
+      // them from the stored bodyJson.
+      bodyJson: JSON.stringify({
+        type: 'doc',
+        content: [
+          {
+            type: 'image',
+            attrs: {
+              storageId,
+              alt: 'flyer',
+              src: 'https://signed.example/preview?sig=SECRET',
+              onerror: 'alert(1)',
             },
-          ],
-        }),
-      },
-    );
-    expect(result.recipientCount).toBe(1);
+          },
+        ],
+      }),
+    });
+    await finishAllScheduledFunctions(t);
 
     const capturedPayloads = await t.query(api.testing.email.getSentEmails, {
       to: 'confirmed-recipient@example.com',
@@ -607,11 +625,21 @@ describe('Event Ticket Reminder Audience', () => {
       unsubToken: 'user-optout-addr-in-addr-token',
     });
 
-    const {recipients} = await t.run((ctx) =>
-      loadTicketReminderRecipients(ctx, eventId),
-    );
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'admin-optout@test-reminders.com',
+      isRootAdmin: true,
+    });
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.reminders.sendTicketPurchaseReminder, {
+        eventId,
+        subject: 'Opt-out test',
+        message: 'Only for people who still want these',
+      });
+    await finishAllScheduledFunctions(t);
 
-    expect(recipients.map((r) => r.userId)).toEqual([baselineUserId]);
+    expect(await emailedAddresses(t)).toEqual(['baseline@example.com']);
   });
 });
 
@@ -663,7 +691,7 @@ describe('Ticket Reminder Dedup', () => {
         message: 'First send',
       },
     );
-    expect(first.recipientCount).toBe(1);
+    expect(first.outcome).toBe('started');
 
     // The dedup check returns before the rate limiter, so this does not throw
     // even though the first send used up the budget.
@@ -675,7 +703,10 @@ describe('Ticket Reminder Dedup', () => {
         message: 'Second send same subject',
       },
     );
-    expect(second.recipientCount).toBe(0);
+    expect(second.outcome).toBe('duplicate');
+
+    await finishAllScheduledFunctions(t);
+    expect(await emailedAddresses(t)).toEqual(['dedup-recipient@example.com']);
   });
 });
 
@@ -719,15 +750,11 @@ describe('Ticket Reminder Rate Limiting', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const first = await asAdmin.mutation(
-      api.events.reminders.sendTicketPurchaseReminder,
-      {
-        eventId,
-        subject: 'Rate limit test',
-        message: 'First send',
-      },
-    );
-    expect(first.recipientCount).toBe(1);
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Rate limit test',
+      message: 'First send',
+    });
 
     // Second send with different subject bypasses dedup but hits rate limiter
     await expect(
@@ -767,25 +794,20 @@ describe('Zero-Recipient Dedup Preservation', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    // Send with no approved members — should return 0 WITHOUT burning dedup
-    const empty = await asAdmin.mutation(
-      api.events.reminders.sendTicketPurchaseReminder,
-      {
-        eventId,
-        subject: 'Zero test',
-        message: 'No recipients yet',
-      },
-    );
-    expect(empty.recipientCount).toBe(0);
-
-    // Verify no dedup row was inserted
-    const dedupCount = await t.run(async (ctx) => {
-      const rows = await ctx.db.query('emailDedup').collect();
-      return rows.filter((r) => r.key.includes(eventId)).length;
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Zero test',
+      message: 'No recipients yet',
     });
-    expect(dedupCount).toBe(0);
+    await finishAllScheduledFunctions(t);
+    expect(
+      await asAdmin.query(api.events.reminders.getLatestTicketReminder, {
+        eventId,
+      }),
+    ).toMatchObject({status: 'sent', recipientCount: 0});
 
-    // Now add a recipient and send again with same subject — should succeed
+    // Add a recipient and send the same subject again. Neither the duplicate
+    // check nor the 15-minute rate limit may block it.
     const recipientUserId = await t.mutation(
       api.testing.users.createUserDirectly,
       {
@@ -800,15 +822,13 @@ describe('Zero-Recipient Dedup Preservation', () => {
       answers: {},
     });
 
-    const retry = await asAdmin.mutation(
-      api.events.reminders.sendTicketPurchaseReminder,
-      {
-        eventId,
-        subject: 'Zero test',
-        message: 'Now has recipients',
-      },
-    );
-    expect(retry.recipientCount).toBe(1);
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Zero test',
+      message: 'Now has recipients',
+    });
+    await finishAllScheduledFunctions(t);
+    expect(await emailedAddresses(t)).toEqual(['late-recipient@example.com']);
   });
 });
 
@@ -857,6 +877,7 @@ describe('Send History Recording', () => {
       subject: 'History subject',
       message: 'History message body',
     });
+    await finishAllScheduledFunctions(t);
 
     const history = await t.run(async (ctx) =>
       ctx.db
@@ -934,6 +955,7 @@ describe('Unsub Token Generation', () => {
       subject: 'Unsub test',
       message: 'Check preference creation',
     });
+    await finishAllScheduledFunctions(t);
 
     const prefAfter = await t.run(async (ctx) =>
       ctx.db
@@ -989,7 +1011,7 @@ describe('Ticket Reminder Audience — imported entries excluded', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    const audienceBefore = await asAdmin.query(
+    const audienceBefore = await asAdmin.action(
       api.events.reminders.getTicketReminderAudience,
       {eventId},
     );
@@ -1014,18 +1036,238 @@ describe('Ticket Reminder Audience — imported entries excluded', () => {
     // The reminder audience count is UNCHANGED — imported entries are inert,
     // unlinked records with no membership, so they cannot match the
     // member-based segment.
-    const audienceAfter = await asAdmin.query(
+    const audienceAfter = await asAdmin.action(
       api.events.reminders.getTicketReminderAudience,
       {eventId},
     );
     expect(audienceAfter.recipientCount).toBe(1);
 
-    // The resolved recipient list contains ONLY the approved member — none of
-    // the imported emails leak into the reminder send audience.
-    const {recipients} = await t.run(async (ctx) =>
-      loadTicketReminderRecipients(ctx, eventId),
+    // Only the approved member is emailed — none of the imported emails leak
+    // into the reminder send.
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Imported holders test',
+      message: 'Members only',
+    });
+    await finishAllScheduledFunctions(t);
+    expect(await emailedAddresses(t)).toEqual(['member@example.com']);
+  });
+});
+
+describe('Ticket Reminder Large Audiences', () => {
+  async function seedEventWithMembers(t: ConvexTestInstance, count: number) {
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'admin-large@test-reminders.com',
+      isRootAdmin: true,
+    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Large Community'},
     );
-    const emails = recipients.map((r) => r.email.toLowerCase());
-    expect(emails).toEqual(['member@example.com']);
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Large Event',
+      date: '2030-06-01T02:00:00.000Z',
+      price: 1500,
+      totalTickets: 2000,
+      status: 'published',
+      visibility: 'public',
+      organizerId,
+    });
+    const memberIds = await t.run(async (ctx) => {
+      const userIds = await insertSeedUsers(
+        ctx,
+        Array.from({length: count}, (_, index) => ({
+          name: `Member ${index}`,
+          email: `member-${index}@example.com`,
+        })),
+      );
+      await insertSeedApplicationsOnly(
+        ctx,
+        userIds.map((userId) => ({userId, organizerId, status: 'approved'})),
+      );
+      return userIds;
+    });
+    return {
+      organizerId,
+      eventId,
+      memberIds,
+      asAdmin: t.withIdentity({subject: adminId}),
+    };
+  }
+
+  it('emails everyone who qualifies exactly once, matching the preview', async () => {
+    const t = convexTest();
+    const {organizerId, eventId, memberIds, asAdmin} =
+      await seedEventWithMembers(t, 1200);
+
+    await t.run(async (ctx) => {
+      // The first 600 opted out, so a cap on candidates would starve the send.
+      for (const userId of memberIds.slice(0, 600)) {
+        await upsertMarketingPreference(ctx.db, {
+          userId,
+          organizerId,
+          optedIn: false,
+        });
+      }
+      // A second account with member-700's address, on a later page.
+      const [sharedInboxUserId] = await insertSeedUsers(ctx, [
+        {name: 'Shared Inbox', email: 'Member-700@example.com'},
+      ]);
+      await insertSeedApplicationsOnly(ctx, [
+        {userId: sharedInboxUserId!, organizerId, status: 'approved'},
+      ]);
+    });
+
+    const audience = await asAdmin.action(
+      api.events.reminders.getTicketReminderAudience,
+      {eventId},
+    );
+    expect(audience).toMatchObject({recipientCount: 600, missedCount: 0});
+
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Everyone',
+      message: 'Get your ticket',
+    });
+    // Buys after the admin hits send but before their page goes out.
+    await t.mutation(api.testing.orders.seedPayment, {
+      userId: memberIds[1199]!,
+      eventId,
+      amount: 1500,
+      status: 'completed',
+      trustSource: 'open_access',
+    });
+    await finishAllScheduledFunctions(t);
+
+    const reminded = await emailedAddresses(t);
+    expect(reminded).toHaveLength(599);
+    expect(new Set(reminded)).toEqual(
+      new Set(
+        Array.from(
+          {length: 599},
+          (_, index) => `member-${index + 600}@example.com`,
+        ),
+      ),
+    );
+    expect(
+      await asAdmin.query(api.events.reminders.getLatestTicketReminder, {
+        eventId,
+      }),
+    ).toMatchObject({status: 'sent', recipientCount: 599});
+  });
+
+  it('skips a failed page, reports who was missed, and retries only them', async () => {
+    const t = convexTest();
+    const {organizerId, eventId, asAdmin} = await seedEventWithMembers(t, 250);
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const enqueue = emailDelivery.enqueueEmailDelivery;
+    const enqueueSpy = vi
+      .spyOn(emailDelivery, 'enqueueEmailDelivery')
+      .mockImplementation(async (ctx, payload, metadata) => {
+        // Members 100-199, the whole of page 2. Failing only one of them would
+        // let convex-test commit the others' writes after the rollback.
+        if (/^member-1\d\d@/.test(payload.to)) {
+          throw new Error('Simulated page failure');
+        }
+        await enqueue(ctx, payload, metadata);
+      });
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Partial',
+      message: 'Get your ticket',
+    });
+    await finishAllScheduledFunctions(t);
+    enqueueSpy.mockRestore();
+    consoleSpy.mockRestore();
+
+    // Page 3 still went out.
+    const latest = await asAdmin.query(
+      api.events.reminders.getLatestTicketReminder,
+      {eventId},
+    );
+    expect(latest).toMatchObject({status: 'partial', recipientCount: 150});
+    expect(await emailedAddresses(t)).toContain('member-249@example.com');
+    expect(
+      await asAdmin.action(api.events.reminders.getTicketReminderAudience, {
+        eventId,
+      }),
+    ).toMatchObject({recipientCount: 250, missedCount: 100});
+
+    // Long after the 24-hour duplicate check has expired.
+    vi.setSystemTime(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    await asAdmin.mutation(api.events.reminders.retryTicketPurchaseReminder, {
+      sendId: latest!._id,
+    });
+    await finishAllScheduledFunctions(t);
+
+    expect(
+      await asAdmin.query(api.events.reminders.getLatestTicketReminder, {
+        eventId,
+      }),
+    ).toMatchObject({status: 'sent', recipientCount: 250});
+    const reminded = await emailedAddresses(t);
+    expect(reminded).toHaveLength(250);
+    expect(new Set(reminded).size).toBe(250);
+
+    // Each audit entry counts only the people that run emailed.
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(new Set(entries.map((entry) => entry.metadata?.summary))).toEqual(
+      new Set([
+        'Emailed a ticket reminder for "Large Event" to 150 member(s). Some were missed because of an error',
+        'Emailed a ticket reminder for "Large Event" to 100 member(s)',
+      ]),
+    );
+  });
+
+  it('ends as partial, not stuck sending, when the audience cannot be read', async () => {
+    const t = convexTest();
+    const {eventId, asAdmin} = await seedEventWithMembers(t, 1);
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const loaderSpy = vi
+      .spyOn(applicationLoaders, 'applicationsByOrganizerStatusQuery')
+      .mockImplementation(() => {
+        throw new Error('Simulated read failure');
+      });
+
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Unreadable',
+      message: 'Get your ticket',
+    });
+    await finishAllScheduledFunctions(t);
+    loaderSpy.mockRestore();
+    consoleSpy.mockRestore();
+
+    expect(
+      await asAdmin.query(api.events.reminders.getLatestTicketReminder, {
+        eventId,
+      }),
+    ).toMatchObject({status: 'partial', recipientCount: 0});
+  });
+
+  it('keeps people who cannot edit the event from seeing or retrying a send', async () => {
+    const t = convexTest();
+    const {eventId, memberIds, asAdmin} = await seedEventWithMembers(t, 1);
+    await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
+      eventId,
+      subject: 'Admins only',
+      message: 'Get your ticket',
+    });
+    const latest = await asAdmin.query(
+      api.events.reminders.getLatestTicketReminder,
+      {eventId},
+    );
+
+    const asMember = t.withIdentity({subject: memberIds[0]!});
+    await expect(
+      asMember.query(api.events.reminders.getLatestTicketReminder, {eventId}),
+    ).rejects.toThrow('Unauthorized');
+    await expect(
+      asMember.mutation(api.events.reminders.retryTicketPurchaseReminder, {
+        sendId: latest!._id,
+      }),
+    ).rejects.toThrow('Unauthorized');
   });
 });

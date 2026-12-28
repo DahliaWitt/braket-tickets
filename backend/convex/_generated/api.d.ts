@@ -2106,15 +2106,34 @@ export declare const api: {
       >;
     };
     reminders: {
-      getTicketReminderAudience: FunctionReference<
+      getLatestTicketReminder: FunctionReference<
         "query",
         "public",
         { eventId: Id<"events"> },
         {
+          _id: Id<"ticketReminderSends">;
+          recipientCount: number;
+          sentAt: number;
+          status: "sending" | "sent" | "partial";
+          subject: string;
+        } | null
+      >;
+      getTicketReminderAudience: FunctionReference<
+        "action",
+        "public",
+        { eventId: Id<"events"> },
+        {
+          missedCount: number;
           missingOrganizer: boolean;
           recipientCount: number;
           segment: "approved_no_ticket";
         }
+      >;
+      retryTicketPurchaseReminder: FunctionReference<
+        "mutation",
+        "public",
+        { sendId: Id<"ticketReminderSends"> },
+        null
       >;
       sendTicketPurchaseReminder: FunctionReference<
         "mutation",
@@ -2125,7 +2144,7 @@ export declare const api: {
           message: string;
           subject: string;
         },
-        { recipientCount: number; segment: "approved_no_ticket" }
+        { outcome: "started" | "duplicate"; segment: "approved_no_ticket" }
       >;
     };
   };
@@ -4721,6 +4740,48 @@ export declare const internal: {
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
         }>
+      >;
+    };
+    reminders: {
+      loadTicketReminderAudiencePage: FunctionReference<
+        "query",
+        "internal",
+        { cursor: string | null; eventId: Id<"events"> },
+        {
+          continueCursor: string;
+          emails: Array<string>;
+          isDone: boolean;
+          missedEmails: Array<string>;
+        }
+      >;
+      onTicketReminderPageFailed: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          context: {
+            actorId: Id<"users">;
+            cursor: string | null;
+            emailedBefore: number;
+            sendId: Id<"ticketReminderSends">;
+          };
+          result:
+            | { kind: "success"; returnValue: null }
+            | { error: string; errorData?: any; kind: "failed" }
+            | { kind: "canceled" };
+          workId: string;
+        },
+        any
+      >;
+      sendTicketReminderPage: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          actorId: Id<"users">;
+          cursor: string | null;
+          emailedBefore: number;
+          sendId: Id<"ticketReminderSends">;
+        },
+        null
       >;
     };
   };

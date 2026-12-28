@@ -1,4 +1,3 @@
-import {loadEventOrThrow} from '../../lib/access';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {batchGetUsers} from '../../lib/batch_utils';
@@ -6,254 +5,202 @@ import {ticketPurchaseReminderTemplate} from '../../email/templates';
 import {normalizeEmailOrNull} from '../../lib/validation';
 import {applicationsByOrganizerStatusQuery} from '../../lib/applications/loaders';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
+import {communityReplyTo} from '../../lib/email/reply_to';
+import {
+  buildImageUrlMap,
+  collectImageStorageIds,
+} from '../../lib/email/rich_text_images';
+import {renderValidatedRichBody} from '../../lib/email/rich_text_render';
+import type {RichBodyDoc} from '../../lib/email/rich_text_validator';
 import {evaluateConsent} from '../../lib/audience/policy';
 import {findMarketingPreferenceByUserAndOrganizer} from '../../lib/marketing_emails/preferences';
 import {findAddressMarketingPreferenceByEmailAndOrganizer} from '../../lib/marketing_emails/address_preferences';
 import {ensureUserMarketingPreferenceForSend} from '../../lib/audience/eager_preference';
 import {resolveSiteUrl} from '../../lib/site_url';
 import {resolveEmailApiBaseUrl} from '../../lib/public_site_urls';
-import {logger} from '../../lib/logger';
-
-export const MAX_EMAILS_PER_BATCH = 500;
-const CANDIDATE_MULTIPLIER = 2;
-const MAX_EXCLUSION_SET_SIZE = 10_000;
 
 export interface TicketReminderRecipient {
   userId: Id<'users'>;
   email: string;
-  name: string;
-  userGlobalOptOut: boolean;
+  marketingPreference: Doc<'marketingEmailPreferences'> | null;
+  /** The send passed as `sendId` already emailed this address. */
+  alreadyEmailed: boolean;
 }
 
-async function buildCandidateUserIds(
+/**
+ * One page of the people a ticket reminder is for: approved applicants who
+ * have no completed order for the event and have not opted out.
+ *
+ * The preview count and the send both use this, so they agree on who
+ * qualifies. An address can appear on two pages when accounts share it, so
+ * callers dedupe across pages: the count with a set, the send with
+ * `ticketReminderDeliveries`.
+ */
+export async function loadTicketReminderPage(
   ctx: QueryCtx,
-  event: Doc<'events'>,
-  limit: number,
-): Promise<Id<'users'>[]> {
-  const completedOrderUserIds = new Set<Id<'users'>>();
-  let orderRowsScanned = 0;
-  const orders = ctx.db
-    .query('ticket_orders')
-    .withIndex('by_event_and_state', (q) =>
-      q.eq('eventId', event._id).eq('state', 'completed'),
-    );
-  for await (const order of orders) {
-    orderRowsScanned++;
-    if (order.userId) completedOrderUserIds.add(order.userId);
-    if (
-      completedOrderUserIds.size >= MAX_EXCLUSION_SET_SIZE ||
-      orderRowsScanned >= MAX_EXCLUSION_SET_SIZE
-    )
-      break;
-  }
-
-  const candidateUserIds: Id<'users'>[] = [];
-  const seenUserIds = new Set<Id<'users'>>();
-  const apps = applicationsByOrganizerStatusQuery(
+  args: {
+    event: Pick<Doc<'events'>, '_id' | 'organizerId'>;
+    cursor: string | null;
+    numItems: number;
+    sendId?: Id<'ticketReminderSends'>;
+  },
+): Promise<{
+  recipients: TicketReminderRecipient[];
+  isDone: boolean;
+  continueCursor: string;
+}> {
+  const {event, sendId} = args;
+  const applications = await applicationsByOrganizerStatusQuery(
     ctx.db,
     event.organizerId,
     'approved',
-  );
-  for await (const app of apps) {
-    if (completedOrderUserIds.has(app.userId)) continue;
-    if (seenUserIds.has(app.userId)) continue;
-    seenUserIds.add(app.userId);
-    candidateUserIds.push(app.userId);
-    if (candidateUserIds.length >= limit) break;
-  }
+  ).paginate({cursor: args.cursor, numItems: args.numItems});
 
-  return candidateUserIds;
-}
-
-/**
- * Lightweight audience count for the admin UI preview.
- * Skips preference lookups — returns an approximate count of
- * approved-without-ticket members. Actual consent filtering
- * happens at send time.
- */
-export async function countTicketReminderRecipients(
-  ctx: QueryCtx,
-  eventId: Id<'events'>,
-): Promise<{
-  event: Doc<'events'>;
-  approximateCount: number;
-}> {
-  const event = await loadEventOrThrow(ctx, eventId);
-  const candidates = await buildCandidateUserIds(
+  const usersById = await batchGetUsers(
     ctx,
-    event,
-    MAX_EMAILS_PER_BATCH,
-  );
-  return {event, approximateCount: candidates.length};
-}
-
-/**
- * Full recipient loading for the actual send path.
- *
- * Uses a candidate-first approach: streams approved applications,
- * excludes users with completed orders, caps candidates at 2× batch
- * size, then does individual indexed preference lookups for consent
- * filtering. This avoids unbounded full-table preference scans.
- */
-export async function loadTicketReminderRecipients(
-  ctx: QueryCtx,
-  eventId: Id<'events'>,
-): Promise<{
-  event: Doc<'events'>;
-  recipients: TicketReminderRecipient[];
-}> {
-  const event = await loadEventOrThrow(ctx, eventId);
-  const candidateLimit = MAX_EMAILS_PER_BATCH * CANDIDATE_MULTIPLIER;
-  const candidateUserIds = await buildCandidateUserIds(
-    ctx,
-    event,
-    candidateLimit,
+    applications.page.map((application) => application.userId),
   );
 
-  // Batch-load candidate users
-  const usersById = await batchGetUsers(ctx, candidateUserIds);
+  const candidates = await Promise.all(
+    [...usersById.values()].map(
+      async (user): Promise<TicketReminderRecipient | null> => {
+        const email = normalizeEmailOrNull(user.email);
+        if (!email) return null;
 
-  // Per-candidate preference lookups (indexed point queries, not
-  // full-organizer scans).
-  const [userPrefs, addrPrefs] = await Promise.all([
-    Promise.all(
-      candidateUserIds.map((uid) =>
-        findMarketingPreferenceByUserAndOrganizer(ctx.db, {
-          userId: uid,
-          organizerId: event.organizerId,
-        }),
-      ),
-    ),
-    Promise.all(
-      candidateUserIds.map((uid) => {
-        const user = usersById.get(uid);
-        const email = user?.email ? normalizeEmailOrNull(user.email) : null;
-        return email
-          ? findAddressMarketingPreferenceByEmailAndOrganizer(ctx.db, {
+        const [completedOrder, userPreference, addressPreference, delivery] =
+          await Promise.all([
+            ctx.db
+              .query('ticket_orders')
+              .withIndex('by_owner_user_event_state', (q) =>
+                q
+                  .eq('userId', user._id)
+                  .eq('eventId', event._id)
+                  .eq('state', 'completed'),
+              )
+              .first(),
+            findMarketingPreferenceByUserAndOrganizer(ctx.db, {
+              userId: user._id,
+              organizerId: event.organizerId,
+            }),
+            findAddressMarketingPreferenceByEmailAndOrganizer(ctx.db, {
               email,
               organizerId: event.organizerId,
-            })
-          : Promise.resolve(null);
-      }),
-    ),
-  ]);
+            }),
+            sendId === undefined
+              ? null
+              : ctx.db
+                  .query('ticketReminderDeliveries')
+                  .withIndex('by_send_and_email', (q) =>
+                    q.eq('sendId', sendId).eq('email', email),
+                  )
+                  .first(),
+          ]);
 
-  // Build recipients with consent filtering, capped at batch size
-  const recipients: TicketReminderRecipient[] = [];
-  const seenEmails = new Set<string>();
+        if (completedOrder) return null;
+        const consents = evaluateConsent(
+          {kind: 'marketing-opt-out'},
+          {
+            globalOptOut: user.globalMarketingOptOut === true,
+            userPreference,
+            addressPreference,
+          },
+        );
+        if (!consents) return null;
 
-  for (let i = 0; i < candidateUserIds.length; i++) {
-    if (recipients.length >= MAX_EMAILS_PER_BATCH) break;
-
-    const userId = candidateUserIds[i];
-    const user = usersById.get(userId);
-    if (!user?.email) continue;
-
-    const email = normalizeEmailOrNull(user.email);
-    if (!email || seenEmails.has(email)) continue;
-
-    const passes = evaluateConsent(
-      {kind: 'marketing-opt-out'},
-      {
-        globalOptOut: user.globalMarketingOptOut === true,
-        userPreference: userPrefs[i],
-        addressPreference: addrPrefs[i],
+        return {
+          userId: user._id,
+          email,
+          marketingPreference: userPreference,
+          alreadyEmailed: delivery !== null,
+        };
       },
-    );
-    if (!passes) continue;
+    ),
+  );
 
-    seenEmails.add(email);
-    recipients.push({
-      userId,
-      email,
-      name: user.name || 'friend',
-      userGlobalOptOut: user.globalMarketingOptOut === true,
-    });
+  const recipientsByEmail = new Map<string, TicketReminderRecipient>();
+  for (const candidate of candidates) {
+    if (candidate && !recipientsByEmail.has(candidate.email)) {
+      recipientsByEmail.set(candidate.email, candidate);
+    }
   }
 
-  return {event, recipients};
+  return {
+    recipients: [...recipientsByEmail.values()],
+    isDone: applications.isDone,
+    continueCursor: applications.continueCursor,
+  };
 }
 
+/**
+ * Queues one reminder email per recipient and records each address in
+ * `ticketReminderDeliveries` in the same transaction, so a page that rolls
+ * back leaves no record and a page that commits is never sent twice.
+ */
 export async function queueTicketPurchaseReminderEmails(
   ctx: MutationCtx,
   args: {
-    event: Pick<
-      Doc<'events'>,
-      '_id' | 'title' | 'date' | 'endDate' | 'location' | 'organizerId'
-    >;
-    recipients: TicketReminderRecipient[];
-    subject: string;
-    message: string;
-    /** Optional pre-rendered rich HTML fragment (shared across recipients). */
-    bodyHtml?: string;
-    organizerName: string;
-    /** The organizer's Reply-To from communityReplyTo; undefined = platform. */
-    replyTo: string | undefined;
+    send: Doc<'ticketReminderSends'>;
+    event: Doc<'events'>;
+    recipients: readonly TicketReminderRecipient[];
   },
-): Promise<number> {
+): Promise<void> {
+  const {send, event, recipients} = args;
+  if (recipients.length === 0) return;
+
+  const organizer = await ctx.db.get('organizers', event.organizerId);
   const siteUrl = resolveSiteUrl();
   const apiSiteUrl = resolveEmailApiBaseUrl(siteUrl);
-  const accountPreferenceUrl = `${siteUrl}/account#email-preferences`;
 
-  if (args.recipients.length > MAX_EMAILS_PER_BATCH) {
-    logger.warn(
-      'events',
-      'sendTicketPurchaseReminder: recipient list truncated',
-      {
-        eligibleRecipients: args.recipients.length,
-        sendingRecipients: MAX_EMAILS_PER_BATCH,
-        cap: MAX_EMAILS_PER_BATCH,
-      },
+  let bodyHtml: string | undefined;
+  if (send.bodyJson !== undefined) {
+    // The send mutation validated this document before storing it.
+    const richDoc = JSON.parse(send.bodyJson) as RichBodyDoc;
+    bodyHtml = renderValidatedRichBody(
+      richDoc,
+      buildImageUrlMap(collectImageStorageIds(richDoc), apiSiteUrl),
     );
   }
-  const cappedRecipients = args.recipients.slice(0, MAX_EMAILS_PER_BATCH);
 
   await Promise.all(
-    cappedRecipients.map(async (recipient) => {
+    recipients.map(async (recipient) => {
       const unsubToken = await ensureUserMarketingPreferenceForSend(ctx.db, {
         userId: recipient.userId,
-        organizerId: args.event.organizerId,
-        userGlobalOptOut: recipient.userGlobalOptOut,
+        organizerId: event.organizerId,
+        // Consent already excluded anyone who opted out globally.
+        userGlobalOptOut: false,
+        existingPreference: recipient.marketingPreference ?? undefined,
       });
 
       const {html, text, headers} = ticketPurchaseReminderTemplate({
-        event: {
-          _id: args.event._id as string,
-          title: args.event.title,
-          date: args.event.date,
-          endDate: args.event.endDate,
-          location: args.event.location,
-        },
+        event,
         organizer: {
-          id: args.event.organizerId as string,
-          name: args.organizerName,
+          id: event.organizerId,
+          name: organizer?.name ?? 'your community',
         },
-        message: args.message,
-        bodyHtml: args.bodyHtml,
+        message: send.message,
+        bodyHtml,
         siteUrl,
         apiSiteUrl,
         unsubToken,
-        preferenceCenterUrl: accountPreferenceUrl,
+        preferenceCenterUrl: `${siteUrl}/account#email-preferences`,
       });
 
-      return enqueueEmailDelivery(
+      await enqueueEmailDelivery(
         ctx,
         {
           to: recipient.email,
-          subject: args.subject,
+          subject: send.subject,
           html,
           text,
           headers,
-          replyTo: args.replyTo,
+          replyTo: communityReplyTo(organizer),
         },
-        {
-          source: 'event',
-          sourceId: args.event._id as string,
-          recipient: recipient.email,
-        },
+        {source: 'event', sourceId: event._id, recipient: recipient.email},
       );
+      await ctx.db.insert('ticketReminderDeliveries', {
+        sendId: send._id,
+        email: recipient.email,
+      });
     }),
   );
-
-  return cappedRecipients.length;
 }
