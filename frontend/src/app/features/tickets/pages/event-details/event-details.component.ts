@@ -239,8 +239,12 @@ export class EventDetailsComponent {
 
   readonly remainingTickets = computed(() => {
     const avail = this.availability();
-    if (avail && 'remainingTickets' in avail) {
-      return avail.remainingTickets as number;
+    if (
+      avail &&
+      'remainingTickets' in avail &&
+      typeof avail.remainingTickets === 'number'
+    ) {
+      return avail.remainingTickets;
     }
     return null;
   });

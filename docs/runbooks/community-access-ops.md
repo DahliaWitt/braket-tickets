@@ -142,10 +142,10 @@ The current trust-link failures are:
 
 Removal is idempotent. If a team removes a link and later wants to restore trust, the team creates the link again.
 
-Operational limit:
+Operational notes:
 
-- Outgoing trust-link rows compute `trustedMemberCount` via [`countOrganizerMembers`](../../backend/convex/lib/authz.ts) — see that file for the current cap value and clamping behavior. It never throws, so one at-cap trusted community cannot fail the whole trust-links page.
-- The stricter enumeration helper [`listOrganizerMembers`](../../backend/convex/lib/authz.ts) still hard-fails at the cap with `MEMBER_CAP_EXCEEDED`; that throw is intentional for callers that must read the full member list (roster, directory rebuild, marketing audience) until relation pagination exists.
+- Outgoing trust-link rows compute `trustedMemberCount` via [`countOrganizerMembers`](../../backend/convex/lib/authz.ts), backed by `@convex-dev/sharded-counter` (`backend/convex/lib/communities/member_counter.ts`). If counts ever drift, re-run `migrations:backfillOrganizerMemberCounts` with `'{"reset":true}'` (see [Convex Backend Runbook](./convex-backend.md)).
+- [`listOrganizerMembers`](../../backend/convex/lib/authz.ts) and [`paginateOrganizerMembers`](../../backend/convex/lib/authz.ts) paginate authz's `effectiveRoles` via the scoped `by_tenant_role_scope` index rather than scanning tenant-wide role assignments.
 
 ## Explain event visibility
 
@@ -162,6 +162,8 @@ A ticket tier can narrow a `public` event but never widen any event. A tier with
 Draft, cancelled, and draft-community events are visible only to organizers who can modify the event — scoped `event:manage`/`event:edit`, held by community admins and root admins. Members and door-staff scanners hold neither, so they cannot read unpublished or cancelled events (a scanner denied a published private event must not gain access to its draft). Public event list queries and event detail queries should agree because they both route through the same access helper.
 
 Events in a draft community cannot be published: `assertCommunityNotDraft` in `backend/convex/lib/events/community_guards.ts` rejects the save with `INVALID_STATE`. The event editor subscribes to the community status (`api.communities.public.get`). While the community is a draft, the editor shows a notice linking to `/community-admin/settings` and replaces **publish** with **save draft** as the main button. **Publish** returns without a reload once the community is published. This also covers an editor left open on a published event when the community goes back to draft, because that change moves its events to draft too. If the status read fails, **publish** stays available and the backend's message is the fallback. To unblock an organizer, have them set community visibility to published in settings, which requires at least one vetting question and Stripe Connect or platform payment setup (`backend/convex/lib/communities/writes.ts`).
+
+If **Published** is unavailable on a draft, save the latest vetting questions first. If you edited a question while a save was in progress, choose **Save questions** again. You can also save questions after selecting **Published**, before saving the profile.
 
 ## Explain why a user still cannot access a trusted community
 
@@ -216,9 +218,8 @@ Use this section when:
 Use this checklist:
 
 1. Confirm the deploy that writes `organizer_user_directory` on application review, membership changes, magic-link redemption, and trust-link changes is already live.
-2. Confirm the deploy that mirrors trust links into `organizer_trust_links` is already live.
-3. Confirm the relevant mutation path has enqueued its background reconciliation job. Trust-link changes enqueue an organizer rebuild; direct membership changes update the changed row synchronously and enqueue bounded shared-row propagation.
-4. Verify parity in the community-admin UI after the background job drains:
+2. Confirm the relevant mutation path has enqueued its background reconciliation job. Trust-link changes enqueue an organizer rebuild; direct membership changes update the changed row synchronously and enqueue bounded shared-row propagation.
+3. Verify parity in the community-admin UI after the background job drains:
    - approved applications with an active authz member edge show `approved_application`
    - redeemed invite links with an active authz member edge show `magic_link`
    - direct member/admin grants that are not explained by an approved application or invite link show `direct_member`

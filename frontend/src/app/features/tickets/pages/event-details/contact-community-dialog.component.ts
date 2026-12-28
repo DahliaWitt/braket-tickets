@@ -8,10 +8,9 @@ import {BRA_MODAL_DATA} from '@ui/components/composites/dialog/dialog.service';
 import {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
-import {toast} from 'ngx-sonner';
 
-import {logger} from '@/utils/logger';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
+import {copyWithToast} from '@/utils/clipboard';
 
 export interface ContactCommunityDialogData {
   eventTitle?: string | null;
@@ -165,18 +164,20 @@ export class ContactCommunityDialogComponent {
     const organizerEmail = this.email();
     if (!organizerEmail) return;
 
-    await this.copyText(organizerEmail, 'Email copied', 'Failed to copy email');
+    await copyWithToast(this.browser, organizerEmail, {
+      successMessage: 'Email copied',
+      errorMessage: 'Failed to copy email',
+    });
   }
 
   async copyContactInfo(): Promise<void> {
     const organizerContactInfo = this.contactInfo();
     if (!organizerContactInfo) return;
 
-    await this.copyText(
-      organizerContactInfo,
-      'Contact details copied',
-      'Failed to copy contact details',
-    );
+    await copyWithToast(this.browser, organizerContactInfo, {
+      successMessage: 'Contact details copied',
+      errorMessage: 'Failed to copy contact details',
+    });
   }
 
   openEmailDraft(): void {
@@ -198,19 +199,5 @@ export class ContactCommunityDialogComponent {
   private normalize(value: string | null | undefined): string | null {
     const trimmed = value?.trim();
     return trimmed ? trimmed : null;
-  }
-
-  private async copyText(
-    text: string,
-    successMessage: string,
-    failureMessage: string,
-  ): Promise<void> {
-    try {
-      await this.browser.writeClipboardText(text);
-      toast.success(successMessage);
-    } catch (error) {
-      logger.error(failureMessage, error);
-      toast.error(failureMessage);
-    }
   }
 }

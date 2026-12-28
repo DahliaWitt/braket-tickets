@@ -17,6 +17,7 @@ import {
 } from '@/features/tickets/components/checkout-sidebar/tier-amount-slider';
 import {BraTicketTierOptionComponent} from '@ui/components/composites/ticket-tier-option/ticket-tier-option.component';
 import {type EditableEvent} from '@/core/models/event.types';
+import {formatUsdCentsFixed} from '@shared/pricing/pricing-summary';
 
 export interface BuyerPreviewTier {
   /** Draft key; the editor opens this tier when the card is clicked. */
@@ -26,11 +27,6 @@ export interface BuyerPreviewTier {
 
 /** Sold counts by saved tier id; a null count is not known yet. */
 export type BuyerPreviewTierStats = EditableEvent['ticketTierStats'];
-
-const USD = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-});
 
 /** Where the slider thumb sits at checkout's starting amount, as a percent. */
 export function startingThumbPercent(tier: TicketTierInput): number {
@@ -226,9 +222,7 @@ export class EventBuyerPreviewComponent {
     return this.formatCents(getTicketTierStartingCents(selected.tier.pricing));
   });
 
-  protected formatCents(cents: number): string {
-    return USD.format(cents / 100);
-  }
+  protected readonly formatCents = formatUsdCentsFixed;
 
   /** Screen-reader range for a pay-what-you-want tier, e.g. "buyers choose $25.00 to $100.00". */
   protected amountRangeText(tier: TicketTierInput): string {

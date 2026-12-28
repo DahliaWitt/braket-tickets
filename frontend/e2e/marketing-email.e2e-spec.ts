@@ -20,7 +20,7 @@ test.describe('Marketing Email Announcement', () => {
     const token = `e2e-unsub-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     const {userId} = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
+      api.testing.users_node.seedUserViaSignUp,
       {
         email: `unsub-${Date.now()}@test.com`,
         password: 'TestPassword123!',

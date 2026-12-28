@@ -54,14 +54,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     trustLinkedCount: number;
     totalCount: number;
   };
-  let trustLinks: {
-    direction: 'outgoing' | 'incoming';
-    trustingOrganizerId: string;
-    trustedOrganizerId: string;
-    trustingOrganizerName: string;
-    trustedOrganizerName: string;
-    trustedMemberCount?: number;
-  }[];
+  let hasOutgoingTrustLinks: boolean;
   let announcementStatusQuery: () => Promise<typeof marketingStatus>;
 
   const createComponent = async ({
@@ -93,9 +86,12 @@ describe('MarketingAnnouncementCardComponent', () => {
         ) {
           void Promise.resolve().then(() => onData(recipientCount));
         } else if (
-          functionReferenceMatches(queryRef, api.communities.trust_links.list)
+          functionReferenceMatches(
+            queryRef,
+            api.communities.trust_links.hasOutgoing,
+          )
         ) {
-          void Promise.resolve().then(() => onData(trustLinks));
+          void Promise.resolve().then(() => onData(hasOutgoingTrustLinks));
         }
         return () => undefined;
       },
@@ -140,7 +136,7 @@ describe('MarketingAnnouncementCardComponent', () => {
       trustLinkedCount: 0,
       totalCount: 7,
     };
-    trustLinks = [];
+    hasOutgoingTrustLinks = false;
     announcementStatusQuery = () => Promise.resolve(marketingStatus);
   });
 
@@ -314,22 +310,13 @@ describe('MarketingAnnouncementCardComponent', () => {
 
   describe('audience scope', () => {
     it('hides the audience scope fieldset when no trust links exist', async () => {
-      trustLinks = [];
+      hasOutgoingTrustLinks = false;
       await createComponent();
       expect(await harness.hasAudienceScopeFieldset()).toBe(false);
     });
 
     it('shows the audience scope fieldset when trust links exist', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       await createComponent();
       expect(await harness.hasAudienceScopeFieldset()).toBe(true);
       expect(await harness.isCommunityRadioChecked()).toBe(true);
@@ -337,16 +324,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     });
 
     it('passes community_and_trusted audienceScope to scheduleAnnouncement when selected', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       recipientCount = {
         count: 10,
         cappedAt500: false,
@@ -371,16 +349,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     });
 
     it('shows recipient breakdown when scope is community_and_trusted and trustLinkedCount > 0', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       recipientCount = {
         count: 10,
         cappedAt500: false,
@@ -399,16 +368,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     });
 
     it('does not show recipient breakdown when scope is community', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       recipientCount = {
         count: 10,
         cappedAt500: false,
@@ -423,16 +383,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     });
 
     async function selectLargeAudience() {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
+      hasOutgoingTrustLinks = true;
       recipientCount = {
         count: 50,
         cappedAt500: false,

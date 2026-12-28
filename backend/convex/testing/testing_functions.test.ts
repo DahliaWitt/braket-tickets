@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {convexTest as baseConvexTest} from '../setup.testing';
 import {api} from '../_generated/api';
-import {authz, authzUserId} from '../lib/authz';
+import {authz, authzUserId, listDirectTrustedOrganizers} from '../lib/authz';
 
 const adapterFindOneMock = vi.hoisted(() => vi.fn());
 const adapterUpdateOneMock = vi.hoisted(() => vi.fn());
@@ -40,7 +40,7 @@ afterEach(async () => {
   }
 });
 
-describe('testing/users_node.seedUserAndGetTokens', () => {
+describe('testing/users_node.seedUserViaSignUp', () => {
   beforeEach(() => {
     process.env['IS_TEST'] = 'true';
     vi.restoreAllMocks();
@@ -61,7 +61,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
 
   it('returns the app user linked to the Better Auth identity', async () => {
     const t = convexTest();
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests the seeding helpers themselves; raw insert sets up pre-existing user to verify seedUserAndGetTokens linking */
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests the seeding helpers themselves; raw insert sets up pre-existing user to verify seedUserViaSignUp linking */
     const existingUserId = await t.run(async (ctx) =>
       ctx.db.insert('users', {
         email: 'seeded@example.com',
@@ -70,7 +70,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
     );
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+    const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'seeded@example.com',
       password: 'Password123!',
       name: 'Seeded User',
@@ -98,7 +98,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
 
   it('retries Better Auth user lookup before falling back to an email-only app user', async () => {
     const t = convexTest();
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests seeding helpers; raw insert verifies retry/lookup behavior of seedUserAndGetTokens */
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests seeding helpers; raw insert verifies retry/lookup behavior of seedUserViaSignUp */
     const existingUserId = await t.run(async (ctx) =>
       ctx.db.insert('users', {
         email: 'delayed@example.com',
@@ -115,7 +115,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
         emailVerified: false,
       });
 
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+    const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'delayed@example.com',
       password: 'Password123!',
       name: 'Delayed User',
@@ -149,7 +149,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
       ),
     );
 
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+    const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'existing-verified@example.com',
       password: 'Password123!',
       name: 'Existing Verified',
@@ -182,7 +182,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
       ),
     );
 
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+    const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'brand-new-unverified@example.com',
       password: 'Password123!',
       name: 'New Unverified',
@@ -327,16 +327,17 @@ describe('testing function seed projections', () => {
       expect(sharedEntry?.communityAccessSource).toBe('shared');
       expect(sharedEntry?.trustedViaOrganizerName).toBe('Anfangszeit');
 
-      const lot45OutboundTrustLink = await ctx.db
-        .query('organizer_trust_links')
-        .withIndex('by_trustingOrganizerId_and_trustedOrganizerId', (q) =>
-          q
-            .eq('trustingOrganizerId', result.communities.lot45Id)
-            .eq('trustedOrganizerId', result.communities.sisterCityId),
-        )
-        .unique();
+      const lot45OutboundTrustLinks = await listDirectTrustedOrganizers(
+        ctx,
+        result.communities.lot45Id,
+      );
 
-      expect(lot45OutboundTrustLink?._id).toBeTruthy();
+      expect(
+        lot45OutboundTrustLinks.some(
+          (relation) =>
+            relation.objectId === (result.communities.sisterCityId as string),
+        ),
+      ).toBe(true);
 
       const rooftopListening = await ctx.db.get(
         result.events.rooftopListeningId,

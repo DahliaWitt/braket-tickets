@@ -3,6 +3,13 @@ import {convexTest} from './setup.testing';
 import {api, internal} from './_generated/api';
 import type {Id} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
+import {readShardedMarketingEmailStats} from './lib/marketing_emails/stats_counter';
+import {
+  addMember,
+  authz,
+  countOrganizerMembers,
+  organizerScope,
+} from './lib/authz';
 import {
   COMMUNITY_TIER_DESCRIPTION,
   REGULAR_TIER_DESCRIPTION,
@@ -513,5 +520,338 @@ describe('checked-in counter migration', () => {
       {eventId},
     );
     expect(summary.checkedIn).toBe(3);
+  });
+});
+
+describe('backfillMarketingEmailShardedStats migration', () => {
+  it('dry-runs without committing, reconciles drifted sharded counters without double-counting, and is idempotent', async () => {
+    const t = convexTest();
+    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'marketing-mig-admin@example.com',
+      name: 'Marketing Migration Admin',
+      isRootAdmin: true,
+    })) as Id<'users'>;
+    const userA = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'marketing-mig-a@example.com',
+      name: 'Recipient A',
+    })) as Id<'users'>;
+    const userB = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'marketing-mig-b@example.com',
+      name: 'Recipient B',
+    })) as Id<'users'>;
+    const organizerId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Marketing Mig Community', status: 'published'},
+    )) as Id<'organizers'>;
+    const eventId = (await t.mutation(api.testing.events.seedEvent, {
+      title: 'Marketing Mig Event',
+      date: '2030-01-01',
+      price: 2000,
+      organizerId,
+      status: 'published',
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+    })) as Id<'events'>;
+
+    const sentAt = Date.now() - 10 * 60_000;
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails and marketingEmailDeliveries have no seed helpers; direct inserts are required to stage drifted delivery rows for reconciliation testing */
+    const {driftedEmailId, cleanZeroEmailId} = await t.run(async (ctx) => {
+      const driftedId = await ctx.db.insert('eventMarketingEmails', {
+        eventId,
+        adminId,
+        scheduledFor: sentAt,
+        status: 'sent',
+        recipientCount: 2,
+        sentAt,
+      });
+      await ctx.db.insert('marketingEmailDeliveries', {
+        eventMarketingEmailId: driftedId,
+        eventId,
+        organizerId,
+        userId: userA,
+        recipient: 'marketing-mig-a@example.com',
+        targetUrl: 'https://braket.gay/events/mig',
+        openToken: 'mig-open-a',
+        clickToken: 'mig-click-a',
+        sentAt,
+        openCount: 2,
+        clickCount: 1,
+        openedAt: sentAt + 1000,
+        clickedAt: sentAt + 2000,
+      });
+      await ctx.db.insert('marketingEmailDeliveries', {
+        eventMarketingEmailId: driftedId,
+        eventId,
+        organizerId,
+        userId: userB,
+        recipient: 'marketing-mig-b@example.com',
+        targetUrl: 'https://braket.gay/events/mig',
+        openToken: 'mig-open-b',
+        clickToken: 'mig-click-b',
+        sentAt,
+        openCount: 0,
+        clickCount: 0,
+      });
+
+      const cleanZeroId = await ctx.db.insert('eventMarketingEmails', {
+        eventId,
+        adminId,
+        scheduledFor: sentAt + 60 * 60_000,
+        status: 'scheduled',
+      });
+
+      return {
+        driftedEmailId: driftedId,
+        cleanZeroEmailId: cleanZeroId,
+      };
+    });
+    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+
+    // Live opens/clicks recorded in shardedCounter before reconciliation runs.
+    await t.run(async (ctx) => {
+      await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
+        token: 'mig-open-a',
+      });
+      await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
+        token: 'mig-open-b',
+      });
+      await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
+        token: 'mig-open-b',
+      });
+      await ctx.runMutation(internal.marketing.emails.recordDeliveryClick, {
+        token: 'mig-click-b',
+      });
+    });
+
+    // Dry run must roll back shardedCounter writes.
+    await expect(
+      t.mutation(internal.migrations.backfillMarketingEmailShardedStats, {
+        cursor: null,
+        dryRun: true,
+        batchSize: 100,
+        oneBatchOnly: true,
+      }),
+    ).rejects.toThrow(/Dry run/i);
+
+    const readShards = async () =>
+      t.run(async (ctx) => ({
+        drifted: await readShardedMarketingEmailStats(ctx, driftedEmailId),
+        cleanZero: await readShardedMarketingEmailStats(ctx, cleanZeroEmailId),
+      }));
+
+    expect((await readShards()).drifted).toEqual({
+      totalOpenCount: 3,
+      uniqueOpenCount: 1,
+      totalClickCount: 1,
+      uniqueClickCount: 1,
+    });
+
+    // Real run reconciles sharded counters to exact delivery totals without double-counting.
+    await runBackfill(
+      t,
+      internal.migrations.backfillMarketingEmailShardedStats,
+    );
+
+    const afterFirstRun = await readShards();
+    expect(afterFirstRun.drifted).toEqual({
+      totalOpenCount: 5,
+      uniqueOpenCount: 2,
+      totalClickCount: 2,
+      uniqueClickCount: 2,
+    });
+    expect(afterFirstRun.cleanZero).toEqual({
+      totalOpenCount: 0,
+      uniqueOpenCount: 0,
+      totalClickCount: 0,
+      uniqueClickCount: 0,
+    });
+
+    // Second run is a no-op.
+    await runBackfill(
+      t,
+      internal.migrations.backfillMarketingEmailShardedStats,
+    );
+    expect(await readShards()).toEqual(afterFirstRun);
+  });
+});
+
+describe('magic link attribution migrations', () => {
+  it('fills in redemption communities and corrects only the wrong member labels', async () => {
+    const t = convexTest();
+    const createUser = async (name: string) =>
+      (await t.mutation(api.testing.users.createUserDirectly, {
+        email: `${name}@example.com`,
+        name,
+      })) as Id<'users'>;
+    const createCommunity = async (name: string) =>
+      (await t.mutation(api.testing.communities.seedOrganizer, {
+        name,
+      })) as Id<'organizers'>;
+
+    const usedThisCommunitysLink = await createUser('used-this-link');
+    const usedAnotherCommunitysLink = await createUser('used-another-link');
+    const community = await createCommunity('Attributed Community');
+    const otherCommunity = await createCommunity('Other Community');
+
+    for (const userId of [usedThisCommunitysLink, usedAnotherCommunitysLink]) {
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId,
+        organizerId: community,
+        grantedBy: userId,
+      });
+    }
+    const seedOldRedemption = async (
+      userId: Id<'users'>,
+      organizerId: Id<'organizers'>,
+    ) => {
+      const {linkId} = await t.mutation(api.testing.magic_links.seedMagicLink, {
+        createdBy: userId,
+        organizerId,
+      });
+      return await t.mutation(
+        api.testing.magic_links.seedRedemptionWithoutOrganizer,
+        {magicLinkId: linkId, userId},
+      );
+    };
+    const redemptionHere = await seedOldRedemption(
+      usedThisCommunitysLink,
+      community,
+    );
+    const redemptionElsewhere = await seedOldRedemption(
+      usedAnotherCommunitysLink,
+      otherCommunity,
+    );
+
+    const readState = async () =>
+      await t.run(async (ctx) => {
+        const readLabel = async (userId: Id<'users'>) =>
+          (
+            await ctx.db
+              .query('organizer_user_directory')
+              .withIndex('by_organizer_and_user', (q) =>
+                q.eq('organizerId', community).eq('userId', userId),
+              )
+              .unique()
+          )?.communityAccessSource;
+        const readCommunity = async (id: Id<'magic_link_redemption_log'>) =>
+          (await ctx.db.get('magic_link_redemption_log', id))?.organizerId ??
+          null;
+        return {
+          redemptionHere: await readCommunity(redemptionHere),
+          redemptionElsewhere: await readCommunity(redemptionElsewhere),
+          labelForThisLink: await readLabel(usedThisCommunitysLink),
+          labelForOtherLink: await readLabel(usedAnotherCommunitysLink),
+        };
+      });
+    const beforeMigration = {
+      redemptionHere: null,
+      redemptionElsewhere: null,
+      labelForThisLink: 'direct_member',
+      labelForOtherLink: 'direct_member',
+    };
+    const afterMigration = {
+      redemptionHere: community,
+      redemptionElsewhere: otherCommunity,
+      labelForThisLink: 'magic_link',
+      labelForOtherLink: 'direct_member',
+    };
+    expect(await readState()).toEqual(beforeMigration);
+
+    const attributionMigrations = [
+      internal.migrations.backfillMagicLinkRedemptionOrganizers,
+      internal.migrations.repairMagicLinkDirectoryLabels,
+    ];
+    for (const migration of attributionMigrations) {
+      await expect(
+        t.mutation(migration, {
+          cursor: null,
+          dryRun: true,
+          batchSize: 100,
+          oneBatchOnly: true,
+        }),
+      ).rejects.toThrow('DRY RUN');
+    }
+    expect(await readState()).toEqual(beforeMigration);
+
+    for (const migration of attributionMigrations) {
+      await runBackfill(t, migration);
+    }
+    expect(await readState()).toEqual(afterMigration);
+
+    for (const migration of attributionMigrations) {
+      await runBackfill(t, migration);
+    }
+    expect(await readState()).toEqual(afterMigration);
+  });
+});
+
+describe('backfillOrganizerMemberCounts migration', () => {
+  it('dry-runs without committing, reconciles drifted member counts from authz, and is idempotent', async () => {
+    const t = convexTest();
+    const driftedOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Drifted Count Community'},
+    )) as Id<'organizers'>;
+    const emptyOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Empty Count Community'},
+    )) as Id<'organizers'>;
+    const [userA, userB, userC] = (await Promise.all([
+      t.mutation(api.testing.users.createUserDirectly, {
+        email: 'member-count-a@example.com',
+        name: 'Count A',
+      }),
+      t.mutation(api.testing.users.createUserDirectly, {
+        email: 'member-count-b@example.com',
+        name: 'Count B',
+      }),
+      t.mutation(api.testing.users.createUserDirectly, {
+        email: 'member-count-c@example.com',
+        name: 'Count C',
+      }),
+    ])) as [Id<'users'>, Id<'users'>, Id<'users'>];
+
+    // Stage 2 legacy members directly in authz (bypassing the sharded counter)
+    // and 1 live member through addMember so the counter starts drifted at 1.
+    await t.run(async (ctx) => {
+      await authz.assignRole(
+        ctx,
+        userA,
+        'member',
+        organizerScope(driftedOrgId),
+      );
+      await authz.assignRole(
+        ctx,
+        userB,
+        'member',
+        organizerScope(driftedOrgId),
+      );
+      await addMember(ctx, userC, driftedOrgId);
+    });
+
+    const readCounts = () =>
+      t.run(async (ctx) => ({
+        drifted: await countOrganizerMembers(ctx, driftedOrgId),
+        empty: await countOrganizerMembers(ctx, emptyOrgId),
+      }));
+
+    expect(await readCounts()).toEqual({drifted: 1, empty: 0});
+
+    await expect(
+      t.mutation(internal.migrations.backfillOrganizerMemberCounts, {
+        cursor: null,
+        dryRun: true,
+        batchSize: 100,
+        oneBatchOnly: true,
+      }),
+    ).rejects.toThrow(/Dry run/i);
+    expect(await readCounts()).toEqual({drifted: 1, empty: 0});
+
+    await runBackfill(t, internal.migrations.backfillOrganizerMemberCounts);
+    expect(await readCounts()).toEqual({drifted: 3, empty: 0});
+
+    // Second run is a no-op.
+    await runBackfill(t, internal.migrations.backfillOrganizerMemberCounts);
+    expect(await readCounts()).toEqual({drifted: 3, empty: 0});
   });
 });

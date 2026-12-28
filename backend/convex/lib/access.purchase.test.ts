@@ -10,7 +10,6 @@ import {convexTest} from '../setup.testing';
 import {
   addMember,
   addTrustLink,
-  AUTHZ_RELATION_QUERY_CAP,
   authz,
   authzUserId,
   organizerScope,
@@ -23,6 +22,7 @@ import {USER_PERMISSIONS_SNAPSHOT_CAP} from './access/permissions';
 import {
   canPurchaseEvent,
   INVERTED_TRUST_MAX_DIRECT_ORGS,
+  INVERTED_TRUST_MAX_INCOMING_LINKS,
   requireEventPurchase,
   resolvePurchaseAccessForUser,
 } from './access/purchase';
@@ -628,7 +628,7 @@ describe('QueryCtx permission snapshot, inverted trust lookup, and MutationCtx f
     expect(canSpy).toHaveBeenCalledTimes(0);
   });
 
-  it('falls back cleanly when getUserPermissions or getObjectRelations hits the 1000-row cap', async () => {
+  it('falls back cleanly when getUserPermissions hits its cap or inverted trust spans multiple pages', async () => {
     const t = convexTest();
     const hostOrg = await createOrganizer(t, 'Host Org', {withVetting: true});
     const trustedOrg = await createOrganizer(t, 'Trusted Org', {
@@ -641,7 +641,7 @@ describe('QueryCtx permission snapshot, inverted trust lookup, and MutationCtx f
     await assignMember(t, memberId, trustedOrg);
     await assignRootAdmin(t, rootId);
 
-    // 1. Inverted getObjectRelations truncation falls back to forward getSubjectRelations (0 authz.can).
+    // 1. Multi-page inverted listObjectRelations falls back to forward listSubjectRelations (0 authz.can).
     const canSpy = vi.spyOn(authz, 'can');
     const relationCapResult = await t.query(async (ctx) => {
       const originalRunQuery = ctx.runQuery.bind(ctx);
@@ -657,14 +657,20 @@ describe('QueryCtx permission snapshot, inverted trust lookup, and MutationCtx f
           'objectType' in args
         ) {
           intercepted += 1;
-          return Promise.resolve(
-            Array.from({length: AUTHZ_RELATION_QUERY_CAP}, (_, i) => ({
-              _id: `rel_${i}`,
-              subjectType: 'organizer',
-              subjectId: `dummy_org_${i}`,
-              relation: 'trusts',
-            })),
-          );
+          return Promise.resolve({
+            page: Array.from(
+              {length: INVERTED_TRUST_MAX_INCOMING_LINKS},
+              (_, i) => ({
+                _id: `rel_${i}`,
+                subjectType: 'organizer',
+                subjectId: `dummy_org_${i}`,
+                relation: 'trusts',
+                createdAt: 0,
+              }),
+            ),
+            isDone: false,
+            continueCursor: 'next_page',
+          });
         }
         return originalRunQuery(funcRef, args);
       }) as typeof ctx.runQuery);

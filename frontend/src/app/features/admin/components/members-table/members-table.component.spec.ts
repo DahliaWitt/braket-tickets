@@ -395,11 +395,7 @@ describe('AdminMembersTableComponent', () => {
 
     // When member has an application, only appsService.revoke is called
     // (it handles both application status and user flags atomically)
-    expect(mockAppsService.revoke).toHaveBeenCalledWith(
-      'a2',
-      'admin1',
-      undefined,
-    );
+    expect(mockAppsService.revoke).toHaveBeenCalledWith('a2', undefined);
     expect(mockMembersService.revokeMembership).not.toHaveBeenCalled();
     expect(toastSuccessSpy).toHaveBeenCalledWith('membership revoked');
   });
@@ -417,7 +413,6 @@ describe('AdminMembersTableComponent', () => {
 
     expect(mockAppsService.revoke).toHaveBeenCalledWith(
       'a2',
-      'admin1',
       'Violated community guidelines',
     );
   });
@@ -493,7 +488,7 @@ describe('AdminMembersTableComponent', () => {
 
   it('should approve application', async () => {
     await component.updateAppStatus(mockMember, 'approved');
-    expect(mockAppsService.approve).toHaveBeenCalledWith('a1', 'u1', 'admin1');
+    expect(mockAppsService.approve).toHaveBeenCalledWith('a1');
     expect(toastSuccessSpy).toHaveBeenCalledWith(
       expect.stringMatching(/approved/i),
     );
@@ -542,11 +537,7 @@ describe('AdminMembersTableComponent', () => {
       reasonLabel: 'Deny reason',
       placeholder: expect.stringMatching(/optional/i) as string,
     });
-    expect(mockAppsService.reject).toHaveBeenCalledWith(
-      'a1',
-      'admin1',
-      'Not eligible',
-    );
+    expect(mockAppsService.reject).toHaveBeenCalledWith('a1', 'Not eligible');
     expect(toastSuccessSpy).toHaveBeenCalledWith(
       expect.stringMatching(/rejected/i),
     );

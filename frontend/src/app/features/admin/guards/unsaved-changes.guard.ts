@@ -7,6 +7,24 @@ export interface HasUnsavedChanges {
   isDirty: () => boolean;
 }
 
+export function confirmDiscardUnsavedChanges(
+  dialogService: BraAlertDialogService,
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    dialogService.confirm({
+      zTitle: 'Unsaved Changes',
+      zDescription:
+        'You have unsaved changes that will be lost. Are you sure you want to leave?',
+      zOkText: 'Discard Changes',
+      zCancelText: 'Keep Editing',
+      zOkDestructive: true,
+      zMaskClosable: false,
+      zOnOk: () => resolve(true),
+      zOnCancel: () => resolve(false),
+    });
+  });
+}
+
 /**
  * Prompts the user to confirm navigation when a component has unsaved changes.
  * Uses BraAlertDialogService to stay consistent with the app's theme
@@ -27,19 +45,5 @@ export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (
     return true;
   }
 
-  const dialogService = inject(BraAlertDialogService);
-
-  return new Promise<boolean>((resolve) => {
-    dialogService.confirm({
-      zTitle: 'Unsaved Changes',
-      zDescription:
-        'You have unsaved changes that will be lost. Are you sure you want to leave?',
-      zOkText: 'Discard Changes',
-      zCancelText: 'Keep Editing',
-      zOkDestructive: true,
-      zMaskClosable: false,
-      zOnOk: () => resolve(true),
-      zOnCancel: () => resolve(false),
-    });
-  });
+  return confirmDiscardUnsavedChanges(inject(BraAlertDialogService));
 };

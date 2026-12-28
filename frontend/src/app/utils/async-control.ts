@@ -1,5 +1,4 @@
-import {ConvexError} from 'convex/values';
-import {isRecord} from '@shared/type-guards';
+import {getConvexErrorData} from '@/core/utils/error-message.utils';
 
 async function sleep(ms: number): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -17,11 +16,11 @@ export function isNonRetryableReadError(error: unknown): boolean {
   // Production Convex redacts every function error message to "Server Error",
   // so the message checks below only work against dev deployments. The
   // structured payload on `error.data` survives redaction.
+  const data = getConvexErrorData(error);
   if (
-    error instanceof ConvexError &&
-    isRecord(error.data) &&
-    typeof error.data['code'] === 'string' &&
-    NON_RETRYABLE_CONVEX_ERROR_CODES.has(error.data['code'])
+    data &&
+    typeof data['code'] === 'string' &&
+    NON_RETRYABLE_CONVEX_ERROR_CODES.has(data['code'])
   ) {
     return true;
   }

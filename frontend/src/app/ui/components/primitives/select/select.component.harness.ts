@@ -3,11 +3,21 @@ import {
   ListboxHarness,
   type ListboxOptionHarness,
 } from '@angular/aria/listbox/testing';
-import {ComponentHarness} from '@angular/cdk/testing';
+import {
+  type BaseHarnessFilters,
+  ComponentHarness,
+  HarnessPredicate,
+} from '@angular/cdk/testing';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 
 export class ZardSelectComponentHarness extends ComponentHarness {
   static hostSelector = 'z-select';
+
+  static with(
+    options: BaseHarnessFilters,
+  ): HarnessPredicate<ZardSelectComponentHarness> {
+    return new HarnessPredicate(ZardSelectComponentHarness, options);
+  }
 
   private readonly combobox = this.locatorFor(ComboboxHarness);
 

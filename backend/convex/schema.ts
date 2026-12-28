@@ -534,6 +534,10 @@ const schemaTables = {
   })
     .index('by_status', ['status'])
     .index('by_organizer_status', ['organizerId', 'status'])
+    // Required for userId + _creationTime ordering (e.g. getMyApplication's
+    // `.order('desc').first()`); `by_user_status` sorts by status before
+    // _creationTime. Valid exception per Convex best-practices.mdx#check-for-redundant-indexes.
+    .index('by_user', ['userId'])
     .index('by_user_status', ['userId', 'status'])
     .index('by_user_and_organizer', ['userId', 'organizerId'])
     .index('by_user_and_organizer_and_status', [
@@ -597,25 +601,6 @@ const schemaTables = {
     continueCursor: v.optional(v.string()),
     restartRequested: v.optional(v.boolean()),
   }).index('by_organizer_and_user', ['organizerId', 'userId']),
-
-  /**
-   * Derived trust-link edges used for bounded pagination over incoming and
-   * outgoing organizer trust relationships.
-   *
-   * Read model only. Authz tuples remain the source of truth.
-   */
-  organizer_trust_links: defineTable({
-    trustingOrganizerId: v.id('organizers'),
-    trustedOrganizerId: v.id('organizers'),
-  })
-    .index('by_trustingOrganizerId_and_trustedOrganizerId', [
-      'trustingOrganizerId',
-      'trustedOrganizerId',
-    ])
-    .index('by_trustedOrganizerId_and_trustingOrganizerId', [
-      'trustedOrganizerId',
-      'trustingOrganizerId',
-    ]),
 
   /**
    * Admin notification preferences for community admins.
@@ -1357,10 +1342,17 @@ const schemaTables = {
      * Absent on user redemptions and on guest rows written before this field.
      */
     guestEmailLower: v.optional(v.string()),
+    /**
+     * Community of the redeemed link, copied so `by_user_and_organizer` can
+     * answer "has this user redeemed a link for this community?" exactly. A
+     * link's community never changes. Absent on rows written before this field
+     * until `migrations:backfillMagicLinkRedemptionOrganizers` runs.
+     */
+    organizerId: v.optional(v.id('organizers')),
     redeemedAt: v.number(),
   })
     .index('by_magicLink', ['magicLinkId'])
-    .index('by_user', ['userId'])
+    .index('by_user_and_organizer', ['userId', 'organizerId'])
     .index('by_magicLink_user', ['magicLinkId', 'userId'])
     .index('by_magicLink_guest', ['magicLinkId', 'guestSessionId'])
     .index('by_magicLink_guestEmail', ['magicLinkId', 'guestEmailLower'])
@@ -1517,10 +1509,6 @@ const schemaTables = {
     schedulerJobId: v.optional(v.id('_scheduled_functions')),
     recipientCount: v.optional(v.number()), // set at send time only
     sentAt: v.optional(v.number()),
-    totalOpenCount: v.optional(v.number()),
-    uniqueOpenCount: v.optional(v.number()),
-    totalClickCount: v.optional(v.number()),
-    uniqueClickCount: v.optional(v.number()),
     audienceScope: v.optional(audienceScopeValidator),
   })
     .index('by_event', ['eventId'])

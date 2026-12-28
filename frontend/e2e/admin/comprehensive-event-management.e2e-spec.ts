@@ -301,9 +301,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         month: 'long',
         day: 'numeric',
       });
-      await adminPage
-        .getByRole('button', {name: dateName, exact: false})
-        .click();
+      await adminPage.getByRole('gridcell', {name: dateName}).click();
 
       // Save as draft. Under heavy load the create mutation can fail once with a
       // transient server error, so retry the submit/redirect sequence before failing.
@@ -512,14 +510,14 @@ test.describe('Comprehensive Admin Event Management', () => {
       ];
 
       // Determine which guest-row container is visible for this viewport.
-      // Desktop uses <tr> inside "hidden md:block", mobile uses <z-card> inside "md:hidden".
+      // Desktop renders <tr> and mobile renders <z-card> for guest-row.
       // Playwright's CSS :visible pseudo-selector doesn't reliably filter responsive layouts,
-      // so we detect the viewport width and pick the correct container selector.
+      // so we detect the viewport width and pick the matching row element.
       const viewport = adminPage.viewportSize();
       const isMobile = (viewport?.width ?? 0) < 768;
       const guestRowSelector = isMobile
-        ? 'div.md\\:hidden z-card[data-testid="guest-row"]'
-        : 'div.hidden.md\\:block tr[data-testid="guest-row"]';
+        ? 'z-card[data-testid="guest-row"]'
+        : 'tr[data-testid="guest-row"]';
 
       for (const guest of guests) {
         await adminPage.click('[data-testid="add-guest-button"]');
@@ -645,8 +643,8 @@ test.describe('Comprehensive Admin Event Management', () => {
       const viewport = adminPage.viewportSize();
       const isMobile = (viewport?.width ?? 0) < 768;
       const guestRowSelector = isMobile
-        ? 'div.md\\:hidden z-card[data-testid="guest-row"]'
-        : 'div.hidden.md\\:block tr[data-testid="guest-row"]';
+        ? 'z-card[data-testid="guest-row"]'
+        : 'tr[data-testid="guest-row"]';
       const guestRow = adminPage
         .locator(guestRowSelector)
         .filter({hasText: 'Blob Download Guest'})
