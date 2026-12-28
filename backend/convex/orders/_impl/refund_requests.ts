@@ -427,7 +427,8 @@ async function applyPaidRequest(
   refund: StripeRefundSnapshot,
 ): Promise<void> {
   const balance = balanceFields(refund);
-  switch (request.kind) {
+  // A released order has no tickets to cancel, only money to count.
+  switch (order.state === 'completed' ? request.kind : 'late_payment') {
     case 'admin': {
       const financial = await loadOrderFinancial(ctx.db, order._id);
       await applyExternalRefundHandler(ctx, {
@@ -436,7 +437,10 @@ async function applyPaidRequest(
           (financial?.refundedAmountCents ?? 0) + request.amountCents,
         stripeRefundId: refund.stripeRefundId,
         ledgerRefundAmountCents: request.amountCents,
-        ticketIdsToRefund: request.ticketIds,
+        // Nobody chose tickets for a refund made in Stripe's dashboard, so
+        // cancel as many as the money covers.
+        ticketIdsToRefund:
+          request.ticketIds.length > 0 ? request.ticketIds : undefined,
         refundedBy: request.requestedBy,
         auditAction: request.auditAction,
         auditSource: request.auditSource,
@@ -642,16 +646,6 @@ export async function syncStripeRefundsHandler(
     });
     const request = await findRequestForRefund(ctx, requests, refund, recorded);
     if (request) {
-      const needsTicketsChosen =
-        request.kind === 'admin' &&
-        request.ticketIds.length === 0 &&
-        request.status === 'pending' &&
-        refund.status === 'succeeded';
-      if (needsTicketsChosen) {
-        await setStatus(ctx, request, 'succeeded');
-        external.push(refund);
-        continue;
-      }
       await settleRequest(ctx, order, request, refund);
       appliedRefundIds.add(refund.stripeRefundId);
     } else if (refund.status === 'succeeded') {
@@ -793,11 +787,14 @@ export async function closeFailedRefundHandler(
     note: args.note,
   });
   if (request.kind === 'admin') {
-    // The money is recorded above, so this only cancels the refund's tickets.
+    // The money is recorded above, so this only cancels tickets: the ones the
+    // refund was for, or as many as the money covers if nobody chose any.
+    const financial = await loadOrderFinancial(ctx.db, order._id);
     await applyExternalRefundHandler(ctx, {
       orderId: order._id,
-      refundedAmountCents: 0,
-      ticketIdsToRefund: request.ticketIds,
+      refundedAmountCents: financial?.refundedAmountCents ?? 0,
+      ticketIdsToRefund:
+        request.ticketIds.length > 0 ? request.ticketIds : undefined,
     });
   }
   if (request.listingId) {
