@@ -1,4 +1,10 @@
-import {ChangeDetectionStrategy, Component} from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+} from '@angular/core';
+import {Router} from '@angular/router';
 import {CardListSkeletonComponent} from '@/features/admin/components/card-list-skeleton/card-list-skeleton.component';
 import {DashboardShellComponent} from '@ui/components/composites/dashboard-shell/dashboard-shell.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
@@ -17,7 +23,11 @@ import {COMMUNITY_ADMIN_TABS} from './community-admin-tabs';
     ZardSkeletonComponent,
   ],
   template: `
-    <app-dashboard-shell [showDefaultTitle]="false" [tabs]="tabs">
+    <app-dashboard-shell
+      [showDefaultTitle]="false"
+      [tabs]="tabs"
+      [tabQueryParams]="tabQueryParams()"
+    >
       <div dashboardHeader class="flex min-w-0 flex-col gap-4">
         <p
           class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
@@ -34,5 +44,11 @@ import {COMMUNITY_ADMIN_TABS} from './community-admin-tabs';
   `,
 })
 export class CommunityAdminSkeletonComponent {
+  private readonly router = inject(Router);
   protected readonly tabs = COMMUNITY_ADMIN_TABS;
+
+  /** Keeps `?community=` when someone picks a tab before the page arrives. */
+  protected readonly tabQueryParams = computed(
+    () => this.router.currentNavigation()?.extractedUrl.queryParams ?? null,
+  );
 }
