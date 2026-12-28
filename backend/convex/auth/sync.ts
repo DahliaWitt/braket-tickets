@@ -29,7 +29,7 @@ export const syncUser = internalMutation({
 
 export const backfillAuthUserLinks = internalMutation({
   args: {
-    cursor: v.optional(v.union(v.string(), v.null())),
+    cursor: v.optional(v.nullable(v.string())),
     actorUserId: v.optional(v.id('users')),
   },
   returns: v.object({
@@ -37,7 +37,7 @@ export const backfillAuthUserLinks = internalMutation({
     linked: v.number(),
     skipped: v.number(),
     collisions: v.number(),
-    continueCursor: v.union(v.string(), v.null()),
+    continueCursor: v.nullable(v.string()),
     isDone: v.boolean(),
     collisionSample: v.array(v.string()),
   }),

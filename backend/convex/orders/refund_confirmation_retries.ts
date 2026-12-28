@@ -79,7 +79,7 @@ const CLEANUP_BATCH_SIZE = 100;
  */
 export const cleanupExhaustedRefundConfirmations = internalMutation({
   args: {
-    cursor: v.optional(v.union(v.string(), v.null())),
+    cursor: v.optional(v.nullable(v.string())),
     // Set by the first (cron) run and carried through every continuation.
     // A pagination cursor is only valid against the exact index range it
     // came from, so recomputing the cutoff from each run's own clock would

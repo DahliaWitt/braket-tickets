@@ -501,7 +501,7 @@ export const seedLegacyPricedEvent = testingMutation({
  */
 export const getEvent = testingQuery({
   args: {eventId: v.id('events')},
-  returns: v.union(canonicalEventDocValidator, v.null()),
+  returns: v.nullable(canonicalEventDocValidator),
   handler: async ({db}, {eventId}) => {
     const event = await db.get('events', eventId);
     return event ? toEventDocShape(event) : null;

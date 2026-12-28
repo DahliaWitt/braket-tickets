@@ -29,13 +29,13 @@ export const submit = mutation({
 
 export const getMyApplication = query({
   args: {},
-  returns: v.union(applicationDocValidator, v.null()),
+  returns: v.nullable(applicationDocValidator),
   handler: getMyApplicationHandler,
 });
 
 export const getMyApplicationForOrganizer = query({
   args: {organizerId: v.id('organizers')},
-  returns: v.union(applicationDocValidator, v.null()),
+  returns: v.nullable(applicationDocValidator),
   handler: getMyApplicationForOrganizerHandler,
 });
 
