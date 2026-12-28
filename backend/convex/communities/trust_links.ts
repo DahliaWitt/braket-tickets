@@ -26,7 +26,7 @@ const trustLinkRowValidator = v.object({
 const trustResolutionValidator = v.object({
   trusted: v.boolean(),
   source: v.union(v.literal('direct'), v.literal('shared'), v.null()),
-  via: v.union(v.object({_id: v.id('organizers'), name: v.string()}), v.null()),
+  via: v.nullable(v.object({_id: v.id('organizers'), name: v.string()})),
 });
 
 const userApprovalValidator = v.object({

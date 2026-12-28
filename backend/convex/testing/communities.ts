@@ -176,7 +176,7 @@ export const seedOrganizer = testingMutation({
     description: v.optional(v.string()),
     website: v.optional(v.string()),
     codeOfConduct: v.optional(v.string()),
-    logoStorageId: v.optional(v.union(v.id('_storage'), v.null())),
+    logoStorageId: v.optional(v.nullable(v.id('_storage'))),
   },
   returns: v.id('organizers'),
   handler: async (ctx, args) => {

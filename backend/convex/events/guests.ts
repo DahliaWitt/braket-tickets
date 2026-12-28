@@ -77,7 +77,7 @@ export const listByEvent = query({
 
 export const getInternal = internalQuery({
   args: {id: v.id('guests')},
-  returns: v.union(guestValidator, v.null()),
+  returns: v.nullable(guestValidator),
   handler: getInternalImpl,
 });
 

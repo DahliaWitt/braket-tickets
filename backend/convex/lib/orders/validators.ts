@@ -133,7 +133,7 @@ export const checkoutSessionResultValidator = v.object({
    * `loadStripe(publishableKey, {stripeAccount})` so Elements resolves on
    * the correct account.
    */
-  connectedAccountId: v.union(v.string(), v.null()),
+  connectedAccountId: v.nullable(v.string()),
 });
 
 export const checkoutSessionBindResultValidator = v.object({
@@ -142,7 +142,7 @@ export const checkoutSessionBindResultValidator = v.object({
   clientSecret: v.string(),
   stripeCheckoutSessionId: v.string(),
   expiresAt: v.number(),
-  connectedAccountId: v.union(v.string(), v.null()),
+  connectedAccountId: v.nullable(v.string()),
 });
 
 export const beginCheckoutSessionCreationResultValidator = v.union(
@@ -150,13 +150,13 @@ export const beginCheckoutSessionCreationResultValidator = v.union(
     kind: v.literal('bound'),
     stripeCheckoutSessionId: v.string(),
     expiresAt: v.number(),
-    connectedAccountId: v.union(v.string(), v.null()),
+    connectedAccountId: v.nullable(v.string()),
   }),
   v.object({
     kind: v.literal('create'),
     request: stripeCheckoutSessionRequestValidator,
     expiresAt: v.number(),
-    connectedAccountId: v.union(v.string(), v.null()),
+    connectedAccountId: v.nullable(v.string()),
   }),
 );
 
@@ -185,10 +185,7 @@ export const ticketOrderSummaryValidator = v.object({
 
 export const listMyOrdersValidator = v.array(ticketOrderSummaryValidator);
 
-export const orderDisputeStatusValidator = v.union(
-  disputeStatusValidator,
-  v.null(),
-);
+export const orderDisputeStatusValidator = v.nullable(disputeStatusValidator);
 
 export const latestPaidOrderValidator = v.object({
   orderId: v.id('ticket_orders'),
