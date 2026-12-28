@@ -21,7 +21,6 @@ export interface EventCardData {
   endDate?: string;
   location?: string;
   totalTickets: number;
-  soldCount?: number;
   isSoldOut?: boolean;
   ticketSalesStatus?: TicketSalesStatus;
   visibility?: EventVisibility;

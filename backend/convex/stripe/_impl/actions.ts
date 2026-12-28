@@ -35,6 +35,10 @@ import {throwPaymentAppError} from '../../lib/payment_errors';
 import {assertPaidOrderMinAmount} from '../../lib/payments/pricing';
 import {isTestEnvironment, isUnitTestRuntime} from '../../lib/environment';
 import {resolveSiteUrl} from '../../lib/site_url';
+import {
+  MAX_REFUND_METADATA_TICKETS,
+  REFUND_TICKETS_METADATA_KEY,
+} from '../../lib/payments/refunds';
 import {summarizeStripeError} from '../../lib/stripe';
 import {
   extractOrderIdFromCheckoutSession,
@@ -1051,6 +1055,7 @@ export async function processStripeRefundImpl(
     idempotencyKey: string;
     connectedAccountId?: string;
     refundApplicationFee?: boolean;
+    ticketIds?: Id<'tickets'>[];
   },
 ): Promise<{
   success: boolean;
@@ -1077,6 +1082,15 @@ export async function processStripeRefundImpl(
     expand: ['balance_transaction'],
     ...(args.reason ? {reason: 'requested_by_customer' as const} : {}),
     ...(args.refundApplicationFee ? {refund_application_fee: true} : {}),
+    ...(args.ticketIds?.length
+      ? {
+          metadata: {
+            [REFUND_TICKETS_METADATA_KEY]: args.ticketIds
+              .slice(0, MAX_REFUND_METADATA_TICKETS)
+              .join(','),
+          },
+        }
+      : {}),
   };
   const requestOptions: Stripe.RequestOptions = {
     idempotencyKey: args.idempotencyKey,

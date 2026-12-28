@@ -17,13 +17,13 @@ import {
 
 export const getAdmin = query({
   args: {id: v.id('organizers')},
-  returns: v.union(communityAdminDocValidator, v.null()),
+  returns: v.nullable(communityAdminDocValidator),
   handler: async (ctx, args) => getAdminCommunity(ctx, args),
 });
 
 export const getAdminBySlugOrId = query({
   args: {slugOrId: v.string()},
-  returns: v.union(communityAdminDocValidator, v.null()),
+  returns: v.nullable(communityAdminDocValidator),
   handler: async (ctx, args) => getAdminCommunityBySlugOrId(ctx, args),
 });
 
@@ -49,14 +49,14 @@ export const update = mutation({
     name: v.optional(v.string()),
     // `null` explicitly clears these optional fields (an omitted key means
     // "leave unchanged" and cannot express a clear across the wire).
-    email: v.optional(v.union(v.string(), v.null())),
-    contactInfo: v.optional(v.union(v.string(), v.null())),
+    email: v.optional(v.nullable(v.string())),
+    contactInfo: v.optional(v.nullable(v.string())),
     vettingQuestions: v.optional(v.array(vettingQuestionValidator)),
     status: communityPublicationStatusValidator,
-    description: v.optional(v.union(v.string(), v.null())),
-    website: v.optional(v.union(v.string(), v.null())),
+    description: v.optional(v.nullable(v.string())),
+    website: v.optional(v.nullable(v.string())),
     isPublicDirectory: v.optional(v.boolean()),
-    logoStorageId: v.optional(v.union(v.id('_storage'), v.null())),
+    logoStorageId: v.optional(v.nullable(v.id('_storage'))),
     // slug is intentionally NOT clearable: it is the community's public URL key
     // (organizers.by_slug drives public pages, the directory, and event
     // lookups) and create always assigns one. A blank slug is a no-op, not a
@@ -76,7 +76,7 @@ export const remove = mutation({
 
 export const getInternal = internalQuery({
   args: {id: v.id('organizers')},
-  returns: v.union(organizerDocValidator, v.null()),
+  returns: v.nullable(organizerDocValidator),
   handler: async (ctx, args) => {
     return await ctx.db.get('organizers', args.id);
   },

@@ -5,7 +5,7 @@ export class ZardCheckboxHarness extends ComponentHarness {
 
   private getInput = this.locatorFor('input[type="checkbox"]');
   private getLabelContainer = this.locatorFor('label');
-  private getLabelTextElement = this.locatorFor('span');
+  private getLabelTextElement = this.locatorFor('label > span:last-child');
 
   async isChecked(): Promise<boolean> {
     const input = await this.getInput();

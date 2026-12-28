@@ -1,3 +1,11 @@
+import {
+  DEFAULT_SOURCE_LABEL,
+  MAX_IMPORTED_LABEL_LENGTH,
+  MAX_IMPORTED_PURCHASE_DATE_LENGTH,
+  MAX_IMPORT_BATCH_SIZE,
+  normalizeExternalRefKey,
+  trimmedOrUndefined,
+} from '@shared/domain/import-rules';
 import {internal} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
@@ -9,32 +17,24 @@ import {
 import {requireUser} from '../../lib/auth_identity';
 import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {batchGetDocuments} from '../../lib/batch_utils';
 import {throwNotFound} from '../../lib/errors';
 import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
+import {normalizeEmailOrNull} from '../../lib/validation';
 import {
-  MAX_IMPORTED_EMAIL_LENGTH,
-  MAX_IMPORTED_LABEL_LENGTH,
-  MAX_IMPORTED_NAME_LENGTH,
-  MAX_IMPORTED_PURCHASE_DATE_LENGTH,
-  emailHasAtSign,
-  normalizeEmailOrNull,
-} from '../../lib/validation';
-import {
-  MAX_IMPORT_BATCH_SIZE,
   MAX_IMPORTED_ENTRIES_PER_EVENT,
   assertBatchSizeWithinCap,
   assertEventImportCapNotExceeded,
   findExistingImportBatch,
   insertImportBatch,
-  normalizeExternalRefKey,
+  nameOrEmailReason,
+  tooLongReason,
 } from '../../lib/imports/bulk';
 import type {
   ImportBatchResult,
   ImportDedupMode,
   ImportRowOutcome,
 } from '../../lib/imports/validators';
-
-const DEFAULT_SOURCE_LABEL = 'External';
 
 /** One raw external ticket-holder row from the parsed CSV. */
 export type ImportedTicketRow = {
@@ -55,11 +55,6 @@ type NormalizedImportedRow = {
   purchaseDateRaw?: string;
 };
 
-function trimmedOrUndefined(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
-}
-
 /**
  * Validates one imported row. Every string is untrusted (buyer names are
  * attacker-controllable on the external platform), so each field is length
@@ -70,69 +65,30 @@ function validateImportedRow(
   row: ImportedTicketRow,
 ): {ok: true; row: NormalizedImportedRow} | {ok: false; reason: string} {
   const name = row.name.trim();
-  if (name.length === 0) {
-    return {ok: false, reason: 'name is required'};
-  }
-  if (name.length > MAX_IMPORTED_NAME_LENGTH) {
-    return {
-      ok: false,
-      reason: `name exceeds ${MAX_IMPORTED_NAME_LENGTH} characters`,
-    };
-  }
-
   const email = trimmedOrUndefined(row.email);
-  if (email !== undefined) {
-    if (email.length > MAX_IMPORTED_EMAIL_LENGTH) {
-      return {
-        ok: false,
-        reason: `email exceeds ${MAX_IMPORTED_EMAIL_LENGTH} characters`,
-      };
-    }
-    if (!emailHasAtSign(email)) {
-      return {ok: false, reason: 'email is invalid'};
-    }
-  }
-
   const externalRef = trimmedOrUndefined(row.externalRef);
-  if (
-    externalRef !== undefined &&
-    externalRef.length > MAX_IMPORTED_LABEL_LENGTH
-  ) {
-    return {
-      ok: false,
-      reason: `barcode exceeds ${MAX_IMPORTED_LABEL_LENGTH} characters`,
-    };
-  }
-
   const orderRef = trimmedOrUndefined(row.orderRef);
-  if (orderRef !== undefined && orderRef.length > MAX_IMPORTED_LABEL_LENGTH) {
-    return {
-      ok: false,
-      reason: `order reference exceeds ${MAX_IMPORTED_LABEL_LENGTH} characters`,
-    };
-  }
-
   const ticketTypeLabel = trimmedOrUndefined(row.ticketTypeLabel);
-  if (
-    ticketTypeLabel !== undefined &&
-    ticketTypeLabel.length > MAX_IMPORTED_LABEL_LENGTH
-  ) {
-    return {
-      ok: false,
-      reason: `ticket type exceeds ${MAX_IMPORTED_LABEL_LENGTH} characters`,
-    };
-  }
-
   const purchaseDateRaw = trimmedOrUndefined(row.purchaseDateRaw);
-  if (
-    purchaseDateRaw !== undefined &&
-    purchaseDateRaw.length > MAX_IMPORTED_PURCHASE_DATE_LENGTH
-  ) {
-    return {
-      ok: false,
-      reason: `purchase date exceeds ${MAX_IMPORTED_PURCHASE_DATE_LENGTH} characters`,
-    };
-  }
+  const reason =
+    nameOrEmailReason(name, email) ??
+    tooLongReason('barcode exceeds', externalRef, MAX_IMPORTED_LABEL_LENGTH) ??
+    tooLongReason(
+      'order reference exceeds',
+      orderRef,
+      MAX_IMPORTED_LABEL_LENGTH,
+    ) ??
+    tooLongReason(
+      'ticket type exceeds',
+      ticketTypeLabel,
+      MAX_IMPORTED_LABEL_LENGTH,
+    ) ??
+    tooLongReason(
+      'purchase date exceeds',
+      purchaseDateRaw,
+      MAX_IMPORTED_PURCHASE_DATE_LENGTH,
+    );
+  if (reason) return {ok: false, reason};
 
   return {
     ok: true,
@@ -645,18 +601,15 @@ export async function redactByEmail(
     affectedEvents.add(entry.eventId);
   }
 
-  const eventIds = [...affectedEvents];
-  const events = await Promise.all(
-    eventIds.map((eventId) => ctx.db.get('events', eventId)),
-  );
-  for (let i = 0; i < eventIds.length; i += 1) {
-    const event = events[i];
+  const eventsById = await batchGetDocuments(ctx, 'events', affectedEvents);
+  for (const eventId of affectedEvents) {
+    const event = eventsById.get(eventId);
     await insertAdminAuditLog(
       {db: ctx.db, meta: ctx.meta},
       {
         adminId: args.operatorUserId,
         action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REDACT,
-        eventId: eventIds[i],
+        eventId,
         ...(event ? {organizerId: event.organizerId} : {}),
         reason: 'redacted imported entries matching privacy request',
         source: 'admin-ui',

@@ -63,8 +63,6 @@ export async function ensureAddressMarketingPreferenceExists(
     email: string;
     organizerId: Id<'organizers'>;
     optedIn?: boolean;
-    updatedAt?: number;
-    createToken?: () => string;
   },
 ): Promise<Doc<'emailAddressMarketingPreferences'>> {
   const normalizedEmail = normalizeEmail(args.email);
@@ -74,8 +72,7 @@ export async function ensureAddressMarketingPreferenceExists(
   });
   if (existing) return existing;
 
-  const now = args.updatedAt ?? Date.now();
-  const token = args.createToken?.() ?? generateBearerToken();
+  const token = generateBearerToken();
   const insertedId = await db.insert('emailAddressMarketingPreferences', {
     email: normalizedEmail,
     organizerId: args.organizerId,
@@ -85,7 +82,7 @@ export async function ensureAddressMarketingPreferenceExists(
       token,
     ),
     unsubTokenPrefix: tokenPrefix(token),
-    updatedAt: now,
+    updatedAt: Date.now(),
   });
   // Same-transaction read of a just-inserted id; guaranteed to resolve.
   const inserted = await db.get('emailAddressMarketingPreferences', insertedId);
@@ -129,7 +126,7 @@ export async function findAddressMarketingPreferenceByToken(
 
 export async function updateAddressMarketingPreferenceByToken(
   db: Pick<DatabaseWriter, 'get' | 'patch' | 'query'>,
-  args: {token: string; optedIn: boolean; updatedAt?: number},
+  args: {token: string; optedIn: boolean},
 ): Promise<void> {
   const preference = await findAddressMarketingPreferenceByToken(
     db,
@@ -141,7 +138,7 @@ export async function updateAddressMarketingPreferenceByToken(
 
   await db.patch('emailAddressMarketingPreferences', preference._id, {
     optedIn: args.optedIn,
-    updatedAt: args.updatedAt ?? Date.now(),
+    updatedAt: Date.now(),
   });
 }
 
@@ -151,7 +148,6 @@ export async function updateAddressMarketingPreferenceInTokenScope(
     token: string;
     organizerId: Id<'organizers'>;
     optedIn: boolean;
-    updatedAt?: number;
   },
 ): Promise<void> {
   const tokenPreference = await findAddressMarketingPreferenceByToken(
@@ -175,13 +171,13 @@ export async function updateAddressMarketingPreferenceInTokenScope(
 
   await db.patch('emailAddressMarketingPreferences', preference._id, {
     optedIn: args.optedIn,
-    updatedAt: args.updatedAt ?? Date.now(),
+    updatedAt: Date.now(),
   });
 }
 
 export async function unsubscribeAllAddressMarketingPreferencesForEmail(
   db: Pick<DatabaseWriter, 'patch' | 'query'>,
-  args: {email: string; updatedAt?: number},
+  args: {email: string},
 ): Promise<void> {
   // Deliberate full scan: scoped to one normalized email (at most one row per
   // community); global unsubscribe must opt out every organizer preference row
@@ -194,7 +190,7 @@ export async function unsubscribeAllAddressMarketingPreferencesForEmail(
       ),
   );
 
-  const updatedAt = args.updatedAt ?? Date.now();
+  const updatedAt = Date.now();
   await Promise.all(
     preferences.map((preference) =>
       db.patch('emailAddressMarketingPreferences', preference._id, {

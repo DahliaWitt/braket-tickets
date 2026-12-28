@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {mutation, query} from '../_generated/server';
 import {
   applicationAnswersValidator,
@@ -29,13 +30,13 @@ export const submit = mutation({
 
 export const getMyApplication = query({
   args: {},
-  returns: v.union(applicationDocValidator, v.null()),
+  returns: v.nullable(applicationDocValidator),
   handler: getMyApplicationHandler,
 });
 
 export const getMyApplicationForOrganizer = query({
   args: {organizerId: v.id('organizers')},
-  returns: v.union(applicationDocValidator, v.null()),
+  returns: v.nullable(applicationDocValidator),
   handler: getMyApplicationForOrganizerHandler,
 });
 
@@ -48,7 +49,7 @@ export const getMyApplications = query({
 export const review = mutation({
   args: {
     applicationId: v.id('applications'),
-    status: v.union(v.literal('approved'), v.literal('rejected')),
+    status: literals('approved', 'rejected'),
     denyReason: v.optional(v.string()),
     reason: v.optional(v.string()),
   },

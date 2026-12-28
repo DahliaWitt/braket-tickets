@@ -9,6 +9,7 @@ import {RateLimiter, MINUTE, HOUR} from '@convex-dev/rate-limiter';
 import {components} from '../_generated/api';
 import {internalMutation} from '../_generated/server';
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {getRequestMetadataSafe} from './request_metadata';
 
 export const rateLimiter = new RateLimiter(components.rateLimiter, {
@@ -206,12 +207,12 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
  */
 export const limitPublicEndpoint = internalMutation({
   args: {
-    name: v.union(
-      v.literal('listPublicEvents'),
-      v.literal('listPublicCommunity'),
-      v.literal('getPublicCommunityBySlug'),
-      v.literal('getPublicEventPreview'),
-      v.literal('unsubscribeEndpoint'),
+    name: literals(
+      'listPublicEvents',
+      'listPublicCommunity',
+      'getPublicCommunityBySlug',
+      'getPublicEventPreview',
+      'unsubscribeEndpoint',
     ),
     key: v.string(),
   },
@@ -240,7 +241,7 @@ export const limitPublicEndpoint = internalMutation({
  */
 export const applyRateLimit = internalMutation({
   args: {
-    name: v.union(v.literal('exportEventRoster')),
+    name: literals('exportEventRoster'),
     key: v.string(),
   },
   returns: v.null(),
@@ -256,10 +257,7 @@ export const applyRateLimit = internalMutation({
  */
 export const applyOrderActionRateLimit = internalMutation({
   args: {
-    name: v.union(
-      v.literal('orderStartCheckout'),
-      v.literal('orderSyncCheckoutSession'),
-    ),
+    name: literals('orderStartCheckout', 'orderSyncCheckoutSession'),
     key: v.string(),
   },
   returns: v.null(),

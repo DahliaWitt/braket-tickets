@@ -19,7 +19,6 @@ class TestHostComponent {
     title: 'Test Event',
     date: '2030-06-15',
     totalTickets: 100,
-    soldCount: 10,
     isSoldOut: false,
   });
 }
@@ -76,7 +75,7 @@ describe('EventCardComponent', () => {
   });
 
   it('should show sold out badge when canonical isSoldOut is true', async () => {
-    host.event.set({...host.event(), soldCount: 1, isSoldOut: true});
+    host.event.set({...host.event(), isSoldOut: true});
     const harness = await loader.getHarness(EventCardHarness);
     expect(await harness.isSoldOut()).toBe(true);
   });
@@ -87,10 +86,9 @@ describe('EventCardComponent', () => {
     expect(await harness.isSoldOut()).toBe(true);
   });
 
-  it('should ignore legacy soldCount saturation when canonical isSoldOut is false', async () => {
+  it('should not show sold out badge for available events', async () => {
     host.event.set({
       ...host.event(),
-      soldCount: 100,
       totalTickets: 100,
       isSoldOut: false,
     });

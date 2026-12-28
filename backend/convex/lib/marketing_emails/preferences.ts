@@ -64,15 +64,12 @@ export async function ensureMarketingPreferenceExists(
     organizerId: Id<'organizers'>;
     userId: Id<'users'>;
     optedIn?: boolean;
-    updatedAt?: number;
-    createToken?: () => string;
   },
 ): Promise<Doc<'marketingEmailPreferences'>> {
   const existing = await findMarketingPreferenceByUserAndOrganizer(db, args);
   if (existing) return existing;
 
-  const now = args.updatedAt ?? Date.now();
-  const token = args.createToken?.() ?? generateBearerToken();
+  const token = generateBearerToken();
   const insertedId = await db.insert('marketingEmailPreferences', {
     userId: args.userId,
     organizerId: args.organizerId,
@@ -82,7 +79,7 @@ export async function ensureMarketingPreferenceExists(
       token,
     ),
     unsubTokenPrefix: tokenPrefix(token),
-    updatedAt: now,
+    updatedAt: Date.now(),
   });
   // Same-transaction read of a just-inserted id; guaranteed to resolve.
   const inserted = await db.get('marketingEmailPreferences', insertedId);
@@ -137,12 +134,10 @@ export async function upsertMarketingPreference(
     organizerId: Id<'organizers'>;
     optedIn: boolean;
     userId: Id<'users'>;
-    updatedAt?: number;
-    createToken?: () => string;
   },
 ): Promise<void> {
   const existing = await findMarketingPreferenceByUserAndOrganizer(db, args);
-  const updatedAt = args.updatedAt ?? Date.now();
+  const updatedAt = Date.now();
 
   if (existing) {
     await db.patch('marketingEmailPreferences', existing._id, {
@@ -152,7 +147,7 @@ export async function upsertMarketingPreference(
     return;
   }
 
-  const token = args.createToken?.() ?? generateBearerToken();
+  const token = generateBearerToken();
   await db.insert('marketingEmailPreferences', {
     userId: args.userId,
     organizerId: args.organizerId,
@@ -196,8 +191,6 @@ export async function carryOverAddressMarketingPreferenceToUser(
     organizerId: Id<'organizers'>;
     userId: Id<'users'>;
     addressOptedIn: boolean;
-    updatedAt?: number;
-    createToken?: () => string;
   },
 ): Promise<void> {
   const existing = await findMarketingPreferenceByUserAndOrganizer(db, {
@@ -210,8 +203,6 @@ export async function carryOverAddressMarketingPreferenceToUser(
       organizerId: args.organizerId,
       userId: args.userId,
       optedIn: args.addressOptedIn,
-      updatedAt: args.updatedAt,
-      createToken: args.createToken,
     });
     return;
   }
@@ -222,7 +213,7 @@ export async function carryOverAddressMarketingPreferenceToUser(
   if (existing.optedIn && !args.addressOptedIn) {
     await db.patch('marketingEmailPreferences', existing._id, {
       optedIn: false,
-      updatedAt: args.updatedAt ?? Date.now(),
+      updatedAt: Date.now(),
     });
   }
 }
@@ -231,7 +222,6 @@ export async function unsubscribeAllMarketingPreferencesForUser(
   db: Pick<DatabaseWriter, 'patch' | 'query'>,
   args: {
     userId: Id<'users'>;
-    updatedAt?: number;
     /** Organizer IDs where the user is a community admin — these are skipped. */
     adminOrganizerIds?: Id<'organizers'>[];
   },
@@ -249,7 +239,7 @@ export async function unsubscribeAllMarketingPreferencesForUser(
     ? new Set(args.adminOrganizerIds)
     : undefined;
 
-  const updatedAt = args.updatedAt ?? Date.now();
+  const updatedAt = Date.now();
   await Promise.all(
     preferences
       .filter((preference) => !adminSet?.has(preference.organizerId))
@@ -266,7 +256,6 @@ export async function reEnableAllMarketingPreferencesForUser(
   db: Pick<DatabaseWriter, 'patch' | 'query'>,
   args: {
     userId: Id<'users'>;
-    updatedAt?: number;
   },
 ): Promise<void> {
   // Deliberate full scan: scoped to one user (at most one row per community);
@@ -278,7 +267,7 @@ export async function reEnableAllMarketingPreferencesForUser(
       .withIndex('by_user', (query) => query.eq('userId', args.userId)),
   );
 
-  const updatedAt = args.updatedAt ?? Date.now();
+  const updatedAt = Date.now();
   await Promise.all(
     preferences
       .filter((preference) => !preference.optedIn)

@@ -19,9 +19,9 @@ export const resaleListingFields = {
   sellerRefundState: v.optional(sellerRefundStateValidator),
   sellerRefundAttempts: v.optional(v.number()),
   sellerRefundCompletedAt: v.optional(v.number()),
-  sellerRefundFailedAt: v.optional(v.union(v.number(), v.null())),
-  sellerRefundNextRetryAt: v.optional(v.union(v.number(), v.null())),
-  sellerRefundLastError: v.optional(v.union(v.string(), v.null())),
+  sellerRefundFailedAt: v.optional(v.nullable(v.number())),
+  sellerRefundNextRetryAt: v.optional(v.nullable(v.number())),
+  sellerRefundLastError: v.optional(v.nullable(v.string())),
   completedAt: v.optional(v.number()),
   cancelledAt: v.optional(v.number()),
 };

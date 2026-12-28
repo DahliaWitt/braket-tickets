@@ -5,6 +5,7 @@ import {internal} from '../_generated/api';
 import {guardEmailDedup, hasEmailDedup} from '../lib/email_dedup';
 import {vettingDigestTemplate} from '../email/templates';
 import {canManageCommunity} from '../lib/access';
+import {batchGetUsers} from '../lib/batch_utils';
 import {enqueueEmailDelivery} from '../lib/email_delivery_wrapper';
 
 const DIGEST_BATCH_SIZE = 100;
@@ -82,12 +83,13 @@ export const sendDailyDigests = internalMutation({
 
         if (recentApps.length === 0) return;
 
-        const applicantUsers = await Promise.all(
-          recentApps.map((app) => ctx.db.get('users', app.userId)),
+        const applicantsById = await batchGetUsers(
+          ctx,
+          recentApps.map((app) => app.userId),
         );
 
-        const applications = recentApps.map((app, i) => ({
-          name: applicantUsers[i]?.name ?? 'Unknown',
+        const applications = recentApps.map((app) => ({
+          name: applicantsById.get(app.userId)?.name ?? 'Unknown',
           submittedAt: app._creationTime,
         }));
 

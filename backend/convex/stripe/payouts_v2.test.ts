@@ -2,6 +2,9 @@ import {describe, expect, it} from 'vitest';
 import {convexTest} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import type {MutationCtx} from '../_generated/server';
+import type {EventStatus} from '@shared/domain/event-status';
+import {insertSeedCapturedOrder} from '../testing/orders';
 
 /**
  * End-to-end coverage for the V2 payout mutations added in Tasks 2 + 6 + 7:
@@ -40,6 +43,7 @@ async function seedEvent(
   t: ReturnType<typeof convexTest>,
   organizerId: Id<'organizers'>,
   title: string,
+  overrides: {status?: EventStatus; paidOutAt?: number} = {},
 ): Promise<Id<'events'>> {
   return await t.mutation(api.testing.events.seedEvent, {
     title,
@@ -49,47 +53,21 @@ async function seedEvent(
     status: 'published',
     visibility: 'public',
     organizerId,
+    ...overrides,
   });
 }
 
-type SeedRunCtx = Parameters<
-  Parameters<ReturnType<typeof convexTest>['run']>[0]
->[0];
-
-/**
- * Stand-in for "Stripe confirmed capture and the webhook recorded net
- * impact" — production capture rows require a live BalanceTransaction.
- */
 async function seedCapturedLedgerRow(
-  ctx: SeedRunCtx,
+  ctx: MutationCtx,
   eventId: Id<'events'>,
   connectedAccountId: string,
   netCents: number,
 ): Promise<void> {
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test settlement ledger row; production capture rows require Stripe BalanceTransaction data.
-  const orderId = await ctx.db.insert('ticket_orders', {
+  await insertSeedCapturedOrder(ctx, {
     eventId,
-    kind: 'primary',
-    quantity: 1,
-    tier: 'regular',
-    amountCents: netCents,
-    currency: 'USD',
-    state: 'completed',
-    expiresAt: Date.now() + 60_000,
-    completedAt: Date.now(),
-    trustSource: 'open_access',
     connectedAccountId,
-  });
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test settlement ledger row; production capture rows require Stripe BalanceTransaction data.
-  await ctx.db.insert('order_financial_events', {
-    orderId,
-    eventId,
-    currency: 'USD',
-    kind: 'payment_captured',
     amountCents: netCents,
-    connectedAccountId,
-    connectedAccountNetCents: netCents,
-    occurredAt: Date.now(),
+    netCents,
   });
 }
 
@@ -259,12 +237,14 @@ describe('confirmPayout', () => {
   it('keeps legacy paidOutAt events in Connect settlement data', async () => {
     const t = convexTest();
     const organizerId = await seedOrganizerWithAccount(t, 'acct_legacy_paid');
-    const eventId = await seedEvent(t, organizerId, 'Legacy Paid Event');
+    // Payout confirmation used to stamp paidOutAt before the allocation ledger
+    // became the source of truth.
+    const eventId = await seedEvent(t, organizerId, 'Legacy Paid Event', {
+      paidOutAt: Date.now() - 1_000,
+    });
 
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_legacy_paid', 2_400);
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Legacy Connect state: paidOutAt used to be stamped by confirmPayout before allocation-ledger settlement became authoritative.
-      await ctx.db.patch('events', eventId, {paidOutAt: Date.now() - 1_000});
     });
 
     const settlementData = await t.query(
@@ -329,16 +309,19 @@ describe('confirmPayout', () => {
     // refunds from the math.
     const t = convexTest();
     const organizerId = await seedOrganizerWithAccount(t, 'acct_drafted');
-    const draftedEventId = await seedEvent(t, organizerId, 'Drafted Event');
-    const cancelledEventId = await seedEvent(t, organizerId, 'Cancelled Event');
+    const draftedEventId = await seedEvent(t, organizerId, 'Drafted Event', {
+      status: 'draft',
+    });
+    const cancelledEventId = await seedEvent(
+      t,
+      organizerId,
+      'Cancelled Event',
+      {status: 'cancelled'},
+    );
 
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, draftedEventId, 'acct_drafted', 2_400);
       await seedCapturedLedgerRow(ctx, cancelledEventId, 'acct_drafted', 1_200);
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Simulates an admin status change after revenue was captured.
-      await ctx.db.patch('events', draftedEventId, {status: 'draft'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Simulates an admin status change after revenue was captured.
-      await ctx.db.patch('events', cancelledEventId, {status: 'cancelled'});
     });
 
     const settlementData = await t.query(
@@ -361,17 +344,17 @@ describe('confirmPayout', () => {
 
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_inflight', 2_400);
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Simulates a submitted batch awaiting its payout.paid webhook.
-      await ctx.db.insert('payout_batches', {
-        idempotencyKey: 'braket-payout-acct_inflight-2026-01-01',
-        connectedAccountId: 'acct_inflight',
-        amountCents: 1_500,
-        currency: 'usd',
-        status: 'submitted',
-        stripePayoutId: 'po_inflight',
-        createdAt: Date.now() - 60_000,
-        submittedAt: Date.now() - 60_000,
-      });
+    });
+    const batch = await t.mutation(internal.stripe.connect.createPayoutIntent, {
+      idempotencyKey: 'braket-payout-acct_inflight-2026-01-01',
+      connectedAccountId: 'acct_inflight',
+      amountCents: 1_500,
+      currency: 'usd',
+      allocations: [{eventId, amountCents: 1_500}],
+    });
+    await t.mutation(internal.stripe.connect.markPayoutBatchSubmitted, {
+      batchId: batch.batchId,
+      stripePayoutId: 'po_inflight',
     });
 
     const settlementData = await t.query(
@@ -392,8 +375,10 @@ describe('confirmPayout', () => {
 
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_invalid_date', 2_400);
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Corrupt legacy row used to verify settlement projection fails closed.
-      await ctx.db.patch(eventId, {date: '2026-02-31T08:00:00.000Z'});
+    });
+    await t.mutation(api.testing.events.overrideEventDates, {
+      eventId,
+      date: '2026-02-31T08:00:00.000Z',
     });
 
     await expect(
@@ -411,10 +396,12 @@ describe('confirmPayout', () => {
 
     await t.run(async (ctx) => {
       await seedCapturedLedgerRow(ctx, eventId, 'acct_bad_end', 2_400);
-      // Valid start, corrupt end — must not silently fall back to the start
-      // and release funds as if the event had no end.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Corrupt endDate used to verify end-aware settlement fails closed.
-      await ctx.db.patch(eventId, {endDate: '2026-02-31T08:00:00.000Z'});
+    });
+    // Valid start, corrupt end: must not silently fall back to the start
+    // and release funds as if the event had no end.
+    await t.mutation(api.testing.events.overrideEventDates, {
+      eventId,
+      endDate: '2026-02-31T08:00:00.000Z',
     });
 
     await expect(
@@ -431,30 +418,11 @@ describe('confirmPayout', () => {
     const eventId = await seedEvent(t, organizerId, 'Partially Paid Event');
 
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test settlement ledger row; production capture rows require Stripe BalanceTransaction data.
-      const orderId = await ctx.db.insert('ticket_orders', {
+      await insertSeedCapturedOrder(ctx, {
         eventId,
-        kind: 'primary',
-        quantity: 1,
-        tier: 'regular',
-        amountCents: 5_000,
-        currency: 'USD',
-        state: 'completed',
-        expiresAt: Date.now() + 60_000,
-        completedAt: Date.now(),
-        trustSource: 'open_access',
         connectedAccountId: 'acct_partial_paid',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test settlement ledger row; production capture rows require Stripe BalanceTransaction data.
-      await ctx.db.insert('order_financial_events', {
-        orderId,
-        eventId,
-        currency: 'USD',
-        kind: 'payment_captured',
         amountCents: 5_000,
-        connectedAccountId: 'acct_partial_paid',
-        connectedAccountNetCents: 4_800,
-        occurredAt: Date.now(),
+        netCents: 4_800,
       });
     });
 

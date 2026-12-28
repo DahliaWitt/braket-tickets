@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
   action,
   internalAction,
@@ -52,14 +53,15 @@ import {
   markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
   applyExternalRefundHandler,
+  applyChargeRefundsHandler,
   cancelOpenOrdersForEventHandler,
   getHeldInventoryReconciliationHandler,
 } from './_impl/core_handlers';
 
-const checkoutFailureStageValidator = v.union(
-  v.literal('account_setup'),
-  v.literal('checkout_session'),
-  v.literal('payment_intent'),
+const checkoutFailureStageValidator = literals(
+  'account_setup',
+  'checkout_session',
+  'payment_intent',
 );
 
 const resaleArgs = {
@@ -171,7 +173,7 @@ export const listMyOrders = query({
 
 export const getInternal = internalQuery({
   args: {orderId: v.id('ticket_orders')},
-  returns: v.union(ticketOrderDocValidator, v.null()),
+  returns: v.nullable(ticketOrderDocValidator),
   handler: getInternalHandler,
 });
 
@@ -206,19 +208,19 @@ export const getHeldInventoryReconciliation = internalQuery({
  */
 export const normalizeTicketOrderId = internalQuery({
   args: {candidate: v.string()},
-  returns: v.union(v.id('ticket_orders'), v.null()),
+  returns: v.nullable(v.id('ticket_orders')),
   handler: normalizeTicketOrderIdHandler,
 });
 
 export const getByCheckoutSessionId = internalQuery({
   args: {stripeCheckoutSessionId: v.string()},
-  returns: v.union(ticketOrderDocValidator, v.null()),
+  returns: v.nullable(ticketOrderDocValidator),
   handler: getByCheckoutSessionIdHandler,
 });
 
 export const getByStripePaymentIntentId = internalQuery({
   args: {stripePaymentIntentId: v.string()},
-  returns: v.union(ticketOrderDocValidator, v.null()),
+  returns: v.nullable(ticketOrderDocValidator),
   handler: getByStripePaymentIntentIdHandler,
 });
 
@@ -300,11 +302,7 @@ const stripeOrderSettlementResultValidator = v.object({
   expiresAt: v.number(),
   completedAt: v.optional(v.number()),
   releasedAt: v.optional(v.number()),
-  outcome: v.union(
-    v.literal('completed'),
-    v.literal('refund_required'),
-    v.literal('already_refunded'),
-  ),
+  outcome: literals('completed', 'refund_required', 'already_refunded'),
   eventId: v.optional(v.id('events')),
   refundedAmountCents: v.optional(v.number()),
   stripePaymentIntentId: v.optional(v.string()),
@@ -379,13 +377,32 @@ export const recordFinancialEvent = internalMutation({
   handler: recordFinancialEventHandler,
 });
 
+/** Records every live Stripe refund on an order's charge, given oldest first. */
+export const applyChargeRefunds = internalMutation({
+  args: {
+    orderId: v.id('ticket_orders'),
+    refunds: v.array(
+      v.object({
+        stripeRefundId: v.string(),
+        amountCents: v.number(),
+        // Stripe metadata, which anyone with access to the refund can edit.
+        preferredTicketIds: v.array(v.string()),
+        processorFeeCents: v.number(),
+        platformFeeCents: v.number(),
+        connectedAccountNetCents: v.number(),
+      }),
+    ),
+  },
+  returns: v.null(),
+  handler: applyChargeRefundsHandler,
+});
+
 export const applyExternalRefund = internalMutation({
   args: {
     orderId: v.id('ticket_orders'),
     refundedAmountCents: v.number(),
     stripeRefundId: v.optional(v.string()),
     ledgerRefundAmountCents: v.optional(v.number()),
-    stripeEventId: v.optional(v.string()),
     ticketIdsToRefund: v.optional(v.array(v.id('tickets'))),
     refundedBy: v.optional(v.id('users')),
     lostProcessingFeeCents: v.optional(v.number()),
@@ -393,11 +410,7 @@ export const applyExternalRefund = internalMutation({
     platformFeeCents: v.optional(v.number()),
     connectedAccountNetCents: v.optional(v.number()),
     auditAction: v.optional(
-      v.union(
-        v.literal('payment.refund'),
-        v.literal('payment.force-refund-all'),
-        v.literal('ticket.refund'),
-      ),
+      literals('payment.refund', 'payment.force-refund-all', 'ticket.refund'),
     ),
     auditSource: v.optional(v.string()),
   },

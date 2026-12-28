@@ -32,7 +32,6 @@ export function toEventDocShape(event: EventDoc) {
     resaleEnabled: event.resaleEnabled,
     resaleFeePct: event.resaleFeePct,
     visibility: event.visibility,
-    paidOutAt: event.paidOutAt,
   };
 }
 
@@ -46,7 +45,6 @@ export function toEventWithPosterUrl(
     posterUrl: event.poster ? (posterUrlMap.get(event.poster) ?? null) : null,
     ...(availability
       ? {
-          soldCount: availability.soldCount,
           isSoldOut: availability.isSoldOut,
         }
       : {}),
@@ -86,7 +84,6 @@ export function toPublicEventCard(
     location: event.location,
     ticketTiers: resolveEventTicketTiers(event),
     totalTickets: event.totalTickets,
-    soldCount: availability.soldCount,
     isSoldOut: availability.isSoldOut,
     ...(availability.soldOutTierIds !== undefined
       ? {soldOutTierIds: availability.soldOutTierIds}

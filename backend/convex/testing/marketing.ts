@@ -1,5 +1,9 @@
 import {v} from 'convex/values';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
+import {
+  audienceScopeValidator,
+  marketingEmailStatusValidator,
+} from '../lib/validators/marketing';
 import {testingMutation} from './wrappers';
 
 /**
@@ -103,5 +107,56 @@ export const seedAddressMarketingPreference = testingMutation({
       updatedAt: Date.now(),
     });
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+  },
+});
+
+/**
+ * Seeds an announcement record in any status, without a scheduled job. The
+ * production `scheduleAnnouncement` mutation only creates future sends.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedEventMarketingEmail = testingMutation({
+  args: {
+    eventId: v.id('events'),
+    adminId: v.id('users'),
+    scheduledFor: v.number(),
+    status: marketingEmailStatusValidator,
+    recipientCount: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    audienceScope: v.optional(audienceScopeValidator),
+  },
+  returns: v.id('eventMarketingEmails'),
+  handler: async ({db}, args) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Announcement fixture: due, sent and cancelled states need chosen timestamps
+    return await db.insert('eventMarketingEmails', args);
+  },
+});
+
+/**
+ * Seeds a delivery row with known plaintext tracking tokens, the form used
+ * before tokens were hashed. Production generates random tokens and stores only
+ * their digests.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedLegacyMarketingDelivery = testingMutation({
+  args: {
+    eventMarketingEmailId: v.id('eventMarketingEmails'),
+    eventId: v.id('events'),
+    organizerId: v.id('organizers'),
+    userId: v.id('users'),
+    recipient: v.string(),
+    targetUrl: v.string(),
+    openToken: v.string(),
+    clickToken: v.string(),
+    sentAt: v.number(),
+    openCount: v.number(),
+    clickCount: v.number(),
+    openedAt: v.optional(v.number()),
+    clickedAt: v.optional(v.number()),
+  },
+  returns: v.id('marketingEmailDeliveries'),
+  handler: async ({db}, args) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Legacy token form that production mutations no longer write
+    return await db.insert('marketingEmailDeliveries', args);
   },
 });
