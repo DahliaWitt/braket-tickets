@@ -21,7 +21,7 @@ import {
   type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {getAppErrorCode} from '../../lib/errors';
 import {logger} from '../../lib/logger';
 import {
@@ -1565,13 +1565,15 @@ export async function applyExternalRefundHandler(
 
   if (args.refundedBy && args.auditAction) {
     event ??= await ctx.db.get('events', order.eventId);
-    await insertAdminAuditLog(ctx, {
-      adminId: args.refundedBy,
-      action: args.auditAction,
-      eventId: order.eventId,
-      organizerId: event?.organizerId,
-      source: args.auditSource,
-    });
+    if (event) {
+      await recordAuditLog(ctx, {
+        organizerId: event.organizerId,
+        actorId: args.refundedBy,
+        type: args.auditAction,
+        summary: `${args.auditSource ?? 'Refund'} for "${event.title}"`,
+        eventId: event._id,
+      });
+    }
   }
 
   await confirmAppliedRefund(ctx, {

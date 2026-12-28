@@ -82,43 +82,30 @@ export async function resolveAnnouncementAudiencePage(
     };
   }
 
-  const includeAttribution = args.includeAttribution ?? true;
-  const loadMemberOrgSets =
-    args.lane === 'trusted' &&
-    includeAttribution &&
-    args.trustedOrganizerIds.length > 1;
-
-  const [userMap, preferences, directMembershipFlags, memberOrgSets] =
-    await Promise.all([
-      batchGetUsers(ctx, userIds),
-      Promise.all(
-        userIds.map((userId) =>
-          findMarketingPreferenceByUserAndOrganizer(ctx.db, {
-            userId,
-            organizerId: args.hostOrganizerId,
-          }),
-        ),
+  const [userMap, preferences, directMembershipFlags] = await Promise.all([
+    batchGetUsers(ctx, userIds),
+    Promise.all(
+      userIds.map((userId) =>
+        findMarketingPreferenceByUserAndOrganizer(ctx.db, {
+          userId,
+          organizerId: args.hostOrganizerId,
+        }),
       ),
-      args.lane === 'trusted' && !loadMemberOrgSets
-        ? Promise.all(
-            userIds.map((userId) =>
-              isCommunityMember(ctx, userId, args.hostOrganizerId),
-            ),
-          )
-        : Promise.resolve<boolean[]>([]),
-      loadMemberOrgSets
-        ? Promise.all(
-            userIds.map(
-              async (userId) =>
-                new Set(
-                  await listUserOrganizerIdsByRoles(ctx, userId, ['member']),
-                ),
-            ),
-          )
-        : Promise.resolve<Set<Id<'organizers'>>[]>([]),
-    ]);
+    ),
+    // Always run an exact indexed host-membership check (never a bounded role
+    // list) so direct members who have not opted in can never be emailed via a
+    // trusted lane.
+    args.lane === 'trusted'
+      ? Promise.all(
+          userIds.map((userId) =>
+            isCommunityMember(ctx, userId, args.hostOrganizerId),
+          ),
+        )
+      : Promise.resolve<boolean[]>([]),
+  ]);
 
   const distinctByEmail = new Map<string, MarketingAnnouncementRecipient>();
+  const includeAttribution = args.includeAttribution ?? true;
 
   for (let index = 0; index < userIds.length; index += 1) {
     const userId = userIds[index]!;
@@ -146,11 +133,7 @@ export async function resolveAnnouncementAudiencePage(
 
     // Direct takes priority: a direct member (even if opted out of direct
     // marketing) must never be emailed via a trust-linked opt-out lane.
-    const memberOrgSet = memberOrgSets[index];
-    const isDirectMember = memberOrgSet
-      ? memberOrgSet.has(args.hostOrganizerId)
-      : directMembershipFlags[index];
-    if (isDirectMember) continue;
+    if (directMembershipFlags[index]) continue;
 
     const globalOptOut = user?.globalMarketingOptOut === true;
     const passes = evaluateConsent(
@@ -161,12 +144,6 @@ export async function resolveAnnouncementAudiencePage(
       },
     );
     if (!passes) continue;
-
-    const vettedViaOrganizerIds = memberOrgSet
-      ? args.trustedOrganizerIds.filter(
-          (orgId) => orgId === args.laneOrganizerId || memberOrgSet.has(orgId),
-        )
-      : [args.laneOrganizerId];
 
     distinctByEmail.set(email, {
       userId,
@@ -180,13 +157,35 @@ export async function resolveAnnouncementAudiencePage(
             },
           }
         : {}),
-      vettedViaOrganizerIds,
+      vettedViaOrganizerIds: [args.laneOrganizerId],
       globalMarketingOptOut: globalOptOut,
     });
   }
 
+  const recipients = [...distinctByEmail.values()];
+  if (
+    args.lane === 'trusted' &&
+    includeAttribution &&
+    args.trustedOrganizerIds.length > 1 &&
+    recipients.length > 0
+  ) {
+    // Load each eligible recipient's member communities in one authz query
+    // instead of N-1 per-link hasRole calls, keeping full 100-member pages
+    // O(1) per member even at 20 trust links.
+    await Promise.all(
+      recipients.map(async (recipient) => {
+        const memberOrgSet = new Set(
+          await listUserOrganizerIdsByRoles(ctx, recipient.userId, ['member']),
+        );
+        recipient.vettedViaOrganizerIds = args.trustedOrganizerIds.filter(
+          (orgId) => orgId === args.laneOrganizerId || memberOrgSet.has(orgId),
+        );
+      }),
+    );
+  }
+
   return {
-    recipients: [...distinctByEmail.values()],
+    recipients,
     scannedMembers: memberPage.page.length,
     isDone: memberPage.isDone,
     continueCursor: memberPage.continueCursor,

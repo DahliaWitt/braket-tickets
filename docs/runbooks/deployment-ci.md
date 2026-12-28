@@ -169,7 +169,7 @@ gh api repos/DahliaWitt/braket-tickets/branches/develop/protection/required_stat
 
 Dependency updates run via the Mend Renovate GitHub App configured in [`.github/renovate.json`](../../.github/renovate.json). Dependabot version updates and Dependabot security update PRs are disabled so the two bots do not open duplicate PRs; GitHub Dependabot Alerts remain enabled in Repository Settings so Renovate can read security advisories through `vulnerabilityAlerts`.
 
-- **Schedule:** npm updates run weekly before 9am Monday (`America/Los_Angeles`). GitHub Actions and Dockerfiles (`ops/Dockerfile`, `infra/runner/Dockerfile`) run monthly on the 1st before 10am. `.github/act/Dockerfile`, `infra/runner/compose.yml` (local `braket-runner:latest` image), and `pnpm-workspace.yaml` `overrides` (temporary CVE floor pins) are disabled in `.github/renovate.json`.
+- **Schedule:** npm updates run weekly before 9am Monday (`America/Los_Angeles`). GitHub Actions and Dockerfiles (`ops/Dockerfile`, `infra/runner/Dockerfile`) run monthly on the 1st before 10am. `.github/act/Dockerfile`, `infra/runner/compose.yml` (local `braket-runner:latest` image), and `pnpm-workspace.yaml` `overrides` (temporary CVE floor pins and the Codecov plugin's Vite 8 peer exception) are disabled in `.github/renovate.json`.
 - **Cooldowns:** `minimumReleaseAge` is 3 days for patch, 7 days for minor, and 21 days for major, with `internalChecksFilter: "strict"` so Renovate waits out the cooldown before opening a PR. Security advisories bypass cooldown and schedule via `vulnerabilityAlerts`.
 - **Auto-merge policy:** Renovate sets `automerge: false` so it never merges outside Mergify. Mergify's `auto_merge_conditions` matches `author = renovate[bot]` and the five safe group branches (`renovate/production-minor-patch`, `renovate/development-minor-patch`, `renovate/angular`, `renovate/observability`, `renovate/actions-minor-patch`) to queue them into the `deps` `merge-batch` lane (even when conflicting on `package.json` or `pnpm-lock.yaml`) once all required CI checks pass. `convex`, `auth`, `stripe`, `storybook`, Dockerfiles, `iyaki/skills-update` (its own `skills-update-action` group, because the [Skills Update workflow](#vendored-agent-skills-updates) runs it with a write token), `lucide` (its own group, see below), and all major updates wait for maintainer sign-off via Mergify's PR checkbox.
 - **Major updates:** All major bumps require approval via the **Dependency Dashboard** GitHub issue (`dependencyDashboardApproval: true`) so Angular majors can be run with `ng update` and risky bumps do not open unprompted PRs. Major bumps for `@types/node`, `.nvmrc`, and Docker `node` are disabled and stepped manually to the next even Active LTS line.
@@ -405,6 +405,10 @@ For CSS size regressions, check the Tailwind sources in [the app stylesheet](../
 - `Braket Tickets Root Entrypoints`: `main*.js` plus `styles*.css`, brotlied. Use this to catch regressions in the root entrypoint assets.
 - `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, scanner, payment, and export flows.
 
+To see which modules fill each chunk, run `pnpm bundle-analyze` from the repo root. It makes a production build without Doppler and writes a treemap to `frontend/reports/bundle-analysis.html`. Open the file in a browser, or run `pnpm bundle-analyze --open`. Nothing is uploaded.
+
+Use the treemap to compare modules. Angular records module sizes before final minification, so they add up to more than the emitted chunk. For real chunk sizes, use the sizes that the build prints. The build goes to `frontend/dist/analyze`, so it does not touch the deploy output in `frontend/dist/frontend`.
+
 CI uses `https://placeholder.convex.cloud` for build validation. Local `pnpm validate` uses the same fallback when both `CONVEX_URL` and `PROD_CONVEX_URL` are empty. Deploy builds require a configured URL. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
 
 ### `plan` and `e2e`
@@ -566,6 +570,7 @@ Production uses `deploy-convex`; preview uses `deploy-convex-dev`. The productio
 3. sync runtime env vars with `backend/scripts/sync-env.ts`
 4. run `pnpm convex deploy` from the repo root
 5. run `pnpm convex run migrations:runPostDeployMigrations` from the repo root (`@convex-dev/migrations` skips completed entries automatically)
+6. run `pnpm convex run communities/management/audit:configureRetention` from the repo root (the audit log keeps every entry forever until this has run once; repeating it is safe)
 
 Common failure modes:
 
@@ -627,6 +632,7 @@ cd /Users/dwitt/Workspace/braket-tickets
 DOPPLER_CONFIG=stg pnpm sync:env:dev
 doppler run --project braket-tickets --config stg -- pnpm convex deploy
 doppler run --project braket-tickets --config stg -- pnpm convex run migrations:runPostDeployMigrations
+doppler run --project braket-tickets --config stg -- pnpm convex run communities/management/audit:configureRetention
 ```
 
 If a dev deploy is blocked by a schema narrowing and the team has decided to discard all dev data, clear the currently deployed data before deploying the narrowed schema:

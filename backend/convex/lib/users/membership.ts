@@ -1,6 +1,6 @@
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {auditUserName, recordAuditLog} from '../../lib/audit_log';
 import {
   removeMember,
   isCommunityAdmin,
@@ -42,10 +42,10 @@ export async function removeMemberWithAdminCascade(
     userId: Id<'users'>;
     organizerId: Id<'organizers'>;
     actorId: Id<'users'>;
-    auditSource?: string;
   },
 ): Promise<{adminRevoked: boolean}> {
   const isAdmin = await isCommunityAdmin(ctx, args.userId, args.organizerId);
+  const memberName = await auditUserName(ctx, args.userId);
 
   if (isAdmin) {
     const adminIds = await listCommunityAdminIds(ctx, args.organizerId);
@@ -94,11 +94,11 @@ export async function removeMemberWithAdminCascade(
       await ctx.db.delete('adminNotificationPreferences', prefs._id);
     }
 
-    await insertAdminAuditLog(ctx, {
-      adminId: args.actorId,
-      action: 'community_admin.revoke',
+    await recordAuditLog(ctx, {
       organizerId: args.organizerId,
-      source: args.auditSource ?? 'membership-cascade',
+      actorId: args.actorId,
+      type: 'community_admin.revoke',
+      summary: `Removed ${memberName} as an admin`,
     });
   }
 
@@ -109,12 +109,11 @@ export async function removeMemberWithAdminCascade(
     actorId: args.actorId,
   });
   if (losesScannerRole) {
-    await insertAdminAuditLog(ctx, {
-      adminId: args.actorId,
-      action: 'community_scanner.revoke',
+    await recordAuditLog(ctx, {
       organizerId: args.organizerId,
-      targetUserId: args.userId,
-      source: args.auditSource ?? 'membership-cascade',
+      actorId: args.actorId,
+      type: 'community_scanner.revoke',
+      summary: `Removed ${memberName} from door staff`,
     });
   }
 
@@ -178,11 +177,10 @@ export async function revokeMembershipAndCreateAuditLog(
     actorId: args.adminId,
   });
 
-  await insertAdminAuditLog(ctx, {
-    adminId: args.adminId,
-    action: 'user.revoke',
-    targetUserId: args.userId,
-    source: 'admin-ui',
+  await recordAuditLog(ctx, {
     organizerId: args.organizerId,
+    actorId: args.adminId,
+    type: 'user.revoke',
+    summary: `Revoked ${await auditUserName(ctx, args.userId)}'s membership`,
   });
 }

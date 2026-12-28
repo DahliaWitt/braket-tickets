@@ -147,3 +147,8 @@ export const communityUserRowValidator = v.object({
   displayName: v.string(),
   email: v.optional(v.string()),
 });
+
+export const communityUserSearchResultValidator = v.object({
+  results: v.array(communityUserRowValidator),
+  searchCapped: v.boolean(),
+});

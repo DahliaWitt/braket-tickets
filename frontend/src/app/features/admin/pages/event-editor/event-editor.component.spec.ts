@@ -196,7 +196,7 @@ describe('EventEditorComponent', () => {
     },
     totalTickets: 100,
     maxTicketsPerUser: 4,
-    poster: 'poster.jpg',
+    poster: 'poster-1' as Id<'_storage'>,
     posterUrl: 'https://files.example/poster.jpg',
     organizerId: 'org1' as Id<'organizers'>,
     organizerPaymentReady: true,

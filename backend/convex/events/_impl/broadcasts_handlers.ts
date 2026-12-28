@@ -1,6 +1,6 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {rateLimiter} from '../../lib/rate_limits';
 import {guardEmailDedup, hasEmailDedup} from '../../lib/email_dedup';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
@@ -517,16 +517,13 @@ export async function sendBroadcast(
     }),
   );
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'event.broadcast-email.send.all_holders',
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: userId,
+    type: 'event.broadcast-email.send.all_holders',
+    summary: `Emailed ${recipients.length} ticket holder(s) and guest(s) of "${event.title}"`,
+    eventId: args.eventId,
+  });
 
   return {success: true as const, recipientCount: recipients.length};
 }

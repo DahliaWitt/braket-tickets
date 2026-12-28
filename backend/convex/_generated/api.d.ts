@@ -494,16 +494,6 @@ export declare const api: {
           "query",
           "public",
           {
-            actionCategory?:
-              | "event"
-              | "application"
-              | "check-in"
-              | "payment"
-              | "trust-link"
-              | "role"
-              | "magic-link"
-              | "account"
-              | "email";
             organizerId: Id<"organizers">;
             paginationOpts: {
               cursor: string | null;
@@ -519,92 +509,11 @@ export declare const api: {
             continueCursor: string;
             isDone: boolean;
             page: Array<{
-              _creationTime: number;
-              _id: Id<"adminAuditLogs">;
-              action:
-                | "account.email_change.cancelled"
-                | "account.email_change.completed"
-                | "account.email_change.failed"
-                | "account.email_change.requested"
-                | "account.email_change.verification_queued"
-                | "account.password.created"
-                | "account.provider.linked"
-                | "account.provider.unlinked"
-                | "admin_invite.cancel"
-                | "admin_invite.create"
-                | "admin_invite.redeem"
-                | "application.reinstate"
-                | "application.review"
-                | "application.revoke"
-                | "auth.social_signin.blocked"
-                | "auth.social_signin.linked_existing"
-                | "auth.social_signup.completed"
-                | "auth_sync.backfill.collision"
-                | "auth_sync.backfill.linked"
-                | "auth_sync.backfill.skipped"
-                | "community_admin.grant"
-                | "community_admin.member_repair"
-                | "community_admin.revoke"
-                | "community_scanner.grant"
-                | "community_scanner.revoke"
-                | "event.broadcast-email.send.all_holders"
-                | "event.create"
-                | "event.delete"
-                | "event.management.view"
-                | "event.marketing-email.auto-cancelled"
-                | "event.organizer_reassign.from"
-                | "event.organizer_reassign.to"
-                | "event.reminder-email.send.approved_no_ticket"
-                | "event_roster_exported"
-                | "event.update"
-                | "guest.add"
-                | "guest.check-in"
-                | "guest.import"
-                | "guest.update"
-                | "imported_tickets.import"
-                | "imported_tickets.remove"
-                | "imported_tickets.batch_remove"
-                | "imported_tickets.redact"
-                | "imported_tickets.check-in"
-                | "magic_link.create"
-                | "magic_link.delete"
-                | "magic_link.disable"
-                | "magic_link.pause"
-                | "magic_link.redemption"
-                | "magic_link.resume"
-                | "marketing_email.cancelled"
-                | "marketing_email.scheduled"
-                | "marketing_email.sent"
-                | "organizer.cascadeUnpublishEvents"
-                | "organizer.cleanupOrphanedAnswers"
-                | "organizer.setPlatformOrganizer:false"
-                | "organizer.setPlatformOrganizer:true"
-                | "organizer.update"
-                | "payment.force-refund-all"
-                | "payment.refund"
-                | "ticket.check-in"
-                | "ticket.check-in.revert"
-                | "ticket.refund"
-                | "trust_link_cascade_deleted"
-                | "trust_link_created"
-                | "trust_link_paused"
-                | "trust_link_resumed"
-                | "trust_link_revoked"
-                | "user.revoke"
-                | "vetting.reminder-email.send.no_application"
-                | "event.organizer_reassign.from"
-                | "event.organizer_reassign.to";
-              adminName: string;
-              applicationId?: Id<"applications">;
-              applicationUserName?: string;
-              deletedEventName?: string;
+              _id: string;
+              actorName: string;
+              createdAt: number;
               eventId?: Id<"events">;
-              eventName?: string;
-              magicLinkLabel?: string;
-              reason?: string;
-              source?: string;
-              targetUserName?: string;
-              trustLinkLabel?: string;
+              summary: string;
             }>;
             pageStatus?: "SplitRecommended" | "SplitRequired" | null;
             splitCursor?: string | null;
@@ -874,7 +783,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -912,13 +821,16 @@ export declare const api: {
         "query",
         "public",
         { organizerId: Id<"organizers">; searchTerm: string },
-        Array<{
-          _id: Id<"users">;
-          displayName: string;
-          email?: string;
-          organizerId: Id<"organizers">;
-          userId: Id<"users">;
-        }>
+        {
+          results: Array<{
+            _id: Id<"users">;
+            displayName: string;
+            email?: string;
+            organizerId: Id<"organizers">;
+            userId: Id<"users">;
+          }>;
+          searchCapped: boolean;
+        }
       >;
     };
     trust_links: {
@@ -1388,7 +1300,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1431,7 +1343,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           status: "draft" | "published" | "cancelled";
           ticketTiers: Array<{
             description?: string;
@@ -1474,7 +1386,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1523,7 +1435,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1587,7 +1499,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1673,7 +1585,7 @@ export declare const api: {
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
             paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -1764,7 +1676,7 @@ export declare const api: {
           location?: string | null;
           maxTicketsPerUser?: number | null;
           organizerId?: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status?: "draft" | "published" | "cancelled";
@@ -1804,7 +1716,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -1884,7 +1796,7 @@ export declare const api: {
           } | null;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -2064,7 +1976,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -2114,7 +2026,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            poster?: string;
+            poster?: Id<"_storage">;
             posterUrl: string | null;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -2164,7 +2076,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -3102,7 +3014,7 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status: "draft" | "published" | "cancelled";
@@ -3169,7 +3081,7 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           paidOutAt?: number;
-          poster?: string;
+          poster?: Id<"_storage">;
           price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -3228,7 +3140,7 @@ export declare const api: {
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
             paidOutAt?: number;
-            poster?: string;
+            poster?: Id<"_storage">;
             price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -3838,7 +3750,7 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            poster?: string;
+            poster?: Id<"_storage">;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             status: "draft" | "published" | "cancelled";
@@ -4136,7 +4048,7 @@ export declare const internal: {
       backfillAuthUserLinks: FunctionReference<
         "mutation",
         "internal",
-        { actorUserId?: Id<"users">; cursor?: string | null },
+        { cursor?: string | null },
         {
           collisionSample: Array<string>;
           collisions: number;
@@ -4202,116 +4114,29 @@ export declare const internal: {
     };
     management: {
       audit: {
-        cleanupOldAuditLogs: FunctionReference<
-          "mutation",
+        configureRetention: FunctionReference<"mutation", "internal", {}, null>;
+      };
+      audit_backfill: {
+        exportPage: FunctionReference<
+          "query",
           "internal",
-          { cutoffTimestamp?: number },
-          number
-        >;
-        logAdminAccess: FunctionReference<
-          "mutation",
-          "internal",
+          { cursor: string | null; since: number },
           {
-            action:
-              | "account.email_change.cancelled"
-              | "account.email_change.completed"
-              | "account.email_change.failed"
-              | "account.email_change.requested"
-              | "account.email_change.verification_queued"
-              | "account.password.created"
-              | "account.provider.linked"
-              | "account.provider.unlinked"
-              | "admin_invite.cancel"
-              | "admin_invite.create"
-              | "admin_invite.redeem"
-              | "application.reinstate"
-              | "application.review"
-              | "application.revoke"
-              | "auth.social_signin.blocked"
-              | "auth.social_signin.linked_existing"
-              | "auth.social_signup.completed"
-              | "auth_sync.backfill.collision"
-              | "auth_sync.backfill.linked"
-              | "auth_sync.backfill.skipped"
-              | "community_admin.grant"
-              | "community_admin.member_repair"
-              | "community_admin.revoke"
-              | "community_scanner.grant"
-              | "community_scanner.revoke"
-              | "event.broadcast-email.send.all_holders"
-              | "event.create"
-              | "event.delete"
-              | "event.management.view"
-              | "event.marketing-email.auto-cancelled"
-              | "event.organizer_reassign.from"
-              | "event.organizer_reassign.to"
-              | "event.reminder-email.send.approved_no_ticket"
-              | "event_roster_exported"
-              | "event.update"
-              | "guest.add"
-              | "guest.check-in"
-              | "guest.import"
-              | "guest.update"
-              | "imported_tickets.import"
-              | "imported_tickets.remove"
-              | "imported_tickets.batch_remove"
-              | "imported_tickets.redact"
-              | "imported_tickets.check-in"
-              | "magic_link.create"
-              | "magic_link.delete"
-              | "magic_link.disable"
-              | "magic_link.pause"
-              | "magic_link.redemption"
-              | "magic_link.resume"
-              | "marketing_email.cancelled"
-              | "marketing_email.scheduled"
-              | "marketing_email.sent"
-              | "organizer.cascadeUnpublishEvents"
-              | "organizer.cleanupOrphanedAnswers"
-              | "organizer.setPlatformOrganizer:false"
-              | "organizer.setPlatformOrganizer:true"
-              | "organizer.update"
-              | "payment.force-refund-all"
-              | "payment.refund"
-              | "ticket.check-in"
-              | "ticket.check-in.revert"
-              | "ticket.refund"
-              | "trust_link_cascade_deleted"
-              | "trust_link_created"
-              | "trust_link_paused"
-              | "trust_link_resumed"
-              | "trust_link_revoked"
-              | "user.revoke"
-              | "vetting.reminder-email.send.no_application"
-              | "event.organizer_reassign.from"
-              | "event.organizer_reassign.to";
-            adminId: Id<"users">;
-            applicationId?: Id<"applications">;
-            eventId?: Id<"events">;
-            ipAddress?: string;
-            organizerId?: Id<"organizers">;
-            source?: string;
-            targetUserId?: Id<"users">;
-            userAgent?: string;
-          },
-          null
-        >;
-        recordCheckIn: FunctionReference<
-          "mutation",
-          "internal",
-          {
-            action:
-              | "ticket.check-in"
-              | "guest.check-in"
-              | "imported_tickets.check-in";
-            adminId: Id<"users">;
-            eventId?: Id<"events">;
-            ipAddress?: string;
-            organizerId?: Id<"organizers">;
-            source?: string;
-            userAgent?: string;
-          },
-          null
+            continueCursor: string;
+            isDone: boolean;
+            rows: Array<{
+              actorRef: string;
+              createdAt: number;
+              idempotencyKey: string;
+              metadata: {
+                actorName: string;
+                eventId?: Id<"events">;
+                summary: string;
+              };
+              subjectRef: string;
+              type: string;
+            }>;
+          }
         >;
       };
     };
@@ -4816,7 +4641,7 @@ export declare const internal: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          poster?: string;
+          poster?: Id<"_storage">;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           status: "draft" | "published" | "cancelled";
@@ -6740,4 +6565,5 @@ export declare const components: {
   migrations: import("@convex-dev/migrations/_generated/component.js").ComponentApi<"migrations">;
   shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
   authz: import("@djpanda/convex-authz/_generated/component.js").ComponentApi<"authz">;
+  auditLog: import("@vllnt/convex-events/_generated/component.js").ComponentApi<"auditLog">;
 };

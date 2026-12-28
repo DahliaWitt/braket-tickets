@@ -677,8 +677,7 @@ async function runDemoSeed(
     stripeAccountSisterCityStatus,
   });
 
-  // NOTE: Unlike the audit E2E setup (frontend/e2e/audit/audit.e2e-spec.ts),
-  // local seed does not pre-wire the root admin as community_admin on Anfangszeit.
+  // NOTE: local seed does not pre-wire the root admin as community_admin on Anfangszeit.
 
   // Print credential table
   console.log('\n' + '='.repeat(70));

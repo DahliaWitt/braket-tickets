@@ -7,6 +7,7 @@ import workpool from '@convex-dev/workpool/convex.config';
 import migrations from '@convex-dev/migrations/convex.config';
 import shardedCounter from '@convex-dev/sharded-counter/convex.config.js';
 import authz from '@djpanda/convex-authz/convex.config';
+import events from '@vllnt/convex-events/convex.config';
 
 // Deploy-time env var validation (convex 1.39+). Required vars must be set on
 // a deployment BEFORE `convex deploy` runs against it:
@@ -75,5 +76,6 @@ app.use(workpool, {name: 'announcementPool'});
 app.use(migrations);
 app.use(shardedCounter);
 app.use(authz);
+app.use(events, {name: 'auditLog'});
 
 export default app;

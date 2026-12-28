@@ -5,8 +5,7 @@ import {internal} from '../../_generated/api';
 import {throwNotFound} from '../../lib/errors';
 import {validateGuestFieldsAndNormalizeEmail} from '../../lib/events/guest_fields';
 import {requireEventForEdit, requireEventForRoster} from '../../lib/access';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
 
 export async function add(
@@ -34,17 +33,13 @@ export async function add(
     email,
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.GUEST_ADD,
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      reason: args.name,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'guest.add',
+    summary: `Added ${args.name} to the guest list for "${event.title}"`,
+    eventId: args.eventId,
+  });
 
   // A late-added guest joins the broadcast audience after any prior sends;
   // catch them up on anything already sent.
@@ -93,17 +88,13 @@ export async function update(
     checkedInBy: guest.checkedInBy,
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.GUEST_UPDATE,
-      eventId: guest.eventId,
-      organizerId: event.organizerId,
-      reason: args.name,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'guest.update',
+    summary: `Updated guest ${args.name} for "${event.title}"`,
+    eventId: guest.eventId,
+  });
 
   return null;
 }

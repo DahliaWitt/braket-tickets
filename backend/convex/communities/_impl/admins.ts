@@ -19,7 +19,7 @@ import {
   requireManageCommunity,
 } from '../../lib/access';
 import {rateLimiter} from '../../lib/rate_limits';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {auditUserName, recordAuditLog} from '../../lib/audit_log';
 import {cancelPendingInvitesCreatedBy} from '../../lib/admin_invites';
 import {ensureApprovedMarketingPreference} from '../../lib/marketing_emails/preferences';
 import {collectAllQueryUnsafe} from '../../lib/query_scan';
@@ -101,25 +101,12 @@ export async function grantCommunityAdmin(
   }
 
   if (roleAdded) {
-    await insertAdminAuditLog(
-      {db: ctx.db, meta: ctx.meta},
-      {
-        adminId: callerId,
-        action: 'community_admin.grant',
-        organizerId,
-        targetUserId: args.userId,
-      },
-    );
-  } else if (memberAdded) {
-    await insertAdminAuditLog(
-      {db: ctx.db, meta: ctx.meta},
-      {
-        adminId: callerId,
-        action: 'community_admin.member_repair',
-        organizerId,
-        targetUserId: args.userId,
-      },
-    );
+    await recordAuditLog(ctx, {
+      organizerId,
+      actorId: callerId,
+      type: 'community_admin.grant',
+      summary: `Made ${await auditUserName(ctx, args.userId)} an admin`,
+    });
   }
 
   return null;
@@ -199,15 +186,12 @@ export async function revokeCommunityAdmin(
     });
   }
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: callerId,
-      action: 'community_admin.revoke',
-      organizerId,
-      targetUserId: args.userId,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId,
+    actorId: callerId,
+    type: 'community_admin.revoke',
+    summary: `Removed ${targetUser?.name ?? 'Unknown'} as an admin`,
+  });
 
   return null;
 }

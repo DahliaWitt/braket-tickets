@@ -144,28 +144,6 @@ describe('buildCiPlan', () => {
     expect(plan.e2eGrep).toBe('');
   });
 
-  it('ignores frontend/e2e/audit files so Playwright never receives ignored audit specs', () => {
-    const plan = buildCiPlan({
-      tier: 'pr',
-      runAll: false,
-      reason: 'PR diff',
-      affectedTasks: affected([
-        [BUILD_CI_TASK, 'TaskFileChanged'],
-        [E2E_TASK, 'TaskFileChanged'],
-      ]),
-      changedFiles: [
-        'frontend/src/app/app.ts',
-        'frontend/e2e/audit/audit.e2e-spec.ts',
-        'frontend/e2e/audit/audit-checks.ts',
-      ],
-      specExists: ALL_SPECS_EXIST,
-    });
-
-    expect(plan.e2e).toBe(true);
-    expect(plan.e2eGrep).toBe('@smoke');
-    expect(plan.e2eSpecs).toEqual([]);
-  });
-
   it('skips E2E when only a deleted spec file changed on pr tier', () => {
     const plan = buildCiPlan({
       tier: 'pr',

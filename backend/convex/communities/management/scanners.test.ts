@@ -3,8 +3,14 @@ import {convexTest} from '../../setup.testing';
 import {describe, it, expect} from 'vitest';
 import {api} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
+import {auditLog} from '../../lib/audit_log';
 import {authz} from '../../lib/authz';
 import {ErrorMessages} from '../../lib/errors';
+import {
+  GLOBAL_SEARCH_CANDIDATE_LIMIT,
+  SMALL_COMMUNITY_EXACT_SCAN_LIMIT,
+} from '../../lib/users/community_members';
+import {insertSeedUsers} from '../../testing/users';
 
 let uniqueSuffixCounter = 0;
 function uniqueSuffix(): string {
@@ -358,9 +364,7 @@ describe('community_scanners', () => {
         organizerId: orgId,
       });
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       const result = await asAdmin.mutation(api.communities.scanners.grant, {
         userId: scannerId,
@@ -368,9 +372,7 @@ describe('community_scanners', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
     });
 
@@ -432,9 +434,7 @@ describe('community_scanners', () => {
       const {t, rootAdminId, orgId, scannerId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       // scannerId has never been granted; revoke should be a no-op.
       const result = await asAdmin.mutation(api.communities.scanners.revoke, {
@@ -443,9 +443,7 @@ describe('community_scanners', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
     });
   });
@@ -502,8 +500,11 @@ describe('community_scanners', () => {
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: `Searchable NameMatch ${suffix}`},
       );
-      expect(nameResults.map((row) => row.userId)).toContain(nameMatchId);
-      expect(nameResults.map((row) => row.userId)).not.toContain(
+      expect(nameResults.searchCapped).toBe(false);
+      expect(nameResults.results.map((row) => row.userId)).toContain(
+        nameMatchId,
+      );
+      expect(nameResults.results.map((row) => row.userId)).not.toContain(
         wrongOrgMatchId,
       );
 
@@ -511,10 +512,13 @@ describe('community_scanners', () => {
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: `emailprefix-${suffix}`},
       );
-      expect(emailResults.map((row) => row.userId)).toEqual([emailMatchId]);
+      expect(emailResults.searchCapped).toBe(false);
+      expect(emailResults.results.map((row) => row.userId)).toEqual([
+        emailMatchId,
+      ]);
     });
 
-    it('returns [] for empty or whitespace-only searchTerm', async () => {
+    it('returns empty results for empty or whitespace-only searchTerm', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
       const suffix = uniqueSuffix();
       await addDirectoryMember(t, {
@@ -528,13 +532,13 @@ describe('community_scanners', () => {
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: ''},
       );
-      expect(empty).toEqual([]);
+      expect(empty).toEqual({results: [], searchCapped: false});
 
       const whitespace = await asAdmin.query(
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: '   '},
       );
-      expect(whitespace).toEqual([]);
+      expect(whitespace).toEqual({results: [], searchCapped: false});
     });
 
     it('does not error for a searchTerm longer than 100 characters', async () => {
@@ -547,7 +551,7 @@ describe('community_scanners', () => {
           organizerId: orgId,
           searchTerm: longTerm,
         }),
-      ).resolves.toEqual([]);
+      ).resolves.toEqual({results: [], searchCapped: false});
     });
 
     it('denies a plain member with no manage permission', async () => {
@@ -640,14 +644,15 @@ describe('community_scanners', () => {
       });
 
       const asAdmin = t.withIdentity({subject: communityAdminId});
-      const results = await asAdmin.query(
+      const response = await asAdmin.query(
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: `Admin Findable ${suffix}`},
       );
-      expect(results.map((row) => row.userId)).toContain(memberId);
+      expect(response.searchCapped).toBe(false);
+      expect(response.results.map((row) => row.userId)).toContain(memberId);
     });
 
-    it('caps results at 10 even when 11+ members match', async () => {
+    it('caps results at 10 and flags searchCapped even when 11+ members match', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
       const suffix = uniqueSuffix();
       const term = `CapTest ${suffix}`;
@@ -661,12 +666,67 @@ describe('community_scanners', () => {
       }
 
       const asAdmin = t.withIdentity({subject: rootAdminId});
-      const results = await asAdmin.query(
+      const response = await asAdmin.query(
         api.communities.scanners.searchGrantCandidates,
         {organizerId: orgId, searchTerm: term},
       );
 
-      expect(results).toHaveLength(10);
+      expect(response.results).toHaveLength(10);
+      expect(response.searchCapped).toBe(true);
     });
+
+    it(
+      'flags searchCapped when a broad search is cut short in a large community',
+      {timeout: 120_000},
+      async () => {
+        const {t, rootAdminId, orgId} = await setupTestData();
+        await t.mutation(
+          api.testing.communities.seedOrganizerMemberRolesAtScale,
+          {
+            organizerId: orgId,
+            count: SMALL_COMMUNITY_EXACT_SCAN_LIMIT + 10,
+          },
+        );
+        await t.run(async (ctx) => {
+          await insertSeedUsers(
+            ctx,
+            Array.from(
+              {length: GLOBAL_SEARCH_CANDIDATE_LIMIT + 60},
+              (_, index) => ({
+                name: `Sam Outside ${index}`,
+                email: `sam-outside-${String(index).padStart(4, '0')}@x.test`,
+              }),
+            ),
+          );
+        });
+        const targetMemberId = await addDirectoryMember(t, {
+          name: 'Sam Z',
+          email: 'sam_z@x.test',
+          organizerId: orgId,
+        });
+
+        const asAdmin = t.withIdentity({subject: rootAdminId});
+        const broad = await asAdmin.query(
+          api.communities.scanners.searchGrantCandidates,
+          {organizerId: orgId, searchTerm: 'sam'},
+        );
+        expect(broad).toEqual(
+          expect.objectContaining({
+            searchCapped: true,
+          }),
+        );
+
+        const exact = await asAdmin.query(
+          api.communities.scanners.searchGrantCandidates,
+          {organizerId: orgId, searchTerm: 'sam_z@x.test'},
+        );
+        expect(exact).toEqual(
+          expect.objectContaining({
+            searchCapped: false,
+            results: [expect.objectContaining({userId: targetMemberId})],
+          }),
+        );
+      },
+    );
   });
 });

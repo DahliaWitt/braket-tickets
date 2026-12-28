@@ -36,7 +36,6 @@ import {
   type EventManagementPurchases,
   type EventManagementResale,
   type EventManagementSummary,
-  type TicketReminderAudience,
 } from '../../models/event-management.model';
 
 /**
@@ -144,7 +143,9 @@ describe('EventManagement', () => {
   let resaleServiceMock: ResaleServiceMock;
   let settlementExportServiceMock: SettlementExportServiceMock;
   let convexMock: MockConvexClient;
-  let reminderAudienceData: TicketReminderAudience;
+  let reminderAudienceData: FunctionReturnType<
+    typeof api.events.reminders.getTicketReminderAudience
+  >;
   let reminderAudienceError: Error | null;
   let guestsData: FunctionReturnType<typeof api.events.guests.listByEvent>;
   let importedTicketsData: FunctionReturnType<
