@@ -3,7 +3,7 @@ import {STRIPE_CONNECT_APPEARANCE_PALETTE} from '@/utils/brand-palette';
 import {EDarkModes} from '@ui/services/dark-mode';
 
 const COMMON_APPEARANCE_VARIABLES = {
-  fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+  fontFamily: '"Uncut Sans", ui-sans-serif, system-ui, sans-serif',
   fontSizeBase: '16px',
   spacingUnit: '8px',
   borderRadius: '4px',

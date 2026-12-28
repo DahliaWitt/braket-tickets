@@ -49,7 +49,7 @@ Exact token values live in `frontend/src/styles.css`.
 ## Typography
 
 - **Syne (display and headings).** Geometric with an off-kilter edge. Max weight is 800; `font-black` (900) does not exist for Syne.
-- **Inter (body).** Neutral and readable so display and monospace carry the character.
+- **Uncut Sans (body).** Neutral and readable so display and monospace carry the character. Keep its default capital Y, which looks like a tall lowercase y. Self-hosted in `frontend/src/fonts/`; the heaviest weight is 700.
 - **Space Mono (labels, data, code).** Retro-futurist monospace.
 
 ### Monospace signature
