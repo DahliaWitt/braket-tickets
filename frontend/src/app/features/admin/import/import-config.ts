@@ -1,25 +1,17 @@
-import {IMPORT_GUEST_TYPES} from './import.types';
-import type {GuestType, ImportFieldKey, ParsedRow} from './import.types';
-
-/**
- * Client-side field caps mirroring the server validators. The preview uses these
- * to surface fixable problems early; the server re-validates every row at commit
- * (the preview is UX, not the security boundary). Kept as named constants so a
- * later wave can assert they match the backend.
- */
-export const IMPORT_FIELD_LIMITS = {
-  name: {min: 1, max: 200},
-  email: {max: 254},
-  ticketTypeLabel: {max: 100},
-  externalRef: {max: 100},
-  orderRef: {max: 100},
-  purchaseDateRaw: {max: 50},
-  sourceLabel: {max: 100},
-  notes: {max: 1000},
-} as const;
-
-/** Default source label shown/applied when the admin leaves the field blank. */
-export const DEFAULT_SOURCE_LABEL = 'External';
+import {GUEST_TYPES, type GuestType} from '@shared/domain/guest-type';
+import {
+  MAX_GUEST_EMAIL_LENGTH,
+  MAX_GUEST_NAME_LENGTH,
+  MAX_GUEST_NOTES_LENGTH,
+  MAX_IMPORTED_LABEL_LENGTH,
+  MAX_IMPORTED_PURCHASE_DATE_LENGTH,
+  MAX_IMPORT_BATCH_SIZE,
+  emailHasAtSign,
+  nameEmailDedupKey,
+  normalizeExternalRefKey,
+  trimmedOrUndefined,
+} from '@shared/domain/import-rules';
+import type {ImportFieldKey, ParsedRow} from './import.types';
 
 /**
  * A validated import row: the normalized values the surface emits plus its
@@ -108,14 +100,14 @@ export interface RowValidation {
   readonly reasons: readonly string[];
 }
 
-// --- Shared field validators (mirror the server rules) ---
+// --- Shared field validators (same rules as the server) ---
 
 function validateName(raw: string | undefined, reasons: string[]): string {
   const name = (raw ?? '').trim();
-  if (name.length < IMPORT_FIELD_LIMITS.name.min) {
+  if (name.length === 0) {
     reasons.push('missing name');
-  } else if (name.length > IMPORT_FIELD_LIMITS.name.max) {
-    reasons.push(`name over ${IMPORT_FIELD_LIMITS.name.max} characters`);
+  } else if (name.length > MAX_GUEST_NAME_LENGTH) {
+    reasons.push(`name over ${MAX_GUEST_NAME_LENGTH} characters`);
   }
   return name;
 }
@@ -124,11 +116,11 @@ function validateEmail(
   raw: string | undefined,
   reasons: string[],
 ): string | undefined {
-  const email = (raw ?? '').trim();
-  if (email.length === 0) return undefined;
-  if (email.length > IMPORT_FIELD_LIMITS.email.max) {
-    reasons.push(`email over ${IMPORT_FIELD_LIMITS.email.max} characters`);
-  } else if (!email.includes('@')) {
+  const email = trimmedOrUndefined(raw);
+  if (email === undefined) return undefined;
+  if (email.length > MAX_GUEST_EMAIL_LENGTH) {
+    reasons.push(`email over ${MAX_GUEST_EMAIL_LENGTH} characters`);
+  } else if (!emailHasAtSign(email)) {
     reasons.push('email is missing an @');
   }
   return email;
@@ -140,8 +132,8 @@ function validateCappedOptional(
   fieldLabel: string,
   reasons: string[],
 ): string | undefined {
-  const value = (raw ?? '').trim();
-  if (value.length === 0) return undefined;
+  const value = trimmedOrUndefined(raw);
+  if (value === undefined) return undefined;
   if (value.length > max) {
     reasons.push(`${fieldLabel} over ${max} characters`);
   }
@@ -154,7 +146,7 @@ function validateGuestType(
 ): GuestType {
   const value = (raw ?? '').trim().toLowerCase();
   if (value.length === 0) return 'guest'; // missing type defaults to guest
-  const match = IMPORT_GUEST_TYPES.find((t) => t === value);
+  const match = GUEST_TYPES.find((t) => t === value);
   if (match === undefined) {
     // Invalid type is a per-row error — never silently coerced to guest.
     reasons.push(`"${value}" is not a valid guest type`);
@@ -183,7 +175,7 @@ export const GUEST_IMPORT_CONFIG: ImportTargetConfig = {
       notes: '',
     },
   ],
-  maxRows: 500,
+  maxRows: MAX_IMPORT_BATCH_SIZE,
   dedupModeSelectable: false,
   requiresSourceLabel: false,
   copy: {
@@ -205,15 +197,14 @@ export const GUEST_IMPORT_CONFIG: ImportTargetConfig = {
     const guestType = validateGuestType(row.cells.guestType, reasons);
     const notes = validateCappedOptional(
       row.cells.notes,
-      IMPORT_FIELD_LIMITS.notes.max,
+      MAX_GUEST_NOTES_LENGTH,
       'notes',
       reasons,
     );
     return {values: {name, email, guestType, notes}, reasons};
   },
   // Guests dedup on name+email (case-insensitive).
-  dedupKey: (values) =>
-    `${values.name.toLowerCase()} ${(values.email ?? '').toLowerCase()}`,
+  dedupKey: (values) => nameEmailDedupKey(values.name, values.email),
 };
 
 export const BUYER_IMPORT_CONFIG: ImportTargetConfig = {
@@ -252,7 +243,7 @@ export const BUYER_IMPORT_CONFIG: ImportTargetConfig = {
       purchaseDateRaw: '2026-07-06 12:29',
     },
   ],
-  maxRows: 500,
+  maxRows: MAX_IMPORT_BATCH_SIZE,
   dedupModeSelectable: true,
   requiresSourceLabel: true,
   copy: {
@@ -273,25 +264,25 @@ export const BUYER_IMPORT_CONFIG: ImportTargetConfig = {
     const email = validateEmail(row.cells.email, reasons);
     const ticketTypeLabel = validateCappedOptional(
       row.cells.ticketTypeLabel,
-      IMPORT_FIELD_LIMITS.ticketTypeLabel.max,
+      MAX_IMPORTED_LABEL_LENGTH,
       'ticket type',
       reasons,
     );
     const externalRef = validateCappedOptional(
       row.cells.externalRef,
-      IMPORT_FIELD_LIMITS.externalRef.max,
+      MAX_IMPORTED_LABEL_LENGTH,
       'barcode',
       reasons,
     );
     const orderRef = validateCappedOptional(
       row.cells.orderRef,
-      IMPORT_FIELD_LIMITS.orderRef.max,
+      MAX_IMPORTED_LABEL_LENGTH,
       'order number',
       reasons,
     );
     const purchaseDateRaw = validateCappedOptional(
       row.cells.purchaseDateRaw,
-      IMPORT_FIELD_LIMITS.purchaseDateRaw.max,
+      MAX_IMPORTED_PURCHASE_DATE_LENGTH,
       'purchase date',
       reasons,
     );
@@ -308,15 +299,8 @@ export const BUYER_IMPORT_CONFIG: ImportTargetConfig = {
     };
   },
   // Buyers dedup on external reference (barcode) only — the sole strong key.
-  dedupKey: (values) => {
-    const ref = (values.externalRef ?? '').trim().toLowerCase();
-    return ref.length > 0 ? ref : null;
-  },
+  dedupKey: (values) =>
+    normalizeExternalRefKey(values.externalRef ?? '') || null,
   // Barcode-less rows: name+email is a weak "possible duplicate" hint only.
-  weakDedupKey: (values) => {
-    const name = values.name.toLowerCase();
-    const email = (values.email ?? '').toLowerCase();
-    if (name.length === 0) return null;
-    return `${name} ${email}`;
-  },
+  weakDedupKey: (values) => nameEmailDedupKey(values.name, values.email),
 };

@@ -10,6 +10,7 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 import {readInputValue} from '@ui/utils/dom-event';
+import {emailHasAtSign, trimmedOrUndefined} from '@shared/domain/import-rules';
 import {type GuestType} from '../../../../models/event-management.model';
 
 export interface AddGuestDialogData {
@@ -167,10 +168,10 @@ export class AddGuestDialogComponent {
   }
 
   isValid(): boolean {
-    const email = this.email().trim();
+    const email = trimmedOrUndefined(this.email());
     return (
       this.name().trim().length > 0 &&
-      (email.length === 0 || email.includes('@'))
+      (email === undefined || emailHasAtSign(email))
     );
   }
 
@@ -183,9 +184,9 @@ export class AddGuestDialogComponent {
 
     this.dialogRef.close({
       name: this.name().trim(),
-      email: this.email().trim() || undefined,
+      email: trimmedOrUndefined(this.email()),
       type: this.type(),
-      notes: this.notes().trim() || undefined,
+      notes: trimmedOrUndefined(this.notes()),
     });
   }
 }
