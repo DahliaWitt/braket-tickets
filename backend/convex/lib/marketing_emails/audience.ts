@@ -15,21 +15,14 @@ import {throwAppError} from '../../lib/errors';
  * Hard cap on the total number of distinct user IDs a marketing audience
  * can enumerate across the direct-member and trust-linked lanes combined.
  *
- * Rationale: `listOrganizerMembers` already caps individual org membership
- * at `AUTHZ_RELATION_QUERY_CAP` (1000), and `assertTrustLinkLimit` caps
- * trusted-org fan-out at 20 — so the theoretical upper bound is
- * 1000 + (20 * 1000) = 21_000 IDs. `batchGetUsers` on that many rows
- * consumes per-transaction read budget that can force the whole Convex
- * query to bounce, with no actionable error for the organizer.
+ * Rationale: `listOrganizerMembers` paginates all members of a community and
+ * `assertTrustLinkLimit` caps trusted-org fan-out at 20. `batchGetUsers` plus
+ * `getMarketingPreferencesByOrganizer` over unbounded audiences would exhaust
+ * a single transaction's read budget without an actionable error.
  *
  * We throw a typed `AUDIENCE_TOO_LARGE` ConvexError when the total crosses
  * the cap so the frontend can surface "contact support — audience too
  * large for a single send" instead of a generic transaction failure.
- *
- * The cap is deliberately below the raw theoretical bound: at 21_000 users
- * the follow-on `batchGetUsers` + `getMarketingPreferencesByOrganizer`
- * already strains the query budget, so the cap protects the envelope at
- * build time rather than during the follow-on fan-out.
  */
 export const MAX_MARKETING_AUDIENCE_USERS = 10_000;
 

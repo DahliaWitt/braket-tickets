@@ -41,6 +41,9 @@ export async function getAddressMarketingPreferencesByOrganizer(
   db: Pick<DatabaseReader, 'query'>,
   organizerId: Id<'organizers'>,
 ): Promise<Map<string, Doc<'emailAddressMarketingPreferences'>>> {
+  // Deliberate full scan: audience builders require the complete per-organizer
+  // opt-out map across guest/address rows so no unsubscribed inbox is missed
+  // (CAN-SPAM suppression).
   const preferences = await collectAllQueryUnsafe(
     db
       .query('emailAddressMarketingPreferences')
@@ -180,6 +183,9 @@ export async function unsubscribeAllAddressMarketingPreferencesForEmail(
   db: Pick<DatabaseWriter, 'patch' | 'query'>,
   args: {email: string; updatedAt?: number},
 ): Promise<void> {
+  // Deliberate full scan: scoped to one normalized email (at most one row per
+  // community); global unsubscribe must opt out every organizer preference row
+  // for that inbox (CAN-SPAM compliance).
   const preferences = await collectAllQueryUnsafe(
     db
       .query('emailAddressMarketingPreferences')
@@ -221,6 +227,9 @@ export async function getAddressMarketingPreferencesByToken(
     ? {organizerName: organizer.name, organizerId: organizer._id}
     : null;
 
+  // Deliberate full scan: scoped to one email address (at most one row per
+  // community); the token-scoped preference center displays every community
+  // holding a preference for that inbox.
   const preferences = await collectAllQueryUnsafe(
     db
       .query('emailAddressMarketingPreferences')

@@ -11,10 +11,6 @@ export class DashboardShellHarness extends ComponentHarness {
     '[data-testid="title-accent"]',
   );
   private getTabLinks = this.locatorForAll('[data-testid="tab-link"]');
-  private getTabIndicators = this.locatorForAll(
-    '[data-testid="tab-indicator"]',
-  );
-  private getTitle = this.locatorForOptional('h1');
   private getDesktopSectionNav = this.locatorForOptional(
     '[data-testid="desktop-section-nav"]',
   );
@@ -27,7 +23,6 @@ export class DashboardShellHarness extends ComponentHarness {
   private getMobileSectionSelect = this.locatorForOptional(
     '[data-testid="mobile-section-select"]',
   );
-  private getMainContent = this.locatorForOptional('#main-content');
   private getActionsSlot = this.locatorForOptional(
     '[data-testid="actions-slot"]',
   );
@@ -42,46 +37,9 @@ export class DashboardShellHarness extends ComponentHarness {
     return el ? (await el.text()).trim() : '';
   }
 
-  async getTitleClass(): Promise<string | null> {
-    const el = await this.getTitle();
-    return el ? el.getAttribute('class') : null;
-  }
-
-  async getTitleAccentClass(): Promise<string | null> {
-    const el = await this.getTitleAccent();
-    return el ? el.getAttribute('class') : null;
-  }
-
-  async getTabLinkClasses(): Promise<(string | null)[]> {
-    const tabs = await this.getTabLinks();
-    return Promise.all(tabs.map((tab) => tab.getAttribute('class')));
-  }
-
-  async getTabIndicatorClasses(): Promise<(string | null)[]> {
-    const indicators = await this.getTabIndicators();
-    return Promise.all(
-      indicators.map((indicator) => indicator.getAttribute('class')),
-    );
-  }
-
   async getTabLabels(): Promise<string[]> {
     const tabs = await this.getTabLinks();
     return Promise.all(tabs.map(async (tab) => (await tab.text()).trim()));
-  }
-
-  async getDesktopSectionNavClass(): Promise<string | null> {
-    const nav = await this.getDesktopSectionNav();
-    return nav ? nav.getAttribute('class') : null;
-  }
-
-  async getMainContentClass(): Promise<string | null> {
-    const main = await this.getMainContent();
-    return main ? main.getAttribute('class') : null;
-  }
-
-  async getMobileSectionNavClass(): Promise<string | null> {
-    const nav = await this.getMobileSectionNav();
-    return nav ? nav.getAttribute('class') : null;
   }
 
   /** True when the mobile/tablet section nav is hidden (single-section dashboards). */
@@ -91,11 +49,11 @@ export class DashboardShellHarness extends ComponentHarness {
     return (await nav.getProperty<boolean>('hidden')) === true;
   }
 
-  /** True when the desktop nav rail is suppressed at lg (single-section dashboards). */
+  /** True when the desktop nav rail is hidden (single-section dashboards). */
   async isDesktopSectionNavSuppressed(): Promise<boolean> {
     const nav = await this.getDesktopSectionNav();
     if (!nav) return true;
-    return nav.hasClass('lg:hidden');
+    return (await nav.getProperty<boolean>('hidden')) === true;
   }
 
   async clickTab(label: string): Promise<void> {

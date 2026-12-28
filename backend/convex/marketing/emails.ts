@@ -4,12 +4,13 @@ import {
   internalQuery,
   mutation,
   query,
+  type MutationCtx,
 } from '../_generated/server';
 import {throwAppError, throwInvalidInput} from '../lib/errors';
 import type {Id} from '../_generated/dataModel';
-import {internal} from '../_generated/api';
 import {getAuthUser, getAuthUserId, requireUser} from '../lib/auth_identity';
 import {
+  canOptOutOfCommunityMarketing,
   loadEventOrThrow,
   requireEditEvent,
   requireEventForEdit,
@@ -17,18 +18,16 @@ import {
 } from '../lib/access';
 import {
   getUserCommunities,
-  isCommunityAdmin,
   listPublishedTrustedAudienceOrganizers,
 } from '../lib/authz';
 import {
   audienceScopeValidator,
   marketingEmailStatusValidator,
 } from '../lib/validators/marketing';
+import {readShardedMarketingEmailStats} from '../lib/marketing_emails/stats_counter';
 import {
-  readMarketingDeliveryStatsFromRecord,
   recordMarketingDeliveryClick,
   recordMarketingDeliveryOpen,
-  summarizeMarketingDeliveryStats,
 } from '../lib/marketing_emails/tracking';
 import {
   getAnnouncementRecipients as getAudienceRecipients,
@@ -267,15 +266,12 @@ export const updateMarketingPreference = mutation({
   handler: async (ctx, args) => {
     const {_id: userId} = await requireUser(ctx);
 
-    if (
-      !args.optedIn &&
-      (await isCommunityAdmin(ctx, userId, args.organizerId))
-    ) {
-      throwAppError(
-        'ADMIN_CANNOT_OPT_OUT',
-        'Community admins cannot opt out of their own community marketing emails.',
-      );
-    }
+    await assertMarketingOptOutAllowed(
+      ctx,
+      userId,
+      args.organizerId,
+      args.optedIn,
+    );
 
     await upsertMarketingPreference(ctx.db, {
       organizerId: args.organizerId,
@@ -286,34 +282,24 @@ export const updateMarketingPreference = mutation({
   },
 });
 
+async function applyUnsubscribeAllForUser(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+): Promise<void> {
+  const adminOrganizerIds = await getUserCommunities(ctx, userId);
+  await unsubscribeAllMarketingPreferencesForUser(ctx.db, {
+    userId,
+    adminOrganizerIds,
+  });
+  await ctx.db.patch('users', userId, {globalMarketingOptOut: true});
+}
+
 export const unsubscribeAll = mutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
     const {_id: userId} = await requireUser(ctx);
-
-    const adminOrganizerIds = await getUserCommunities(ctx, userId);
-    await unsubscribeAllMarketingPreferencesForUser(ctx.db, {
-      userId,
-      adminOrganizerIds,
-    });
-    await ctx.db.patch('users', userId, {globalMarketingOptOut: true});
-    return null;
-  },
-});
-
-export const unsubscribeAllForUser = internalMutation({
-  args: {
-    userId: v.id('users'),
-    adminOrganizerIds: v.optional(v.array(v.id('organizers'))),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    await unsubscribeAllMarketingPreferencesForUser(ctx.db, {
-      userId: args.userId,
-      adminOrganizerIds: args.adminOrganizerIds,
-    });
-    await ctx.db.patch('users', args.userId, {globalMarketingOptOut: true});
+    await applyUnsubscribeAllForUser(ctx, userId);
     return null;
   },
 });
@@ -383,7 +369,7 @@ export const unsubscribeByToken = internalMutation({
       args.token,
     );
     if (userPreference) {
-      await assertTokenScopedMarketingOptOutAllowed(
+      await assertMarketingOptOutAllowed(
         ctx,
         userPreference.userId,
         userPreference.organizerId,
@@ -404,14 +390,14 @@ export const unsubscribeByToken = internalMutation({
   },
 });
 
-async function assertTokenScopedMarketingOptOutAllowed(
-  ctx: Parameters<typeof isCommunityAdmin>[0],
+async function assertMarketingOptOutAllowed(
+  ctx: MutationCtx,
   userId: Id<'users'>,
   organizerId: Id<'organizers'>,
   optedIn: boolean,
 ): Promise<void> {
   if (optedIn) return;
-  if (!(await isCommunityAdmin(ctx, userId, organizerId))) return;
+  if (await canOptOutOfCommunityMarketing(ctx, userId, organizerId)) return;
 
   throwAppError(
     'ADMIN_CANNOT_OPT_OUT',
@@ -470,7 +456,7 @@ export const toggleByToken = internalMutation({
         args.token,
       );
       if (userPreference) {
-        await assertTokenScopedMarketingOptOutAllowed(
+        await assertMarketingOptOutAllowed(
           ctx,
           userPreference.userId,
           args.organizerId,
@@ -497,7 +483,7 @@ export const toggleByToken = internalMutation({
       args.token,
     );
     if (userPreference) {
-      await assertTokenScopedMarketingOptOutAllowed(
+      await assertMarketingOptOutAllowed(
         ctx,
         userPreference.userId,
         userPreference.organizerId,
@@ -527,14 +513,7 @@ export const unsubscribeAllByToken = internalMutation({
       args.token,
     );
     if (userPreference) {
-      const adminOrganizerIds = await getUserCommunities(
-        ctx,
-        userPreference.userId,
-      );
-      await ctx.runMutation(internal.marketing.emails.unsubscribeAllForUser, {
-        userId: userPreference.userId,
-        adminOrganizerIds,
-      });
+      await applyUnsubscribeAllForUser(ctx, userPreference.userId);
       return null;
     }
 
@@ -557,7 +536,7 @@ export const recordDeliveryOpen = internalMutation({
   args: {token: v.string()},
   returns: v.boolean(),
   handler: async (ctx, args) =>
-    recordMarketingDeliveryOpen(ctx.db, {
+    recordMarketingDeliveryOpen(ctx, {
       token: args.token,
     }),
 });
@@ -566,7 +545,7 @@ export const recordDeliveryClick = internalMutation({
   args: {token: v.string()},
   returns: v.union(v.string(), v.null()),
   handler: async (ctx, args) =>
-    recordMarketingDeliveryClick(ctx.db, {
+    recordMarketingDeliveryClick(ctx, {
       token: args.token,
     }),
 });
@@ -618,9 +597,7 @@ export const getAnnouncementStatus = query({
       .order('desc')
       .first();
 
-    const stats =
-      readMarketingDeliveryStatsFromRecord(latest) ??
-      (await summarizeMarketingDeliveryStats(ctx.db, latest._id));
+    const stats = await readShardedMarketingEmailStats(ctx, latest._id);
     return {
       _id: latest._id,
       status: latest.status,

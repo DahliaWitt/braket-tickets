@@ -78,7 +78,7 @@ test.describe('Magic Link Invite Flow', () => {
     const testPassword = 'MagicLinkRedeem123!';
 
     // Seed a fresh user (not the shared authedPage user) to avoid mutating global state
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
+    await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
       email: testEmail,
       password: testPassword,
       name: `ML Redeem User ${suffix}`,

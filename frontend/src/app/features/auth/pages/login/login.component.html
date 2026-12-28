@@ -283,18 +283,10 @@
             novalidate
           >
             <div class="space-y-2">
-              <div class="flex items-center gap-1 leading-none">
-                <label z-form-label for="register-name">Name</label>
-                <button
-                  type="button"
-                  class="flex min-h-11 min-w-11 cursor-help items-center justify-center self-center rounded-sm text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  zTooltip="First name only is okay. Please use your preferred name."
-                  zPosition="top"
-                  aria-label="More information about name requirements"
-                >
-                  <z-icon zType="info" class="block h-3 w-3" />
-                </button>
-              </div>
+              <label z-form-label for="register-name">Name</label>
+              <p id="register-name-hint" class="text-xs text-muted-foreground">
+                First name only is okay. Please use your preferred name.
+              </p>
               <input
                 id="register-name"
                 type="text"
@@ -310,8 +302,8 @@
                 "
                 [attr.aria-describedby]="
                   isFieldInvalid(registerForm.name, registerSubmitted())
-                    ? 'register-name-error'
-                    : null
+                    ? 'register-name-error register-name-hint'
+                    : 'register-name-hint'
                 "
               />
               @if (isFieldInvalid(registerForm.name, registerSubmitted())) {

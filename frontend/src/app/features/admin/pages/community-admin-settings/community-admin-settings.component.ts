@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   signal,
   untracked,
 } from '@angular/core';
@@ -19,16 +20,27 @@ import {
   required,
   email as emailValidator,
   maxLength,
+  validate,
   type MaybeFieldTree,
 } from '@angular/forms/signals';
 import {api} from '@convex/_generated/api';
 import type {Doc, Id} from '@convex/_generated/dataModel';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
+import {isCommunitySlug} from '@shared/domain/community-slug';
 import {
   StripeConnectEmbedComponent,
   type StripeConnectComponentKind,
 } from '@/features/admin/components/stripe-connect/stripe-connect-embed.component';
+import {VettingQuestionsEditorComponent} from '@/features/admin/components/vetting-questions-editor/vetting-questions-editor.component';
+import {
+  addVettingQuestion,
+  mapVettingQuestionsToForm,
+  normalizeVettingQuestionsForSave,
+  type VettingQuestionFormValue,
+  vettingQuestionProblems,
+} from '@/features/admin/components/vetting-questions-editor/vetting-questions.helpers';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
+import {AuthService} from '@/core/services/auth.service';
 import {
   injectAction,
   injectConvex,
@@ -41,8 +53,10 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
+import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
+import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {logger} from '@/utils/logger';
@@ -52,7 +66,7 @@ import {
   getUnsupportedImageTypeMessage,
   isAcceptedImageMimeType,
 } from '@/features/admin/utils/image-upload-policy';
-import {readInputChecked, readInputValue} from '@ui/utils/dom-event';
+import {readInputValue} from '@ui/utils/dom-event';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {
   isSignalFormFieldInvalid,
@@ -60,27 +74,29 @@ import {
   notBlank,
 } from '@/utils/signal-form';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
+import {StorageUploadService} from '@/core/services/storage-upload.service';
 import {
-  addVettingQuestion,
   buildCommunityProfileFormValue,
   buildDigestHourOptions,
+  buildRemoveRoleDialogOptions,
+  buildStripeEmbeddedComponents,
+  COMMUNITY_SLUG_ERROR,
   type CommunityProfileFormValue,
   DebounceTimer,
   getMatchedOrganizer,
+  getPublishBlockReason,
+  handleScannerKeydown,
+  hasStripeChargeReadiness,
+  INITIAL_COMMUNITY_PROFILE_FORM,
   isOrganizerQueryLoading,
   isProfileDirty,
-  moveVettingQuestion,
+  parseDigestHour,
+  parseNotificationMode,
+  parseStripeOnboardingQuery,
   publicationStatusOptions,
-  normalizeVettingQuestionsForSave,
-  onVettingQuestionFieldChange,
-  onVettingQuestionRequiredChange,
-  onVettingQuestionTypeChange,
-  removeVettingQuestion,
+  readSelectedFile,
   ScannerSearchState,
-  type VettingQuestionFormValue,
-  vettingQuestionProblems,
 } from './community-admin-settings.helpers';
-import {needsVettingOptions} from '@shared/domain/vetting-question';
 import {
   grantCommunityAdmin,
   grantCommunityScanner,
@@ -109,11 +125,14 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
     ZardIconComponent,
     ZardSelectComponent,
     ZardSelectItemComponent,
+    ZardSwitchComponent,
     ZardInputDirective,
     ZardTooltipDirective,
     ZardSkeletonComponent,
     StripeConnectEmbedComponent,
+    VettingQuestionsEditorComponent,
     BraSegmentedControlComponent,
+    BraStatusBadgeComponent,
   ],
   templateUrl: './community-admin-settings.component.html',
   host: {
@@ -129,8 +148,13 @@ export class CommunityAdminSettingsComponent {
   protected readonly MAX_COMMUNITY_DESCRIPTION_LENGTH = 2000;
 
   private convex = injectConvex();
+  private readonly storageUpload = inject(StorageUploadService);
+  private readonly auth = inject(AuthService);
   private readonly saveVettingMutation = injectMutation(
     api.communities.profile.update,
+  );
+  private readonly setPlatformOrganizerMutation = injectMutation(
+    api.communities.profile.setPlatformOrganizer,
   );
   private readonly saveNotificationPrefMutation = injectMutation(
     api.communities.management.notification_preferences
@@ -159,23 +183,22 @@ export class CommunityAdminSettingsComponent {
   });
   private readonly stripeOnboardingHandled = signal(false);
   private browser = inject(BrowserPlatformService);
-  readonly profileModel = signal<CommunityProfileFormValue>({
-    name: '',
-    email: '',
-    contactInfo: '',
-    description: '',
-    website: '',
-    slug: '',
-    status: 'draft',
-    isPublicDirectory: false,
-    codeOfConduct: '',
-  });
+  readonly profileModel = signal<CommunityProfileFormValue>(
+    INITIAL_COMMUNITY_PROFILE_FORM,
+  );
   profileForm = form(this.profileModel, (f) => {
     required(f.name);
     notBlank(f.name);
     maxLength(f.name, 200);
     emailValidator(f.email);
     maxLength(f.description, 2000);
+    validate(f.slug, ({value}) => {
+      const slug = value();
+      if (!slug) return undefined;
+      return isCommunitySlug(slug)
+        ? undefined
+        : {kind: 'communitySlug', message: COMMUNITY_SLUG_ERROR};
+    });
   });
   readonly vettingModel = signal<VettingQuestionFormValue[]>([]);
   readonly isSaving = signal(false);
@@ -189,8 +212,10 @@ export class CommunityAdminSettingsComponent {
       this.isLogoRemoved(),
     );
   });
-  readonly hasUnsavedStatusChange = computed(
-    () => this.profileModel().status !== this.pristineProfile().status,
+  readonly hasPendingUnpublish = computed(
+    () =>
+      this.pristineProfile().status === 'published' &&
+      this.profileModel().status === 'draft',
   );
   readonly vettingDirty = signal(false);
   /** Combined dirty state — used by the navigation guard */
@@ -262,15 +287,12 @@ export class CommunityAdminSettingsComponent {
   readonly scannerSearchInputValue = signal('');
   private readonly debouncedScannerSearchTerm = signal('');
 
-  // One consolidated subscription record for every organizer-scoped query.
-  // Each key mirrors its original skipToken gate: it returns {query, args}
-  // only when the organizer id (and, for scannerSearch, the debounced term)
-  // is present, else skipToken. injectQueries preserves each key's prior
-  // results() entry across an args change and exposes a per-key status()
-  // ('pending' on subscribe, 'success' on settle, 'skipped' for skipToken).
   private readonly queries = injectQueries(() => {
     const id = this.selectedCommunityId();
     const searchTerm = this.debouncedScannerSearchTerm();
+    const notifPrefQuery =
+      api.communities.management.notification_preferences
+        .getMyNotificationPreference;
     return {
       organizer: id
         ? {query: api.communities.profile.getAdmin, args: {id}}
@@ -295,12 +317,7 @@ export class CommunityAdminSettingsComponent {
             }
           : skipToken,
       notificationPref: id
-        ? {
-            query:
-              api.communities.management.notification_preferences
-                .getMyNotificationPreference,
-            args: {organizerId: id},
-          }
+        ? {query: notifPrefQuery, args: {organizerId: id}}
         : skipToken,
     };
   });
@@ -374,21 +391,27 @@ export class CommunityAdminSettingsComponent {
   protected readonly notifDigestHour = signal<number>(9);
   protected readonly notifSaving = this.saveNotificationPrefMutation.isLoading;
 
-  protected readonly digestHourOptions = computed(() => {
-    return buildDigestHourOptions();
-  });
+  protected readonly digestHourOptions = computed(buildDigestHourOptions);
+
+  // Platform organizer state (root admin only)
+  readonly isRootAdmin = computed(() => this.auth.userRole() === 'root_admin');
+  readonly isPlatformOrganizer = linkedSignal(
+    () => this.organizer()?.isPlatformOrganizer ?? false,
+  );
+  readonly isPlatformOrganizerSaving =
+    this.setPlatformOrganizerMutation.isLoading;
+  readonly platformOrganizerError = signal<string | null>(null);
 
   // Stripe Connect state (per selected community)
   readonly stripeConnectedAccountId = signal<string | null>(null);
   readonly stripeOnboardingStatus = signal<StripeOnboardingStatus | null>(null);
   readonly stripeChargesEnabled = signal<boolean | null>(null);
   readonly stripePayoutsEnabled = signal<boolean | null>(null);
-  readonly stripeStatus = signal<{
-    chargesEnabled: boolean;
-    payoutsEnabled: boolean;
-    userRequirementsClear: boolean;
-  } | null>(null);
-  readonly organizerPaymentReady = computed(
+  readonly stripeStatus = signal<Pick<
+    FunctionReturnType<typeof api.stripe.actions.checkAccountStatus>,
+    'chargesEnabled' | 'payoutsEnabled' | 'userRequirementsClear'
+  > | null>(null);
+  readonly organizerPaymentReady = linkedSignal(
     () => this.organizer()?.organizerPaymentReady ?? false,
   );
   readonly isStripeActionLoading = computed(
@@ -443,6 +466,7 @@ export class CommunityAdminSettingsComponent {
         this.stripeChargesEnabled.set(null);
         this.stripePayoutsEnabled.set(null);
         this.stripeError.set(null);
+        this.platformOrganizerError.set(null);
       }
 
       this.stripeConnectedAccountId.set(org.stripeConnectedAccountId ?? null);
@@ -456,24 +480,7 @@ export class CommunityAdminSettingsComponent {
       if (!org) return;
       if (this.initializedCommunityId === org._id) return;
       this.initializedCommunityId = org._id;
-      this.vettingModel.set(
-        (org.vettingQuestions ?? []).map(
-          (q: {
-            id: string;
-            question: string;
-            type: string;
-            required: boolean;
-            options?: string[];
-          }) => ({
-            id: q.id,
-            question: q.question,
-            type: q.type,
-            required: q.required,
-            options: q.options ?? [],
-            optionsString: q.options?.join(', ') ?? '',
-          }),
-        ),
-      );
+      this.vettingModel.set(mapVettingQuestionsToForm(org.vettingQuestions));
     });
 
     effect(() => {
@@ -489,47 +496,35 @@ export class CommunityAdminSettingsComponent {
     });
 
     effect(() => {
-      if (this.stripeOnboardingHandled()) {
-        return;
-      }
+      if (this.stripeOnboardingHandled()) return;
+      const params = this.queryParamMap();
+      const action = parseStripeOnboardingQuery(params);
+      if (!action || params.get('community') !== this.organizer()?._id) return;
 
-      const queryParamMap = this.queryParamMap();
-      // V2 account_links.create return URLs use `stripeOnboardingReturn=1`
-      // (completed) or `stripeOnboardingRefresh=1` (link expired). The
-      // legacy V1 param `stripe_onboarding=complete|refresh` is no longer supported.
-      const v2Return = queryParamMap.get('stripeOnboardingReturn');
-      const v2Refresh = queryParamMap.get('stripeOnboardingRefresh');
-      // Backend return/refresh URLs carry `?community=<orgId>` — consistent
-      // with how the rest of community-admin uses this param.
-      const communityParam = queryParamMap.get('community');
-
-      const isComplete = v2Return !== null;
-      const isRefresh = v2Refresh !== null;
-
-      if (isComplete) {
-        this.stripeOnboardingHandled.set(true);
-        void this.refreshStripeStatus({
-          organizerId: communityParam
-            ? (communityParam as Id<'organizers'>)
-            : (this.selectedCommunityId() ?? undefined),
-          cleanupQueryParams: true,
-        });
-      } else if (isRefresh) {
-        this.stripeOnboardingHandled.set(true);
+      this.stripeOnboardingHandled.set(true);
+      if (action === 'complete') {
+        void this.refreshStripeStatus({cleanupQueryParams: true});
+      } else {
         this.stripeError.set(
           'Stripe onboarding was not completed. Please resume onboarding.',
         );
-        void this.router.navigate([], {
-          relativeTo: this.route,
-          queryParams: {
-            stripeOnboardingReturn: null,
-            stripeOnboardingRefresh: null,
-            community: null,
-          },
-          queryParamsHandling: 'merge',
-          replaceUrl: true,
-        });
+        this.clearStripeOnboardingQueryParams();
       }
+    });
+  }
+
+  private clearStripeOnboardingQueryParams(): void {
+    const org = this.organizer();
+    if (!org) return;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        community: org.slug ?? org._id,
+        stripeOnboardingReturn: null,
+        stripeOnboardingRefresh: null,
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
     });
   }
 
@@ -540,24 +535,20 @@ export class CommunityAdminSettingsComponent {
   }
 
   onLogoFileChange(event: Event): void {
-    const target = event.target;
-    if (!target || typeof target !== 'object' || !('files' in target)) return;
-    const inputTarget = target as HTMLInputElement;
-    const fileList = inputTarget.files;
-    const file = fileList ? fileList[0] : null;
-    if (!(file instanceof File)) return;
-    if (!isAcceptedImageMimeType(file.type)) {
+    const selected = readSelectedFile(event);
+    if (!selected) return;
+    if (!isAcceptedImageMimeType(selected.file.type)) {
       this.revokeLogoBlobUrl();
       toast.error(getUnsupportedImageTypeMessage());
       this.logoFile.set(null);
       this.logoFileName.set('');
-      inputTarget.value = '';
+      selected.input.value = '';
       return;
     }
     this.revokeLogoBlobUrl();
-    this.logoBlobUrl.set(this.browser.createObjectUrl(file));
-    this.logoFile.set(file);
-    this.logoFileName.set(file.name);
+    this.logoBlobUrl.set(this.browser.createObjectUrl(selected.file));
+    this.logoFile.set(selected.file);
+    this.logoFileName.set(selected.file.name);
     this.isLogoRemoved.set(false);
   }
 
@@ -569,14 +560,19 @@ export class CommunityAdminSettingsComponent {
   }
 
   removeLogo(): void {
-    this.revokeLogoBlobUrl();
-    this.logoFile.set(null);
-    this.logoFileName.set('');
+    this.resetPendingLogo();
     this.isLogoRemoved.set(true);
   }
 
   protected isFieldInvalid<T>(field: MaybeFieldTree<T>): boolean {
     return isSignalFormFieldInvalid(field, false, {includeDirty: true});
+  }
+
+  protected isSlugErrorVisible(): boolean {
+    return (
+      this.isFieldInvalid(this.profileForm.slug) &&
+      this.hasError(this.profileForm.slug, 'communitySlug')
+    );
   }
 
   protected hasError<T>(field: MaybeFieldTree<T>, errorKind: string): boolean {
@@ -587,11 +583,14 @@ export class CommunityAdminSettingsComponent {
     if (this.profileForm().invalid()) return;
     const communityId = this.selectedCommunityId();
     if (!communityId) return;
-    if (
-      this.profileModel().status === 'published' &&
-      this.vettingModel().length === 0
-    ) {
-      toast.error('Add at least one vetting question before publishing.');
+    const publishBlockReason = getPublishBlockReason({
+      status: this.profileModel().status,
+      hasVettingQuestions: this.hasVettingQuestions(),
+      needsVettingSave: this.needsVettingSaveBeforePublish(),
+      canPublishPaymentReady: this.canPublishPaymentReady(),
+    });
+    if (publishBlockReason) {
+      toast.error(publishBlockReason);
       return;
     }
 
@@ -600,6 +599,7 @@ export class CommunityAdminSettingsComponent {
     try {
       await saveCommunityProfile(
         this.convex,
+        this.storageUpload,
         communityId,
         submittedProfile,
         this.logoFile(),
@@ -620,7 +620,7 @@ export class CommunityAdminSettingsComponent {
   async saveVettingQuestions(): Promise<void> {
     const communityId = this.selectedCommunityId();
     if (!communityId) return;
-    if (this.hasUnsavedStatusChange()) {
+    if (this.hasPendingUnpublish()) {
       toast.error('Save profile status changes before saving questions.');
       return;
     }
@@ -635,16 +635,17 @@ export class CommunityAdminSettingsComponent {
     }
 
     try {
-      const vettingQuestions = normalizeVettingQuestionsForSave(
-        this.vettingModel(),
-      );
+      const submitted = this.vettingModel();
+      const vettingQuestions = normalizeVettingQuestionsForSave(submitted);
 
       await this.saveVettingMutation.mutate({
         id: communityId,
         vettingQuestions,
       });
 
-      this.vettingDirty.set(false);
+      if (communityId !== this.selectedCommunityId()) return;
+      this.persistedVettingQuestionCount.set(vettingQuestions.length);
+      if (this.vettingModel() === submitted) this.vettingDirty.set(false);
       toast.success('Questions saved');
     } catch (e) {
       logger.error('Failed to save vetting questions', e);
@@ -657,27 +658,8 @@ export class CommunityAdminSettingsComponent {
     this.vettingDirty.set(true);
   }
 
-  removeQuestion(index: number): void {
-    this.vettingModel.update((questions) =>
-      removeVettingQuestion(questions, index),
-    );
-    this.vettingDirty.set(true);
-  }
-
-  moveQuestion(index: number, direction: -1 | 1): void {
-    this.vettingModel.update((questions) =>
-      moveVettingQuestion(questions, index, direction),
-    );
-    this.vettingDirty.set(true);
-  }
-
-  protected readonly needsOptions = needsVettingOptions;
-
-  onQuestionTypeChange(index: number, value: string | string[]): void {
-    if (typeof value !== 'string') return;
-    this.vettingModel.update((questions) =>
-      onVettingQuestionTypeChange(questions, index, value),
-    );
+  onVettingQuestionsChange(questions: VettingQuestionFormValue[]): void {
+    this.vettingModel.set(questions);
     this.vettingDirty.set(true);
   }
 
@@ -686,7 +668,25 @@ export class CommunityAdminSettingsComponent {
     vettingQuestionProblems(this.vettingDirty() ? this.vettingModel() : []),
   );
   readonly hasVettingQuestions = computed(() => this.vettingModel().length > 0);
-  readonly canSetPublishedStatus = computed(() => this.hasVettingQuestions());
+  private readonly persistedVettingQuestionCount = linkedSignal(
+    () => this.organizer()?.vettingQuestions?.length ?? 0,
+  );
+  readonly needsVettingSaveBeforePublish = computed(
+    () =>
+      this.persistedVettingQuestionCount() === 0 ||
+      (this.pristineProfile().status === 'draft' && this.vettingDirty()),
+  );
+  readonly canPublishPaymentReady = computed(
+    () =>
+      this.organizerPaymentReady() ||
+      this.pristineProfile().status === 'published',
+  );
+  readonly canSetPublishedStatus = computed(
+    () =>
+      this.hasVettingQuestions() &&
+      !this.needsVettingSaveBeforePublish() &&
+      this.canPublishPaymentReady(),
+  );
   readonly hasBlockedPublishedState = computed(
     () =>
       this.profileModel().status === 'published' &&
@@ -699,28 +699,6 @@ export class CommunityAdminSettingsComponent {
   }
 
   protected readonly statusOptions = publicationStatusOptions;
-
-  onQuestionFieldChange(
-    index: number,
-    field: 'question' | 'optionsString',
-    event: Event,
-  ): void {
-    const value = readInputValue(event.target);
-    if (value === null) return;
-    this.vettingModel.update((questions) =>
-      onVettingQuestionFieldChange(questions, index, field, value),
-    );
-    this.vettingDirty.set(true);
-  }
-
-  onRequiredChange(index: number, event: Event): void {
-    const checked = readInputChecked(event.target);
-    if (checked === null) return;
-    this.vettingModel.update((questions) =>
-      onVettingQuestionRequiredChange(questions, index, checked),
-    );
-    this.vettingDirty.set(true);
-  }
 
   async grantAdmin(): Promise<void> {
     const emailInput = this.newAdminEmail().trim();
@@ -742,17 +720,11 @@ export class CommunityAdminSettingsComponent {
   }
 
   confirmRemoveAdmin(userId: Id<'users'>): void {
-    this.dialog.create({
-      zTitle: 'remove admin',
-      zDescription:
-        'Are you sure you want to remove this admin? They will lose access to manage this community.',
-      zOkText: 'yes, remove',
-      zOkDestructive: true,
-      zCancelText: 'cancel',
-      zOnOk: () => {
+    this.dialog.create(
+      buildRemoveRoleDialogOptions('admin', () => {
         void this.revokeAdmin(userId);
-      },
-    });
+      }),
+    );
   }
 
   private async revokeAdmin(userId: Id<'users'>): Promise<void> {
@@ -810,37 +782,18 @@ export class CommunityAdminSettingsComponent {
   }
 
   onScannerSearchKeydown(event: KeyboardEvent): void {
-    if (event.key === 'ArrowDown') {
-      if (this.scanner.onArrowDown()) event.preventDefault();
-    } else if (event.key === 'ArrowUp') {
-      if (this.scanner.onArrowUp()) event.preventDefault();
-    } else if (event.key === 'Enter') {
-      const target = this.scanner.onEnter();
-      if (target === null) return;
-      event.preventDefault();
-      if (target === 'email-fallback') {
-        void this.grantScannerByExactEmail();
-      } else {
-        void this.grantScannerByRow(target);
-      }
-    } else if (event.key === 'Escape' && this.scanner.search()) {
-      event.preventDefault();
-      this.scanner.clear();
-    }
+    handleScannerKeydown(event, this.scanner, {
+      grantByEmail: () => void this.grantScannerByExactEmail(),
+      grantByRow: (candidate) => void this.grantScannerByRow(candidate),
+    });
   }
 
   confirmRemoveScanner(userId: Id<'users'>): void {
-    this.dialog.create({
-      zTitle: 'remove scanner',
-      zDescription:
-        'Are you sure you want to remove this scanner? They will lose the ability to check in guests.',
-      zOkText: 'yes, remove',
-      zOkDestructive: true,
-      zCancelText: 'cancel',
-      zOnOk: () => {
+    this.dialog.create(
+      buildRemoveRoleDialogOptions('scanner', () => {
         void this.revokeScanner(userId);
-      },
-    });
+      }),
+    );
   }
 
   private async revokeScanner(userId: Id<'users'>): Promise<void> {
@@ -857,11 +810,13 @@ export class CommunityAdminSettingsComponent {
   }
 
   protected onNotifModeChange(value: string | string[]): void {
-    this.notifMode.set(value as 'off' | 'all' | 'digest');
+    const mode = parseNotificationMode(value);
+    if (mode !== null) this.notifMode.set(mode);
   }
 
   protected onDigestHourChange(value: string | string[]): void {
-    this.notifDigestHour.set(+(value as string));
+    const hour = parseDigestHour(value);
+    if (hour !== null) this.notifDigestHour.set(hour);
   }
 
   async saveNotificationPreference(): Promise<void> {
@@ -917,30 +872,47 @@ export class CommunityAdminSettingsComponent {
     }
   }
 
-  /**
-   * Components to mount in the embedded Connect container.
-   *
-   * Incomplete accounts (KYC not yet confirmed by Stripe) mount
-   * `account-onboarding` so the embedded iframe provides context. V2
-   * accounts with `losses_collector:'stripe'` cannot collect KYC inline
-   * (Stripe forces `requirements_collector:'stripe'`), so the component
-   * will emit `loadError`, surfacing the "Continue Setup on Stripe" CTA
-   * as the hosted fallback.
-   *
-   * Fully-onboarded accounts get the self-serve management cluster.
-   */
+  /** Toggle the isPlatformOrganizer flag for this community. Root admin only. */
+  async togglePlatformOrganizer(): Promise<void> {
+    if (this.isPlatformOrganizerSaving()) return; // Synchronous guard — zoneless [disabled] doesn't prevent double-click race
+    const organizerId = this.selectedCommunityId();
+    if (!organizerId) return;
+
+    const newValue = !this.isPlatformOrganizer();
+    this.platformOrganizerError.set(null);
+
+    try {
+      await this.setPlatformOrganizerMutation.mutate({
+        organizerId,
+        isPlatformOrganizer: newValue,
+      });
+      if (organizerId !== this.selectedCommunityId()) return;
+      this.isPlatformOrganizer.set(newValue);
+      this.organizerPaymentReady.set(
+        newValue ||
+          hasStripeChargeReadiness({
+            connectedAccountId: this.stripeConnectedAccountId(),
+            chargesEnabled: this.stripeChargesEnabled(),
+            onboardingStatus: this.stripeOnboardingStatus(),
+          }),
+      );
+    } catch (e) {
+      if (organizerId !== this.selectedCommunityId()) return;
+      logger.error('Failed to update platform organizer status', e);
+      this.platformOrganizerError.set(
+        'Failed to update platform organizer status. Please try again.',
+      );
+    }
+  }
+
   readonly stripeEmbeddedComponents = computed<
     readonly StripeConnectComponentKind[]
-  >(() => {
-    if (!this.stripeConnectedAccountId()) return [];
-    if (!this.organizerPaymentReady()) return ['account-onboarding'];
-    return [
-      'notification-banner',
-      'account-management',
-      'payments',
-      'balances',
-    ];
-  });
+  >(() =>
+    buildStripeEmbeddedComponents(
+      this.stripeConnectedAccountId(),
+      this.organizerPaymentReady(),
+    ),
+  );
 
   /**
    * The embed component requires a non-null organizer id. Returns the
@@ -991,10 +963,9 @@ export class CommunityAdminSettingsComponent {
   }
 
   async refreshStripeStatus(opts?: {
-    organizerId?: Id<'organizers'>;
     cleanupQueryParams?: boolean;
   }): Promise<void> {
-    const organizerId = opts?.organizerId ?? this.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     this.stripeError.set(null);
@@ -1004,9 +975,13 @@ export class CommunityAdminSettingsComponent {
         organizerId,
       });
 
+      if (organizerId !== this.selectedCommunityId()) return;
       this.stripeChargesEnabled.set(status.chargesEnabled);
       this.stripePayoutsEnabled.set(status.payoutsEnabled);
       this.stripeOnboardingStatus.set(status.onboardingStatus);
+      this.organizerPaymentReady.set(
+        this.isPlatformOrganizer() || status.chargeReady,
+      );
       this.stripeStatus.set({
         chargesEnabled: status.chargesEnabled,
         payoutsEnabled: status.payoutsEnabled,
@@ -1014,18 +989,10 @@ export class CommunityAdminSettingsComponent {
       });
 
       if (opts?.cleanupQueryParams) {
-        void this.router.navigate([], {
-          relativeTo: this.route,
-          queryParams: {
-            stripeOnboardingReturn: null,
-            stripeOnboardingRefresh: null,
-            community: null,
-          },
-          queryParamsHandling: 'merge',
-          replaceUrl: true,
-        });
+        this.clearStripeOnboardingQueryParams();
       }
     } catch (e) {
+      if (organizerId !== this.selectedCommunityId()) return;
       logger.error('Failed to check Stripe account status', e);
       this.stripeError.set('Failed to verify Stripe account status.');
     }

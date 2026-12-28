@@ -25,66 +25,13 @@ import {logger} from '@/utils/logger';
 import {readInputValue} from '@ui/utils/dom-event';
 import {announcementSentText} from '@/features/admin/utils/announcement-sent-text';
 import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
-
-interface MarketingScheduleState {
-  date: Date;
-  time: string;
-}
-
-function formatLocalDateInput(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function formatLocalTimeInput(date: Date): string {
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  return `${hours}:${minutes}`;
-}
-
-function parseLocalDateInput(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const parsed = new Date(year, month - 1, day);
-
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.getFullYear() !== year ||
-    parsed.getMonth() !== month - 1 ||
-    parsed.getDate() !== day
-  ) {
-    return null;
-  }
-
-  return parsed;
-}
-
-function getScheduleStateForTimestamp(
-  timestamp: number,
-): MarketingScheduleState {
-  const scheduleDate = new Date(timestamp);
-  return {
-    date: new Date(
-      scheduleDate.getFullYear(),
-      scheduleDate.getMonth(),
-      scheduleDate.getDate(),
-    ),
-    time: formatLocalTimeInput(scheduleDate),
-  };
-}
-
-function getDefaultScheduleState(): MarketingScheduleState {
-  const nextSlot = new Date(Date.now() + 15 * 60_000);
-  nextSlot.setSeconds(0, 0);
-  nextSlot.setMinutes(Math.ceil(nextSlot.getMinutes() / 5) * 5);
-  return getScheduleStateForTimestamp(nextSlot.getTime());
-}
+import {
+  buildLocalScheduledForMs,
+  formatLocalDateInput,
+  getDefaultScheduleState,
+  getScheduleStateForTimestamp,
+  parseLocalDateInput,
+} from '@/features/admin/utils/marketing-schedule.utils';
 
 function humanizeMarketingError(
   message: string | null,
@@ -476,12 +423,11 @@ export class MarketingAnnouncementCardComponent {
             args: {eventId: eventId as Id<'events'>, audienceScope},
           }
         : skipToken,
-      trustLinks: organizerId
+      hasTrustLinks: organizerId
         ? {
-            query: api.communities.trust_links.list,
+            query: api.communities.trust_links.hasOutgoing,
             args: {
               organizerId: organizerId as Id<'organizers'>,
-              direction: 'outgoing' as const,
             },
           }
         : skipToken,
@@ -511,10 +457,9 @@ export class MarketingAnnouncementCardComponent {
       this.queries.statuses().announcementStatus === 'pending',
   );
 
-  readonly hasTrustLinks = computed(() => {
-    const links = this.queries.results().trustLinks;
-    return (links?.length ?? 0) > 0;
-  });
+  readonly hasTrustLinks = computed(
+    () => this.queries.results().hasTrustLinks === true,
+  );
 
   readonly recipientCountError = computed(() => {
     return this.queries.errors().recipientCount
@@ -651,18 +596,7 @@ export class MarketingAnnouncementCardComponent {
   }
 
   buildScheduledForMs(): number | null {
-    const date = this.scheduledDate();
-    const time = this.scheduledTime();
-    if (!date || !time) return null;
-
-    const [hoursRaw, minutesRaw] = time.split(':');
-    const hours = Number(hoursRaw);
-    const minutes = Number(minutesRaw);
-    if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
-
-    const scheduledFor = new Date(date);
-    scheduledFor.setHours(hours, minutes, 0, 0);
-    return scheduledFor.getTime();
+    return buildLocalScheduledForMs(this.scheduledDate(), this.scheduledTime());
   }
 
   private resetScheduleState(): void {

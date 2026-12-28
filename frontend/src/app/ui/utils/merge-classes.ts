@@ -40,5 +40,3 @@ export function generateId(prefix = ''): string {
 
   return prefix ? `${prefix}-${id}` : id;
 }
-
-export {noopFn} from './noop';

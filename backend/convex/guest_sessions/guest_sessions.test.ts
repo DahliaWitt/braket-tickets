@@ -965,11 +965,33 @@ describe('guest_sessions', () => {
       expect(session!.convertedToUserId).toBe(userId);
     });
 
-    test('backfills magic_link_redemption_log userId', async () => {
+    test('moves redemptions to the user and updates their member label', async () => {
       const t = convexTest();
       const communityAdminId = await createUser(t, 'promoter@test.com');
       const userId = await createUser(t, 'redeemer@test.com');
       const magicLinkId = await createMagicLink(t, communityAdminId);
+      const organizerId = await t.run(
+        async (ctx) =>
+          (await ctx.db.get('magic_links', magicLinkId))!.organizerId,
+      );
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId,
+        organizerId,
+        grantedBy: communityAdminId,
+      });
+      const readMemberLabel = async () =>
+        await t.run(
+          async (ctx) =>
+            (
+              await ctx.db
+                .query('organizer_user_directory')
+                .withIndex('by_organizer_and_user', (q) =>
+                  q.eq('organizerId', organizerId).eq('userId', userId),
+                )
+                .unique()
+            )?.communityAccessSource,
+        );
+      expect(await readMemberLabel()).toBe('direct_member');
 
       const sessionId = await t.mutation(
         api.testing.guest_sessions.seedGuestSession,
@@ -1001,6 +1023,7 @@ describe('guest_sessions', () => {
         );
       });
       expect(redemption!.userId).toBe(userId);
+      expect(await readMemberLabel()).toBe('magic_link');
     });
 
     test('skips silently if session does not exist', async () => {

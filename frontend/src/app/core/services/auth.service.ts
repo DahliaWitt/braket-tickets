@@ -331,10 +331,10 @@ export class AuthService implements ConvexAuthProvider {
     this.scannerStaffQuery.isLoading(),
   );
 
-  /** Whether the current user has the community admin role. */
-  readonly isCommunityAdmin = computed(() => {
-    const u = this.user();
-    return (u?.communityAdminOrganizerIds?.length ?? 0) > 0;
+  /** Whether to offer the community admin pages: the nav link and preloading. */
+  readonly canOpenCommunityAdmin = computed(() => {
+    const role = this.userRole();
+    return role === 'root_admin' || role === 'community_admin';
   });
 
   /** Whether the current user has any community scanner assignments. */

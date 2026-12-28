@@ -1,14 +1,10 @@
 import {
   DEFAULT_EVENT_TIME_ZONE,
   eventStartInstantMs,
-  formatEventDateKey,
   hasEventEnded as hasEventEndedShared,
-  isDateKey,
   isEventOvernightWrap,
   parseUtcInstant,
-  startOfDateKeyInEventTimeZone as startOfDateKeyInEventTimeZoneShared,
   startOfTodayInEventTimeZone as startOfTodayInEventTimeZoneShared,
-  todayDateKey as todayDateKeyShared,
   toDateKeyInEventTimeZone as toDateKeyInEventTimeZoneShared,
 } from '@shared/event-time';
 import {MAX_EVENT_DURATION_MS} from '@shared/constants';
@@ -32,44 +28,6 @@ export const EVENT_DATE_TIME_ZONE = DEFAULT_EVENT_TIME_ZONE;
 /** Convert a Date to a `YYYY-MM-DD` string in the platform timezone. */
 export function toDateKeyInEventTimeZone(value: Date): string {
   return toDateKeyInEventTimeZoneShared(value);
-}
-
-/**
- * Normalize a full ISO-8601 UTC event date to a `YYYY-MM-DD` key in the
- * platform timezone. Date-only (`YYYY-MM-DD`) input is not supported — events
- * are required to store a time component at create time.
- *
- * @throws {Error} if the value is not a valid date string
- */
-export function normalizeToDateKey(value: string): string {
-  if (isDateKey(value)) {
-    throw new Error(
-      `Date-only input not supported: "${value}". Expected full ISO 8601 UTC (e.g. 2026-12-15T20:00:00.000Z).`,
-    );
-  }
-
-  const dateKey = formatEventDateKey(value);
-  if (dateKey) return dateKey;
-
-  throw new Error(`Invalid event date format: "${value}"`);
-}
-
-/** Returns today's date key (`YYYY-MM-DD`) in the platform timezone. */
-export function todayDateKey(): string {
-  return todayDateKeyShared();
-}
-
-/**
- * Returns the UTC ISO timestamp for midnight at the start of the provided
- * calendar day in the platform timezone.
- */
-export function startOfDateKeyInEventTimeZone(dateKey: string): string {
-  return startOfDateKeyInEventTimeZoneShared(dateKey);
-}
-
-/** Returns today's midnight boundary as a full UTC ISO timestamp in the platform timezone. */
-export function startOfTodayInEventTimeZone(): string {
-  return startOfTodayInEventTimeZoneShared();
 }
 
 /**

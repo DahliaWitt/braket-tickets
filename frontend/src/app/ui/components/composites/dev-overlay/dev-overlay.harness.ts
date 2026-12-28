@@ -1,10 +1,14 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class DevOverlayComponentHarness extends ComponentHarness {
   static hostSelector = 'app-dev-overlay';
 
-  private getOverlayDiv = this.locatorForOptional('[data-testid="dev-overlay"]');
-  private getLabelSpan = this.locatorForOptional('[data-testid="dev-overlay"] span.font-semibold');
+  private getOverlayDiv = this.locatorForOptional(
+    '[data-testid="dev-overlay"]',
+  );
+  private getLabelSpan = this.locatorForOptional(
+    '[data-testid="dev-overlay-label"]',
+  );
 
   /** Returns true if the overlay badge is present in the DOM (i.e. not in production mode). */
   async isVisible(): Promise<boolean> {
@@ -14,7 +18,8 @@ export class DevOverlayComponentHarness extends ComponentHarness {
   /** Clicks the overlay badge to toggle expanded state. */
   async toggle(): Promise<void> {
     const div = await this.getOverlayDiv();
-    if (!div) throw new Error('Dev overlay is not visible (production mode or hidden)');
+    if (!div)
+      throw new Error('Dev overlay is not visible (production mode or hidden)');
     await div.click();
   }
 

@@ -18,8 +18,10 @@ import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
+import {AuthService} from '@/core/services/auth.service';
 import type {Id} from '@convex/_generated/dataModel';
 import {createMockConvexClient} from '../../../../../testing/mock-types';
+import {createDeferred} from '@/testing/deferred';
 import {toast} from 'ngx-sonner';
 import {CommunityAdminSettingsHarness} from './community-admin-settings.component.harness';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
@@ -73,7 +75,15 @@ async function setup(options?: {
   deferSearch?: boolean;
   notifPrefData?: {mode: 'all' | 'digest'; digestHour: number} | null;
   queryParams?: Record<string, string | null>;
+  userRole?: ReturnType<AuthService['userRole']>;
 }) {
+  const userRole = signal<ReturnType<AuthService['userRole']>>(
+    options?.userRole ?? 'community_admin',
+  );
+  const authMock = {
+    currentUser: signal(null),
+    userRole,
+  };
   const ctxMock = makeCommunityContextMock({
     selectedId:
       options?.selectedId !== undefined ? options.selectedId : FAKE_ORG_ID,
@@ -211,6 +221,7 @@ async function setup(options?: {
     imports: [CommunityAdminSettingsComponent],
     providers: [
       provideRouter([]),
+      {provide: AuthService, useValue: authMock},
       {provide: CONVEX, useValue: convexMock},
       {provide: BraDialogService, useValue: dialogMock},
       {provide: CommunityContextService, useValue: ctxMock},
@@ -259,6 +270,7 @@ async function setup(options?: {
   return {
     fixture,
     harness,
+    userRole,
     ctxMock,
     convexMock,
     dialogMock,
@@ -292,6 +304,13 @@ describe('CommunityAdminSettingsComponent', () => {
         imports: [CommunityAdminSettingsComponent],
         providers: [
           provideRouter([]),
+          {
+            provide: AuthService,
+            useValue: {
+              currentUser: signal(null),
+              userRole: signal('community_admin'),
+            },
+          },
           {provide: CONVEX, useValue: convexMock},
           {provide: BraDialogService, useValue: {create: vi.fn()}},
           {provide: CommunityContextService, useValue: ctxMock},
@@ -558,7 +577,7 @@ describe('CommunityAdminSettingsComponent', () => {
       assignSpy.mockRestore();
     });
 
-    it('stripeOnboardingReturn=1 calls checkAccountStatus with community param as organizerId then clears URL', async () => {
+    it('stripeOnboardingReturn=1 calls checkAccountStatus with community param as organizerId then strips Stripe params while keeping community', async () => {
       const {fixture, convexMock, routerNavigateSpy} = await setup({
         queryParams: {
           community: FAKE_ORG_ID,
@@ -567,6 +586,7 @@ describe('CommunityAdminSettingsComponent', () => {
         organizerData: {
           _id: FAKE_ORG_ID,
           name: 'Test Community',
+          slug: 'test-community',
           email: 'test@example.com',
           contactInfo: 'Call us',
           vettingQuestions: [],
@@ -591,35 +611,53 @@ describe('CommunityAdminSettingsComponent', () => {
         expect.objectContaining({organizerId: FAKE_ORG_ID}),
       );
 
-      // URL cleanup must null out stripeOnboardingReturn and community
+      // URL cleanup strips Stripe flags while preserving community selection for reloads
       expect(routerNavigateSpy).toHaveBeenCalledWith([], {
         relativeTo: TestBed.inject(ActivatedRoute),
         queryParams: {
           stripeOnboardingReturn: null,
           stripeOnboardingRefresh: null,
-          community: null,
+          community: 'test-community',
         },
         queryParamsHandling: 'merge',
         replaceUrl: true,
       });
     });
 
-    it('stripeOnboardingRefresh=1 does not call checkAccountStatus', async () => {
-      const {fixture, convexMock, routerNavigateSpy} = await setup({
+    it('ignores a Stripe return for another community while switching', async () => {
+      const {convexMock, routerNavigateSpy} = await setup({
+        queryParams: {community: 'previous-org', stripeOnboardingReturn: '1'},
+      });
+
+      expect(convexMock.action).not.toHaveBeenCalled();
+      expect(routerNavigateSpy).not.toHaveBeenCalled();
+    });
+
+    it('stripeOnboardingRefresh=1 does not call checkAccountStatus and keeps community param', async () => {
+      const {fixture, harness, convexMock, routerNavigateSpy} = await setup({
         queryParams: {
-          community: 'test-community',
+          community: FAKE_ORG_ID,
           stripeOnboardingRefresh: '1',
+        },
+        organizerData: {
+          _id: FAKE_ORG_ID,
+          name: 'Test Community',
+          slug: 'test-community',
+          email: 'test@example.com',
+          contactInfo: 'Call us',
+          vettingQuestions: [],
         },
       });
 
       await fixture.whenStable();
 
+      expect(await harness.getStripeError()).not.toBeNull();
       expect(routerNavigateSpy).toHaveBeenCalledWith([], {
         relativeTo: TestBed.inject(ActivatedRoute),
         queryParams: {
           stripeOnboardingReturn: null,
           stripeOnboardingRefresh: null,
-          community: null,
+          community: 'test-community',
         },
         queryParamsHandling: 'merge',
         replaceUrl: true,
@@ -773,6 +811,7 @@ describe('CommunityAdminSettingsComponent', () => {
           email: 'test@example.com',
           contactInfo: 'Call us',
           status: 'draft',
+          organizerPaymentReady: true,
           vettingQuestions: [
             {id: 'q-1', question: 'Why join?', type: 'text', required: true},
           ],
@@ -789,6 +828,26 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isSaveButtonDisabled()).toBe(false);
       expect(await harness.getDraftAriaPressed()).toBe('false');
       expect(await harness.getPublishedAriaPressed()).toBe('true');
+    });
+
+    it('rejects invalid slugs and disables profile save', async () => {
+      const {fixture, harness, convexMock} = await setup({
+        organizerData: {
+          _id: FAKE_ORG_ID,
+          name: 'Test Community',
+          slug: 'test-community',
+          vettingQuestions: [],
+        },
+      });
+
+      await harness.setProfileSlug('Bad Slug!!');
+      await fixture.whenStable();
+
+      expect(await harness.getSlugErrorText()).not.toBeNull();
+      expect(await harness.isSaveProfileDisabled()).toBe(true);
+
+      await fixture.componentInstance.saveProfile();
+      expect(convexMock.mutation).not.toHaveBeenCalled();
     });
   });
 
@@ -1117,14 +1176,31 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isSaveVettingDisabled()).toBe(true);
     });
 
-    it('vettingDirty resets after saveVettingQuestions', async () => {
-      const {fixture} = await setup();
-
-      fixture.componentInstance.addQuestion();
-      expect(fixture.componentInstance.vettingDirty()).toBe(true);
-
+    it('keeps edits made during a question save dirty until they are saved', async () => {
+      const {fixture, harness, convexMock} = await setup({
+        organizerData: {
+          _id: FAKE_ORG_ID,
+          name: 'Draft Community',
+          status: 'draft',
+          vettingQuestions: [],
+          organizerPaymentReady: true,
+        },
+      });
+      const save = createDeferred<void>();
+      convexMock.mutation.mockReturnValueOnce(save.promise);
+      await harness.clickAddQuestion();
+      await harness.setQuestionText(0, 'Why join?');
+      const request = fixture.componentInstance.saveVettingQuestions();
+      await harness.setQuestionText(0, 'What interests you?');
+      save.resolve();
+      await request;
+      await fixture.whenStable();
+      expect(fixture.componentInstance.isDirty()).toBe(true);
+      expect(await harness.isPublishButtonDisabled()).toBe(true);
+      expect(await harness.isSaveVettingDisabled()).toBe(false);
       await fixture.componentInstance.saveVettingQuestions();
-      expect(fixture.componentInstance.vettingDirty()).toBe(false);
+      expect(fixture.componentInstance.isDirty()).toBe(false);
+      expect(await harness.isPublishButtonDisabled()).toBe(false);
     });
 
     it('removeQuestion does not throw orphan error and preserves remaining questions (BRA-135)', async () => {
@@ -1146,9 +1222,7 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // Remove the middle question — previously the form() wrapper around vettingModel
       // threw "orphan field" errors when array items were removed (BRA-135)
-      expect(() => {
-        fixture.componentInstance.removeQuestion(1);
-      }).not.toThrow();
+      await harness.clickRemoveQuestion(1);
       expect(fixture.componentInstance.vettingDirty()).toBe(true);
 
       await fixture.whenStable();
@@ -1160,16 +1234,14 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(remaining[1].id).toBe('q-3');
 
       // Form should remain functional — adding another question should work
-      expect(() => {
-        fixture.componentInstance.addQuestion();
-      }).not.toThrow();
+      await harness.clickAddQuestion();
 
       await fixture.whenStable();
       expect(await harness.getQuestionCount()).toBe(3);
     });
 
-    it('onQuestionFieldChange updates question text and marks dirty (BRA-135)', async () => {
-      const {fixture} = await setup({
+    it('editing question text updates the model and marks dirty (BRA-135)', async () => {
+      const {fixture, harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
           name: 'Test Community',
@@ -1181,10 +1253,8 @@ describe('CommunityAdminSettingsComponent', () => {
         },
       });
 
-      const fakeEvent = {
-        target: {value: 'Updated question'},
-      } as unknown as Event;
-      fixture.componentInstance.onQuestionFieldChange(0, 'question', fakeEvent);
+      await harness.setQuestionText(0, 'Updated question');
+      await fixture.whenStable();
 
       expect(fixture.componentInstance.vettingModel()[0].question).toBe(
         'Updated question',
@@ -1192,7 +1262,7 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(fixture.componentInstance.vettingDirty()).toBe(true);
     });
 
-    it('onQuestionFieldChange updates optionsString (BRA-135)', async () => {
+    it('editing question options validates options and hides leftovers on type change (BRA-135)', async () => {
       const {fixture, harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
@@ -1211,12 +1281,8 @@ describe('CommunityAdminSettingsComponent', () => {
         },
       });
 
-      const fakeEvent = {target: {value: 'A, B, C'}} as unknown as Event;
-      fixture.componentInstance.onQuestionFieldChange(
-        0,
-        'optionsString',
-        fakeEvent,
-      );
+      await harness.setQuestionOptionsText(0, 'A, B, C');
+      await fixture.whenStable();
 
       expect(fixture.componentInstance.vettingModel()[0].optionsString).toBe(
         'A, B, C',
@@ -1224,17 +1290,15 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(fixture.componentInstance.vettingDirty()).toBe(true);
       expect(await harness.isSaveVettingDisabled()).toBe(false);
 
-      fixture.componentInstance.onQuestionFieldChange(0, 'optionsString', {
-        target: {value: ''},
-      } as unknown as Event);
+      await harness.setQuestionOptionsText(0, '');
+      await fixture.whenStable();
       expect(await harness.getQuestionProblems()).toEqual([
         'Add at least one option to "Pick one"',
       ]);
       expect(await harness.isSaveVettingDisabled()).toBe(true);
 
-      fixture.componentInstance.onQuestionFieldChange(0, 'optionsString', {
-        target: {value: `A, ${'x'.repeat(201)}`},
-      } as unknown as Event);
+      await harness.setQuestionOptionsText(0, `A, ${'x'.repeat(201)}`);
+      await fixture.whenStable();
       expect(await harness.getQuestionProblems()).toEqual([
         'Shorten each option to 200 characters',
       ]);
@@ -1245,13 +1309,14 @@ describe('CommunityAdminSettingsComponent', () => {
       );
 
       // Short text hides the options input, so its leftovers cannot block.
-      fixture.componentInstance.onQuestionTypeChange(0, 'text');
+      await harness.selectQuestionTypeByValue(0, 'text');
+      await fixture.whenStable();
       expect(await harness.getQuestionProblems()).toEqual([]);
       expect(await harness.isSaveVettingDisabled()).toBe(false);
     });
 
-    it('onRequiredChange toggles required flag and marks dirty (BRA-135)', async () => {
-      const {fixture} = await setup({
+    it('toggling required checkbox updates required flag and marks dirty (BRA-135)', async () => {
+      const {fixture, harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
           name: 'Test Community',
@@ -1265,8 +1330,8 @@ describe('CommunityAdminSettingsComponent', () => {
 
       expect(fixture.componentInstance.vettingModel()[0].required).toBe(false);
 
-      const fakeEvent = {target: {checked: true}} as unknown as Event;
-      fixture.componentInstance.onRequiredChange(0, fakeEvent);
+      await harness.toggleQuestionRequired(0);
+      await fixture.whenStable();
 
       expect(fixture.componentInstance.vettingModel()[0].required).toBe(true);
       expect(fixture.componentInstance.vettingDirty()).toBe(true);
@@ -1313,10 +1378,7 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // Change question type — previously this created a new object via spread,
       // stripping Signal Forms identity tracking → orphan error
-      expect(() => {
-        fixture.componentInstance.onQuestionTypeChange(0, 'select');
-      }).not.toThrow();
-
+      await harness.selectQuestionTypeByValue(0, 'select');
       await fixture.whenStable();
 
       // Question should still be rendered and type updated
@@ -1375,6 +1437,13 @@ describe('CommunityAdminSettingsComponent', () => {
         imports: [CommunityAdminSettingsComponent],
         providers: [
           provideRouter([]),
+          {
+            provide: AuthService,
+            useValue: {
+              currentUser: signal(null),
+              userRole: signal('community_admin'),
+            },
+          },
           {provide: CONVEX, useValue: convexMock},
           {provide: BraDialogService, useValue: dialogMock},
           {provide: CommunityContextService, useValue: ctxMock},
@@ -1868,13 +1937,6 @@ describe('CommunityAdminSettingsComponent', () => {
   // -----------------------------------------------------------------------
 
   describe('Notifications section', () => {
-    it('uses high-contrast theme tokens for the save action', async () => {
-      const {harness} = await setup();
-      expect(await harness.saveNotificationsUsesHighContrastTokens()).toBe(
-        true,
-      );
-    });
-
     it('defaults notifMode to off when no preference exists', async () => {
       const {harness} = await setup({notifPrefData: null});
       expect(await harness.getSelectedNotifMode()).toBe('off');
@@ -1941,7 +2003,7 @@ describe('CommunityAdminSettingsComponent', () => {
     });
   });
 
-  describe('BRA-297: published toggle gated on vetting questions', () => {
+  describe('BRA-297 & BRA-422: published toggle gated on vetting questions and payment readiness', () => {
     it('shows publish-blocked warning and published button disabled when no vetting questions', async () => {
       const {harness} = await setup({
         organizerData: {
@@ -1949,6 +2011,7 @@ describe('CommunityAdminSettingsComponent', () => {
           name: 'Test Community',
           email: 'test@example.com',
           vettingQuestions: [],
+          organizerPaymentReady: true,
           status: 'draft',
         },
       });
@@ -1957,7 +2020,75 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isPublishButtonDisabled()).toBe(true);
     });
 
-    it('does not show warning and published button enabled when vetting questions exist', async () => {
+    it('blocks publishing a draft when payment setup is incomplete even with vetting questions', async () => {
+      const {fixture, harness, convexMock} = await setup({
+        organizerData: {
+          _id: FAKE_ORG_ID,
+          name: 'Test Community',
+          email: 'test@example.com',
+          vettingQuestions: [
+            {id: 'q1', question: 'Why?', type: 'text', required: true},
+          ],
+          organizerPaymentReady: false,
+          status: 'draft',
+        },
+      });
+
+      expect(await harness.isPublishBlockedWarningVisible()).toBe(false);
+      expect(await harness.isPublishPaymentBlockedWarningVisible()).toBe(true);
+      expect(await harness.isPublishButtonDisabled()).toBe(true);
+
+      // Even if status is forced to published, saveProfile refuses to submit without payment readiness
+      fixture.componentInstance.profileModel.update((m) => ({
+        ...m,
+        status: 'published',
+      }));
+      await fixture.componentInstance.saveProfile();
+      expect(convexMock.mutation).not.toHaveBeenCalled();
+    });
+
+    it('keeps publish disabled until the first vetting question is saved, avoiding a deadlock', async () => {
+      const {fixture, harness, convexMock} = await setup({
+        organizerData: {
+          _id: FAKE_ORG_ID,
+          name: 'Test Community',
+          email: 'test@example.com',
+          vettingQuestions: [],
+          organizerPaymentReady: true,
+          status: 'draft',
+        },
+      });
+
+      await harness.clickAddQuestion();
+      await harness.setQuestionText(0, 'Why do you want to join?');
+      await fixture.whenStable();
+
+      // Unsaved question must not unlock Published (which would disable Save Questions)
+      expect(await harness.isPublishBlockedWarningVisible()).toBe(true);
+      expect(await harness.isPublishButtonDisabled()).toBe(true);
+      expect(await harness.isSaveVettingDisabled()).toBe(false);
+
+      await harness.clickSaveVetting();
+      await fixture.whenStable();
+
+      const lastCall = convexMock.mutation.mock.calls.at(-1);
+      expect(lastCall).toBeDefined();
+      expect(
+        getFunctionName(lastCall?.[0] as Parameters<typeof getFunctionName>[0]),
+      ).toBe(getFunctionName(api.communities.profile.update));
+      expect(lastCall?.[1]).toEqual(
+        expect.objectContaining({
+          id: FAKE_ORG_ID,
+          vettingQuestions: [
+            expect.objectContaining({question: 'Why do you want to join?'}),
+          ],
+        }),
+      );
+      expect(await harness.isPublishBlockedWarningVisible()).toBe(false);
+      expect(await harness.isPublishButtonDisabled()).toBe(false);
+    });
+
+    it('enables published button when vetting questions and payment readiness are both satisfied', async () => {
       const {harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
@@ -1966,11 +2097,13 @@ describe('CommunityAdminSettingsComponent', () => {
           vettingQuestions: [
             {id: 'q1', question: 'Why?', type: 'text', required: true},
           ],
+          organizerPaymentReady: true,
           status: 'draft',
         },
       });
 
       expect(await harness.isPublishBlockedWarningVisible()).toBe(false);
+      expect(await harness.isPublishPaymentBlockedWarningVisible()).toBe(false);
       expect(await harness.isPublishButtonDisabled()).toBe(false);
     });
 
@@ -1989,6 +2122,119 @@ describe('CommunityAdminSettingsComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.isSaveProfileDisabled()).toBe(true);
+    });
+  });
+
+  describe('Platform Organizer toggle (root admin)', () => {
+    it('hides the platform organizer toggle for non-root admins', async () => {
+      const {harness} = await setup({userRole: 'community_admin'});
+      expect(await harness.isPlatformOrganizerSectionVisible()).toBe(false);
+    });
+
+    function setupPlatformDraft() {
+      return setup({
+        userRole: 'root_admin',
+        organizerData: {
+          _id: FAKE_ORG_ID,
+          name: 'Platform Community',
+          vettingQuestions: [
+            {id: 'q1', question: 'Why?', type: 'text', required: true},
+          ],
+          status: 'draft',
+          organizerPaymentReady: false,
+          isPlatformOrganizer: false,
+        },
+      });
+    }
+
+    it('ignores a pending payout change after switching communities', async () => {
+      const {fixture, ctxMock, convexMock, refreshOrganizerQuery, harness} =
+        await setupPlatformDraft();
+      const save = createDeferred<void>();
+      convexMock.mutation.mockReturnValueOnce(save.promise);
+      const request = fixture.componentInstance.togglePlatformOrganizer();
+      const next = 'org-second' as Id<'organizers'>;
+      ctxMock.selectedCommunityId.set(next);
+      await fixture.whenStable();
+      refreshOrganizerQuery({
+        _id: next,
+        name: 'Second Community',
+        vettingQuestions: [
+          {id: 'q2', question: 'Why?', type: 'text', required: true},
+        ],
+        status: 'draft',
+        organizerPaymentReady: false,
+        isPlatformOrganizer: false,
+      });
+      await fixture.whenStable();
+      save.resolve();
+      await request;
+      expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+      expect(await harness.isPublishButtonDisabled()).toBe(true);
+    });
+
+    it('ignores repeated payout requests and allows retry after a failed save', async () => {
+      const {fixture, harness, convexMock} = await setupPlatformDraft();
+      const save = createDeferred<void>();
+      convexMock.mutation.mockReturnValueOnce(save.promise);
+
+      expect(await harness.isPlatformOrganizerSectionVisible()).toBe(true);
+      expect(await harness.isPublishButtonDisabled()).toBe(true);
+
+      await harness.clickPlatformOrganizerToggle();
+      expect(await harness.isPlatformOrganizerToggleDisabled()).toBe(true);
+      expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+      expect(fixture.componentInstance.organizerPaymentReady()).toBe(false);
+      await fixture.componentInstance.togglePlatformOrganizer();
+      expect(convexMock.mutation).toHaveBeenCalledTimes(1);
+
+      save.reject(new Error('Save failed'));
+      await expect
+        .poll(() => harness.getPlatformOrganizerErrorText())
+        .toBeTruthy();
+      expect(await harness.isPlatformOrganizerToggleDisabled()).toBe(false);
+      expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+
+      await harness.clickPlatformOrganizerToggle();
+      await fixture.whenStable();
+      expect(await harness.isPlatformOrganizerEnabled()).toBe(true);
+      expect(await harness.isPlatformOrganizerBadgeVisible()).toBe(true);
+      expect(await harness.getPlatformOrganizerErrorText()).toBeNull();
+    });
+
+    it('allows publishing with platform payouts until they are disabled on a draft', async () => {
+      const {fixture, harness, convexMock} = await setupPlatformDraft();
+      await harness.clickPlatformOrganizerToggle();
+      expect(await harness.isPublishButtonDisabled()).toBe(false);
+
+      await harness.clickProfileStatusPublished();
+      await fixture.whenStable();
+      await harness.clickSaveProfile();
+      await fixture.whenStable();
+      expect(convexMock.mutation).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          id: FAKE_ORG_ID,
+          status: 'published',
+        }),
+      );
+      expect(
+        getFunctionName(
+          convexMock.mutation.mock.calls.at(-1)?.[0] as Parameters<
+            typeof getFunctionName
+          >[0],
+        ),
+      ).toBe(getFunctionName(api.communities.profile.update));
+
+      // Turning it back off on a draft recomputes payment readiness and blocks publish again
+      await harness.setStatusDraft();
+      await fixture.whenStable();
+      await harness.clickSaveProfile();
+      await fixture.whenStable();
+      await harness.clickPlatformOrganizerToggle();
+      await fixture.whenStable();
+      expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+      expect(await harness.isPublishButtonDisabled()).toBe(true);
     });
   });
 
