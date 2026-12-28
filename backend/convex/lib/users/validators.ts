@@ -1,8 +1,5 @@
 import {v} from 'convex/values';
-import {
-  applicationAnswersValidator,
-  applicationStatusValidator,
-} from '../../lib/validators/applications';
+import {applicationStatusValidator} from '../../lib/validators/applications';
 
 export const userProfileFields = {
   _id: v.id('users'),
@@ -69,14 +66,7 @@ export const communityMemberListSourceValidator = v.union(
 
 export const userApplicationValidator = v.object({
   _id: v.id('applications'),
-  _creationTime: v.number(),
-  userId: v.id('users'),
-  organizerId: v.optional(v.id('organizers')),
   status: applicationStatusValidator,
-  processedBy: v.optional(v.id('users')),
-  denyReason: v.optional(v.string()),
-  reason: v.optional(v.string()),
-  answers: applicationAnswersValidator,
 });
 
 export const userApplicationRowValidator = v.object({

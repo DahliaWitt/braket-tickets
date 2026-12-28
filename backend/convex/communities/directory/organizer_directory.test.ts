@@ -604,12 +604,15 @@ describe('Users and direct community member listing', () => {
       answers: {whyJoin: 'Old'},
     });
 
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId,
-      organizerId,
-      status: 'approved',
-      answers: {whyJoin: 'New'},
-    });
+    const latestAppId = (await t.mutation(
+      api.testing.applications.seedApplication,
+      {
+        userId,
+        organizerId,
+        status: 'approved',
+        answers: {whyJoin: 'New'},
+      },
+    )) as Id<'applications'>;
 
     const admin = t.withIdentity({subject: adminId});
     const results = await admin.query(api.users.profile.listWithApplications, {
@@ -619,8 +622,19 @@ describe('Users and direct community member listing', () => {
 
     const applicantRow = results.page.find((r) => r.user._id === userId);
     expect(applicantRow).toBeDefined();
-    expect(applicantRow?.application?.status).toBe('approved');
-    expect(applicantRow?.application?.answers.whyJoin).toBe('New');
+    expect(applicantRow?.application).toEqual({
+      _id: latestAppId,
+      status: 'approved',
+    });
+
+    const searchResult = await admin.query(api.users.profile.searchMembers, {
+      organizerId,
+      search: 'applicant-latest@example.com',
+    });
+    expect(searchResult.results[0]?.application).toEqual({
+      _id: latestAppId,
+      status: 'approved',
+    });
   });
 
   it('lists direct members under ours and trusted-community members under shared, refusing untrusted communities', async () => {

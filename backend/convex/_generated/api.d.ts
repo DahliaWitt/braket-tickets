@@ -3904,18 +3904,8 @@ export declare const api: {
           isDone: boolean;
           page: Array<{
             application: {
-              _creationTime: number;
               _id: Id<"applications">;
-              answers: Record<
-                string,
-                string | Array<string> | boolean | number
-              >;
-              denyReason?: string;
-              organizerId?: Id<"organizers">;
-              processedBy?: Id<"users">;
-              reason?: string;
               status: "pending" | "approved" | "rejected" | "revoked";
-              userId: Id<"users">;
             } | null;
             communityAccessSource?:
               | "approved_application"
@@ -3959,18 +3949,8 @@ export declare const api: {
         {
           results: Array<{
             application: {
-              _creationTime: number;
               _id: Id<"applications">;
-              answers: Record<
-                string,
-                string | Array<string> | boolean | number
-              >;
-              denyReason?: string;
-              organizerId?: Id<"organizers">;
-              processedBy?: Id<"users">;
-              reason?: string;
               status: "pending" | "approved" | "rejected" | "revoked";
-              userId: Id<"users">;
             } | null;
             communityAccessSource?:
               | "approved_application"
