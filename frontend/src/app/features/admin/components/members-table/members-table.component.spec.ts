@@ -80,9 +80,7 @@ describe('AdminMembersTableComponent', () => {
     application: {
       _id: 'a1' as Id<'applications'>,
       status: 'pending',
-      answers: {},
-      userId: 'u1' as Id<'users'>,
-    } as Doc<'applications'>,
+    },
   };
 
   const mockApprovedMember: MemberWithApplication = {
@@ -95,9 +93,7 @@ describe('AdminMembersTableComponent', () => {
     application: {
       _id: 'a2' as Id<'applications'>,
       status: 'approved',
-      answers: {},
-      userId: 'u2' as Id<'users'>,
-    } as Doc<'applications'>,
+    },
     communityAccessSource: 'approved_application',
   };
 
@@ -111,9 +107,7 @@ describe('AdminMembersTableComponent', () => {
     application: {
       _id: 'a4' as Id<'applications'>,
       status: 'rejected',
-      answers: {},
-      userId: 'u4' as Id<'users'>,
-    } as Doc<'applications'>,
+    },
   };
 
   beforeEach(async () => {
@@ -771,9 +765,7 @@ describe('AdminMembersTableComponent', () => {
         application: {
           _id: 'a99' as Id<'applications'>,
           status: 'approved',
-          answers: {},
-          userId: 'admin1' as Id<'users'>,
-        } as Doc<'applications'>,
+        },
         communityAccessSource: 'approved_application',
       };
 
