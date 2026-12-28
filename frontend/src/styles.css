@@ -4,11 +4,20 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @source not '../e2e/**/*';
 
+/* size-adjust brings Uncut Sans's small lowercase up to a readable size at 12px. */
+@font-face {
+  font-family: 'Uncut Sans';
+  src: url('./fonts/UncutSans-Variable.woff2') format('woff2');
+  font-weight: 300 700;
+  size-adjust: 106%;
+  font-display: swap;
+}
+
 @theme {
   /* Typography: Font Families */
   --font-display: 'Syne', sans-serif;
   --font-sans:
-    'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
+    'Uncut Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
     'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
   --font-mono:
     'Space Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
