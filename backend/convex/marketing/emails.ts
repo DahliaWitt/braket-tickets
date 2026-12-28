@@ -56,11 +56,13 @@ import {
   findMarketingPreferenceByToken,
 } from '../lib/marketing_emails/tokens';
 import {
+  announcementDispatchCompleteContextValidator,
   announcementPageCompleteContextValidator,
   assertMarketingAnnouncementScheduleWindow,
   cancelScheduledAnnouncement,
   deliverScheduledAnnouncementPage,
   dispatchScheduledAnnouncementPage,
+  handleAnnouncementDispatchComplete,
   handleAnnouncementPageComplete,
   replaceScheduledAnnouncement,
   sendScheduledAnnouncement,
@@ -324,16 +326,30 @@ export const dispatchAnnouncementPage = internalMutation({
     eventMarketingEmailId: v.id('eventMarketingEmails'),
     eventId: v.id('events'),
     organizerId: v.id('organizers'),
-    trustedOrganizerIds: v.array(v.id('organizers')),
+    audienceScope: v.optional(audienceScopeValidator),
+    trustedOrganizerIds: v.optional(v.array(v.id('organizers'))),
     laneIndex: v.number(),
     cursor: v.union(v.string(), v.null()),
     sentAt: v.number(),
     batchIndex: v.number(),
+    delayMs: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     await dispatchScheduledAnnouncementPage(ctx, args);
     return null;
+  },
+});
+
+export const onAnnouncementDispatchComplete = announcementPool.defineOnComplete<
+  DataModel,
+  typeof announcementDispatchCompleteContextValidator,
+  ReturnType<typeof v.null>
+>({
+  context: announcementDispatchCompleteContextValidator,
+  returnValue: v.null(),
+  handler: async (ctx, args) => {
+    await handleAnnouncementDispatchComplete(ctx, args);
   },
 });
 

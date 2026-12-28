@@ -755,30 +755,31 @@ describe('marketing_emails.sendAnnouncement', () => {
           await setupScheduledRecord(t);
         const totalRecipients = 250; // 3 pages: 100, 100 (fails), 50
 
-        /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- bulk seed 250 opted-in members across 3 pages to verify page-level fault isolation */
         await t.run(async (ctx) => {
-          for (let index = 0; index < totalRecipients; index += 1) {
-            const userId = await ctx.db.insert('users', {
+          const userIds = await insertSeedUsers(
+            ctx,
+            Array.from({length: totalRecipients}, (_, index) => ({
               name: `partial-recipient-${index}`,
               email: `partial-recipient-${index}@test.com`,
-            });
-            await ctx.db.insert('applications', {
+            })),
+          );
+          await insertSeedApplicationsOnly(
+            ctx,
+            userIds.map((userId) => ({
               userId,
               organizerId: orgId,
-              status: 'approved',
+              status: 'approved' as const,
               answers: {},
-            });
+            })),
+          );
+          for (const userId of userIds) {
             await addMember(ctx, userId, orgId);
-            await ctx.db.insert('marketingEmailPreferences', {
+            await ensureApprovedMarketingPreference(ctx.db, {
               userId,
               organizerId: orgId,
-              optedIn: true,
-              unsubToken: `partial-token-${index}-${crypto.randomUUID()}`,
-              updatedAt: Date.now(),
             });
           }
         });
-        /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
         await t.run(async (ctx) => {
           await ctx.runMutation(internal.marketing.emails.sendAnnouncement, {
@@ -835,6 +836,159 @@ describe('marketing_emails.sendAnnouncement', () => {
         sendEmailSpy.mockRestore();
         consoleErrorSpy.mockRestore();
         restoreEnv(envKeys, env);
+      }
+    },
+  );
+
+  it(
+    'marks announcement partial instead of staying sending forever when a page lookup fails',
+    {timeout: 60_000},
+    async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      const originalListUsersWithRole = authz.listUsersWithRole.bind(authz);
+
+      try {
+        // Case 1: Next-page lookup fails after page 0 (100 recipients) succeeds.
+        {
+          const t = convexTest();
+          const {orgId, recordId} = await setupScheduledRecord(t);
+          await t.run(async (ctx) => {
+            const userIds = await insertSeedUsers(
+              ctx,
+              Array.from({length: 250}, (_, index) => ({
+                name: `lookup-fail-${index}`,
+                email: `lookup-fail-${index}@test.com`,
+              })),
+            );
+            await insertSeedApplicationsOnly(
+              ctx,
+              userIds.map((userId) => ({
+                userId,
+                organizerId: orgId,
+                status: 'approved' as const,
+                answers: {},
+              })),
+            );
+            for (const userId of userIds) {
+              await addMember(ctx, userId, orgId);
+              await ensureApprovedMarketingPreference(ctx.db, {
+                userId,
+                organizerId: orgId,
+              });
+            }
+          });
+
+          let pageCallCount = 0;
+          const paginateSpy = vi
+            .spyOn(authz, 'listUsersWithRole')
+            .mockImplementation((...args) => {
+              pageCallCount += 1;
+              if (pageCallCount === 2) {
+                return Promise.reject(
+                  new Error('Simulated next-page lookup failure'),
+                );
+              }
+              return originalListUsersWithRole(...args);
+            });
+
+          try {
+            await t.run(async (ctx) => {
+              await ctx.runMutation(
+                internal.marketing.emails.sendAnnouncement,
+                {
+                  eventMarketingEmailId: recordId,
+                },
+              );
+            });
+            await finishAllScheduledFunctions(t);
+          } finally {
+            paginateSpy.mockRestore();
+          }
+
+          const record = await t.run((ctx) =>
+            ctx.db.get('eventMarketingEmails', recordId),
+          );
+          // setupScheduledRecord adds the admin (not opted in) as member #0, so
+          // page 0 scans 100 members and delivers 99 opted-in recipients before
+          // page 1's lookup throws.
+          expect(record?.status).toBe('partial');
+          expect(record?.recipientCount).toBe(99);
+          expect(record?.failedBatchCount).toBe(1);
+          expect(record?.lastFailureError).toContain(
+            'Simulated next-page lookup failure',
+          );
+
+          const deliveries = await t.run((ctx) =>
+            ctx.db
+              .query('marketingEmailDeliveries')
+              .withIndex('by_eventMarketingEmail', (q) =>
+                q.eq('eventMarketingEmailId', recordId),
+              )
+              .collect(),
+          );
+          expect(deliveries).toHaveLength(99);
+          expect(new Set(deliveries.map((d) => d.recipient)).size).toBe(99);
+        }
+
+        // Case 2: First-page lookup fails before any recipients are delivered.
+        {
+          const t = convexTest();
+          const {orgId, recordId} = await setupScheduledRecord(t);
+          await t.run(async (ctx) => {
+            const [userId] = await insertSeedUsers(ctx, [
+              {name: 'first-page-user', email: 'first-page@test.com'},
+            ]);
+            await addMember(ctx, userId!, orgId);
+            await ensureApprovedMarketingPreference(ctx.db, {
+              userId: userId!,
+              organizerId: orgId,
+            });
+          });
+
+          const paginateSpy = vi
+            .spyOn(authz, 'listUsersWithRole')
+            .mockRejectedValueOnce(
+              new Error('Simulated first-page lookup failure'),
+            );
+
+          try {
+            await t.run(async (ctx) => {
+              await ctx.runMutation(
+                internal.marketing.emails.sendAnnouncement,
+                {
+                  eventMarketingEmailId: recordId,
+                },
+              );
+            });
+            await finishAllScheduledFunctions(t);
+          } finally {
+            paginateSpy.mockRestore();
+          }
+
+          const record = await t.run((ctx) =>
+            ctx.db.get('eventMarketingEmails', recordId),
+          );
+          expect(record?.status).toBe('partial');
+          expect(record?.recipientCount).toBe(0);
+          expect(record?.failedBatchCount).toBe(1);
+          expect(record?.lastFailureError).toContain(
+            'Simulated first-page lookup failure',
+          );
+
+          const deliveries = await t.run((ctx) =>
+            ctx.db
+              .query('marketingEmailDeliveries')
+              .withIndex('by_eventMarketingEmail', (q) =>
+                q.eq('eventMarketingEmailId', recordId),
+              )
+              .collect(),
+          );
+          expect(deliveries).toHaveLength(0);
+        }
+      } finally {
+        consoleErrorSpy.mockRestore();
       }
     },
   );

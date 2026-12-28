@@ -5208,14 +5208,16 @@ export declare const internal: {
         "mutation",
         "internal",
         {
+          audienceScope?: "community" | "community_and_trusted";
           batchIndex: number;
           cursor: string | null;
+          delayMs?: number;
           eventId: Id<"events">;
           eventMarketingEmailId: Id<"eventMarketingEmails">;
           laneIndex: number;
           organizerId: Id<"organizers">;
           sentAt: number;
-          trustedOrganizerIds: Array<Id<"organizers">>;
+          trustedOrganizerIds?: Array<Id<"organizers">>;
         },
         null
       >;
@@ -5249,11 +5251,29 @@ export declare const internal: {
         },
         { continueCursor: string; emails: Array<string>; isDone: boolean }
       >;
+      onAnnouncementDispatchComplete: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          context: {
+            batchIndex: number;
+            eventId: Id<"events">;
+            eventMarketingEmailId: Id<"eventMarketingEmails">;
+          };
+          result:
+            | { kind: "success"; returnValue: null }
+            | { error: string; errorData?: any; kind: "failed" }
+            | { kind: "canceled" };
+          workId: string;
+        },
+        any
+      >;
       onAnnouncementPageComplete: FunctionReference<
         "mutation",
         "internal",
         {
           context: {
+            audienceScope?: "community" | "community_and_trusted";
             batchIndex: number;
             eventId: Id<"events">;
             eventMarketingEmailId: Id<"eventMarketingEmails">;

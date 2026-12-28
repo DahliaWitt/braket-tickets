@@ -54,6 +54,12 @@ export class MarketingAnnouncementCardHarness extends ComponentHarness {
   private getRecipientBreakdown = this.locatorForOptional(
     '[data-testid="marketing-recipient-breakdown"]',
   );
+  private getRecipientError = this.locatorForOptional(
+    '[data-testid="marketing-recipient-error"]',
+  );
+  private getRecipientRetryButton = this.locatorForOptional(
+    '[data-testid="marketing-recipient-retry"]',
+  );
 
   async getEmptyText(): Promise<string | null> {
     const element = await this.getEmptyState();
@@ -166,5 +172,27 @@ export class MarketingAnnouncementCardHarness extends ComponentHarness {
   async getRecipientBreakdownText(): Promise<string | null> {
     const element = await this.getRecipientBreakdown();
     return element ? element.text() : null;
+  }
+
+  async getRecipientErrorText(): Promise<string | null> {
+    const element = await this.getRecipientError();
+    return element ? (await element.text()).trim() : null;
+  }
+
+  async clickRecipientRetry(): Promise<void> {
+    const button = await this.getRecipientRetryButton();
+    await button?.click();
+  }
+
+  async isQueueNowButtonDisabled(): Promise<boolean> {
+    const button = await this.getQueueNowButton();
+    if (!button) return false;
+    return button.getProperty<boolean>('disabled');
+  }
+
+  async isScheduleButtonDisabled(): Promise<boolean> {
+    const button = await this.getScheduleSubmitButton();
+    if (!button) return false;
+    return button.getProperty<boolean>('disabled');
   }
 }

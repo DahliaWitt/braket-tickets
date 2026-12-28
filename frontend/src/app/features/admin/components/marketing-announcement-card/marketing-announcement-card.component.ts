@@ -293,13 +293,25 @@ function humanizeMarketingError(
         }
 
         @if (recipientCountError()) {
-          <p
-            class="font-mono text-xs text-destructive-text"
-            data-testid="marketing-recipient-error"
-            role="alert"
-          >
-            {{ recipientCountError() }}
-          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <p
+              class="font-mono text-xs text-destructive-text"
+              data-testid="marketing-recipient-error"
+              role="alert"
+            >
+              {{ recipientCountError() }}
+            </p>
+            <button
+              z-button
+              zType="ghost"
+              zSize="sm"
+              type="button"
+              (click)="retryRecipientCount()"
+              data-testid="marketing-recipient-retry"
+            >
+              Try again
+            </button>
+          </div>
         } @else if (isLoadingRecipientCount()) {
           <p
             class="font-mono text-xs text-muted-foreground"
@@ -432,11 +444,12 @@ export class MarketingAnnouncementCardComponent {
   private readonly getRecipientCountAction = injectAction(
     api.marketing.emails.getRecipientCount,
   );
-  private readonly recipientCountData = signal<FunctionReturnType<
-    typeof api.marketing.emails.getRecipientCount
-  > | null>(null);
-  private readonly recipientCountPending = signal(true);
-  private readonly recipientCountFailed = signal(false);
+  private readonly recipientCountAttempt = signal(0);
+  private readonly loadedRecipientCount = signal<{
+    key: string;
+    data: FunctionReturnType<typeof api.marketing.emails.getRecipientCount>;
+  } | null>(null);
+  private readonly failedRecipientCountKey = signal<string | null>(null);
   private readonly convexAuthSettled = injectConvexAuthSettled();
   private readonly alertDialog = inject(BraAlertDialogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -489,13 +502,30 @@ export class MarketingAnnouncementCardComponent {
     };
   });
 
-  readonly recipientCountState = this.recipientCountData.asReadonly();
+  private readonly currentAudienceKey = computed(() => {
+    if (!this.convexAuthSettled()) return null;
+    const eventId = this.eventId() || null;
+    return eventId ? `${eventId}:${this.audienceScope()}` : null;
+  });
+
+  readonly recipientCountState = computed(() => {
+    const key = this.currentAudienceKey();
+    const loaded = this.loadedRecipientCount();
+    return key && loaded?.key === key ? loaded.data : null;
+  });
+  private readonly recipientCountFailed = computed(() => {
+    const key = this.currentAudienceKey();
+    return key !== null && this.failedRecipientCountKey() === key;
+  });
   readonly announcementStatus = computed(
     () => this.queries.results().announcementStatus ?? null,
   );
-  readonly isLoadingRecipientCount = computed(
-    () => !this.convexAuthSettled() || this.recipientCountPending(),
-  );
+  readonly isLoadingRecipientCount = computed(() => {
+    if (!this.convexAuthSettled()) return true;
+    const key = this.currentAudienceKey();
+    if (!key) return false;
+    return this.recipientCountState() === null && !this.recipientCountFailed();
+  });
   readonly isLoadingAnnouncementStatus = computed(
     () =>
       !this.convexAuthSettled() ||
@@ -508,7 +538,7 @@ export class MarketingAnnouncementCardComponent {
 
   readonly recipientCountError = computed(() => {
     return this.recipientCountFailed()
-      ? "couldn't load the marketing audience. refresh to try again"
+      ? "Couldn't load the recipient count for this audience, so sending is disabled until it loads."
       : null;
   });
 
@@ -538,6 +568,7 @@ export class MarketingAnnouncementCardComponent {
     const audience = this.recipientCountState();
     return (
       this.isActionLoading() ||
+      this.isLoadingRecipientCount() ||
       !this.scheduledDate() ||
       !this.scheduledTime() ||
       !audience ||
@@ -550,6 +581,7 @@ export class MarketingAnnouncementCardComponent {
     const audience = this.recipientCountState();
     return (
       this.isActionLoading() ||
+      this.isLoadingRecipientCount() ||
       !audience ||
       audience.cappedAt500 ||
       audience.count === 0
@@ -561,10 +593,11 @@ export class MarketingAnnouncementCardComponent {
       const authSettled = this.convexAuthSettled();
       const eventId = this.eventId() || null;
       const audienceScope = this.audienceScope();
-      if (!authSettled || !eventId) {
-        this.recipientCountData.set(null);
-        this.recipientCountFailed.set(false);
-        this.recipientCountPending.set(!authSettled);
+      const audienceKey = this.currentAudienceKey();
+      this.recipientCountAttempt();
+      if (!authSettled || !eventId || !audienceKey) {
+        this.loadedRecipientCount.set(null);
+        this.failedRecipientCountKey.set(null);
         return;
       }
 
@@ -572,8 +605,7 @@ export class MarketingAnnouncementCardComponent {
       onCleanup(() => {
         active = false;
       });
-      this.recipientCountPending.set(true);
-      this.recipientCountFailed.set(false);
+      this.failedRecipientCountKey.set(null);
       void this.getRecipientCountAction
         .run({
           eventId: eventId as Id<'events'>,
@@ -581,15 +613,14 @@ export class MarketingAnnouncementCardComponent {
         })
         .then((result) => {
           if (!active) return;
-          this.recipientCountData.set(result);
-          this.recipientCountPending.set(false);
+          this.loadedRecipientCount.set({key: audienceKey, data: result});
+          this.failedRecipientCountKey.set(null);
         })
         .catch((error: unknown) => {
           if (!active) return;
           logger.error('Failed to load marketing recipient count', error);
-          this.recipientCountData.set(null);
-          this.recipientCountFailed.set(true);
-          this.recipientCountPending.set(false);
+          this.loadedRecipientCount.set(null);
+          this.failedRecipientCountKey.set(audienceKey);
         });
     });
 
@@ -612,6 +643,11 @@ export class MarketingAnnouncementCardComponent {
 
       this.lastSyncedScheduleKey.set(nextSyncKey);
     });
+  }
+
+  retryRecipientCount(): void {
+    this.failedRecipientCountKey.set(null);
+    this.recipientCountAttempt.update((attempt) => attempt + 1);
   }
 
   onScheduledDateChange(event: Event): void {
@@ -719,14 +755,22 @@ export class MarketingAnnouncementCardComponent {
     successMessage: string,
   ): Promise<void> {
     const eventId = this.eventId();
-    if (!eventId || this.isActionLoading()) return;
-
     const audienceScope = this.audienceScope();
     const count = this.recipientCountState();
+    if (
+      !eventId ||
+      this.isActionLoading() ||
+      this.isLoadingRecipientCount() ||
+      !count ||
+      count.cappedAt500 ||
+      count.count === 0
+    ) {
+      return;
+    }
+
     try {
       if (
         audienceScope === 'community_and_trusted' &&
-        count &&
         count.totalCount >= 50 &&
         count.trustLinkedCount > 0
       ) {

@@ -467,13 +467,10 @@ describe('AdminApplicationsTableComponent', () => {
 
     async function searchAndWait(value: string): Promise<void> {
       await harness.setSearchValue(value);
-      await vi.advanceTimersByTimeAsync(300);
-      fixture.detectChanges();
-      await fixture.whenStable();
+      await vi.advanceTimersByTimeAsync(350);
     }
 
     beforeEach(async () => {
-      vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       searchResponse = {results: [], searchCapped: false};
       lastSearchArgs = null;
       const onUpdate = vi.fn(
@@ -525,8 +522,8 @@ describe('AdminApplicationsTableComponent', () => {
         status: 'CanLoadMore',
         loadMore: defaultLoadMore,
       });
-      fixture.detectChanges();
       await fixture.whenStable();
+      vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
     });
 
     afterEach(() => {

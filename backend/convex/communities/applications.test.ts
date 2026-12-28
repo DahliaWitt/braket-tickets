@@ -9,6 +9,7 @@ import type {Id} from '../_generated/dataModel';
 import {addMember, authz, authzUserId, isCommunityMember} from '../lib/authz';
 import {MAX_IMMEDIATE_NOTIFICATION_RECIPIENTS} from '../lib/applications/queries';
 import {insertSeedApplicationsOnly} from '../testing/applications';
+import {insertSeedUsers} from '../testing/users';
 
 // Reviews can enqueue notification emails through workpool; drain those
 // callbacks between tests so edge-runtime teardown has no pending console RPC.
@@ -1744,29 +1745,26 @@ describe('applications.list', () => {
     // plus a pending app (must be excluded by excludeStatus: 'pending') and a
     // newer revoked app (must surface at the top of page 1).
     await t.run(async (ctx) => {
-      for (let index = 0; index < 505; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk seed >500 applications to verify pagination past the old 500 cap
-        await ctx.db.insert('applications', {
+      await insertSeedApplicationsOnly(ctx, [
+        ...Array.from({length: 505}, (_, index) => ({
           userId,
           organizerId: orgId,
-          status: 'approved',
+          status: 'approved' as const,
           answers: {index},
-        });
-      }
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seed pending row excluded by history query
-      await ctx.db.insert('applications', {
-        userId,
-        organizerId: orgId,
-        status: 'pending',
-        answers: {},
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seed revoked row that used to be cut off behind 500 approved rows
-      await ctx.db.insert('applications', {
-        userId,
-        organizerId: orgId,
-        status: 'revoked',
-        answers: {},
-      });
+        })),
+        {
+          userId,
+          organizerId: orgId,
+          status: 'pending' as const,
+          answers: {},
+        },
+        {
+          userId,
+          organizerId: orgId,
+          status: 'revoked' as const,
+          answers: {},
+        },
+      ]);
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
@@ -1799,7 +1797,6 @@ describe('applications.list', () => {
 describe('applications.search', () => {
   it('finds an applicant across 250 applications by name, email, or mid-string substring without paging', async () => {
     const t = convexTest();
-    const adminId = await createRootAdmin(t);
     const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
       name: 'Searchable Community',
     })) as Id<'organizers'>;
@@ -1830,39 +1827,40 @@ describe('applications.search', () => {
     )) as Id<'users'>;
 
     await t.run(async (ctx) => {
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- bulk seed 250 history applications to prove full-tab search reaches beyond page 1 */
-      await ctx.db.insert('applications', {
-        userId: targetUserId,
-        organizerId: orgId,
-        status: 'approved',
-        answers: {},
-      });
-      await ctx.db.insert('applications', {
-        userId: otherOrgUserId,
-        organizerId: otherOrgId,
-        status: 'approved',
-        answers: {},
-      });
-      for (let index = 0; index < 250; index += 1) {
-        const fillerUserId = await ctx.db.insert('users', {
+      const fillerUserIds = await insertSeedUsers(
+        ctx,
+        Array.from({length: 250}, (_, index) => ({
           name: `Applicant ${index}`,
           email: `applicant-${index}@filler.test`,
-        });
-        await ctx.db.insert('applications', {
-          userId: fillerUserId,
+        })),
+      );
+      await insertSeedApplicationsOnly(ctx, [
+        {
+          userId: targetUserId,
           organizerId: orgId,
           status: 'approved',
           answers: {},
-        });
-      }
-      // Also seed a pending application for Zelda to verify tab filtering.
-      await ctx.db.insert('applications', {
-        userId: targetUserId,
-        organizerId: orgId,
-        status: 'pending',
-        answers: {},
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+        },
+        {
+          userId: otherOrgUserId,
+          organizerId: otherOrgId,
+          status: 'approved',
+          answers: {},
+        },
+        ...fillerUserIds.map((fillerUserId) => ({
+          userId: fillerUserId,
+          organizerId: orgId,
+          status: 'approved' as const,
+          answers: {},
+        })),
+        // Also seed a pending application for Zelda to verify tab filtering.
+        {
+          userId: targetUserId,
+          organizerId: orgId,
+          status: 'pending',
+          answers: {},
+        },
+      ]);
     });
 
     const asCommunityAdmin = t.withIdentity({subject: communityAdminId});
@@ -1909,8 +1907,34 @@ describe('applications.search', () => {
     expect(pendingSearch.searchCapped).toBe(false);
     expect(pendingSearch.results).toHaveLength(1);
     expect(pendingSearch.results[0]?.status).toBe('pending');
+  });
 
-    // Broad search exceeding `limit` explicitly flags searchCapped: true.
+  it('sets searchCapped when matching applications exceed the requested limit', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Capped Limit Community',
+    })) as Id<'organizers'>;
+
+    await t.run(async (ctx) => {
+      const userIds = await insertSeedUsers(
+        ctx,
+        Array.from({length: 15}, (_, index) => ({
+          name: `Applicant ${index}`,
+          email: `applicant-${index}@limit.test`,
+        })),
+      );
+      await insertSeedApplicationsOnly(
+        ctx,
+        userIds.map((userId) => ({
+          userId,
+          organizerId: orgId,
+          status: 'approved' as const,
+          answers: {},
+        })),
+      );
+    });
+
     const capped = await t
       .withIdentity({subject: adminId})
       .query(api.communities.applications.search, {
@@ -1921,17 +1945,136 @@ describe('applications.search', () => {
       });
     expect(capped.results).toHaveLength(10);
     expect(capped.searchCapped).toBe(true);
+  });
 
-    // Community admin cannot search an unmanaged community.
-    const unauthorized = await asCommunityAdmin.query(
-      api.communities.applications.search,
-      {
+  it('prevents a community admin from searching an unmanaged community', async () => {
+    const t = convexTest();
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Managed Search Org',
+    })) as Id<'organizers'>;
+    const otherOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Unmanaged Search Org'},
+    )) as Id<'organizers'>;
+    const communityAdminId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Scoped Admin', email: 'scoped-search-admin@test.com'},
+    )) as Id<'users'>;
+    await assignCommunityAdmin(t, communityAdminId, orgId);
+
+    const otherOrgUserId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Zelda OtherOrg', email: 'zelda-unmanaged@example.com'},
+    )) as Id<'users'>;
+    await t.run(async (ctx) => {
+      await insertSeedApplicationsOnly(ctx, [
+        {
+          userId: otherOrgUserId,
+          organizerId: otherOrgId,
+          status: 'approved',
+          answers: {},
+        },
+      ]);
+    });
+
+    const unauthorized = await t
+      .withIdentity({subject: communityAdminId})
+      .query(api.communities.applications.search, {
         searchTerm: 'Zelda',
         organizerId: otherOrgId,
         excludeStatus: 'pending',
-      },
-    );
+      });
     expect(unauthorized).toEqual({results: [], searchCapped: false});
+  });
+
+  it('finds every substring match in name or email when a tab has 500 or fewer applications', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Substring Search Community',
+    })) as Id<'organizers'>;
+
+    await t.run(async (ctx) => {
+      const [annId, joannaId, hannahId, bobId] = await insertSeedUsers(ctx, [
+        {name: 'Ann Lee', email: 'lee@x.test'},
+        {name: 'Joanna Cruz', email: 'cruz@x.test'},
+        {name: 'H. Park', email: 'hannah@x.test'},
+        {name: 'Bob Other', email: 'bob@x.test'},
+      ]);
+      await insertSeedApplicationsOnly(ctx, [
+        {userId: annId!, organizerId: orgId, status: 'pending', answers: {}},
+        {userId: joannaId!, organizerId: orgId, status: 'pending', answers: {}},
+        {userId: hannahId!, organizerId: orgId, status: 'pending', answers: {}},
+        {userId: bobId!, organizerId: orgId, status: 'pending', answers: {}},
+      ]);
+    });
+
+    const asAdmin = t.withIdentity({subject: adminId});
+    const result = await asAdmin.query(api.communities.applications.search, {
+      searchTerm: 'ann',
+      organizerId: orgId,
+      status: 'pending',
+    });
+
+    expect(result.searchCapped).toBe(false);
+    expect(result.results.map((row) => row.user?.email).sort()).toEqual([
+      'cruz@x.test',
+      'hannah@x.test',
+      'lee@x.test',
+    ]);
+  });
+
+  it('flags searchCapped when a tab exceeds 500 applications and indexed search could miss substring matches', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Large Tab Search Community',
+    })) as Id<'organizers'>;
+
+    await t.run(async (ctx) => {
+      const [smithId, ...fillerIds] = await insertSeedUsers(ctx, [
+        {name: 'Jordan S.', email: 'jsmith@x.test'},
+        ...Array.from({length: 520}, (_, index) => ({
+          name: `Member ${index}`,
+          email: `member-${index}@filler.test`,
+        })),
+      ]);
+      await insertSeedApplicationsOnly(ctx, [
+        {
+          userId: smithId!,
+          organizerId: orgId,
+          status: 'approved',
+          answers: {},
+        },
+        ...fillerIds.map((userId) => ({
+          userId,
+          organizerId: orgId,
+          status: 'approved' as const,
+          answers: {},
+        })),
+      ]);
+    });
+
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    // Mid-string substring cannot be exhaustively checked past 500 rows -> must warn loudly.
+    const midString = await asAdmin.query(api.communities.applications.search, {
+      searchTerm: 'smith',
+      organizerId: orgId,
+      excludeStatus: 'pending',
+    });
+    expect(midString.searchCapped).toBe(true);
+
+    // Email prefix still locates jsmith@x.test past 500 rows.
+    const byPrefix = await asAdmin.query(api.communities.applications.search, {
+      searchTerm: 'jsmith',
+      organizerId: orgId,
+      excludeStatus: 'pending',
+    });
+    expect(byPrefix.results.map((row) => row.user?.email)).toEqual([
+      'jsmith@x.test',
+    ]);
+    expect(byPrefix.searchCapped).toBe(true);
   });
 });
 
