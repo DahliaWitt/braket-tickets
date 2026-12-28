@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {convexTest as baseConvexTest} from '../setup.testing';
 import {api} from '../_generated/api';
-import {authz, authzUserId} from '../lib/authz';
+import {authz, authzUserId, listDirectTrustedOrganizers} from '../lib/authz';
 
 const adapterFindOneMock = vi.hoisted(() => vi.fn());
 const adapterUpdateOneMock = vi.hoisted(() => vi.fn());
@@ -327,16 +327,17 @@ describe('testing function seed projections', () => {
       expect(sharedEntry?.communityAccessSource).toBe('shared');
       expect(sharedEntry?.trustedViaOrganizerName).toBe('Anfangszeit');
 
-      const lot45OutboundTrustLink = await ctx.db
-        .query('organizer_trust_links')
-        .withIndex('by_trustingOrganizerId_and_trustedOrganizerId', (q) =>
-          q
-            .eq('trustingOrganizerId', result.communities.lot45Id)
-            .eq('trustedOrganizerId', result.communities.sisterCityId),
-        )
-        .unique();
+      const lot45OutboundTrustLinks = await listDirectTrustedOrganizers(
+        ctx,
+        result.communities.lot45Id,
+      );
 
-      expect(lot45OutboundTrustLink?._id).toBeTruthy();
+      expect(
+        lot45OutboundTrustLinks.some(
+          (relation) =>
+            relation.objectId === (result.communities.sisterCityId as string),
+        ),
+      ).toBe(true);
 
       const rooftopListening = await ctx.db.get(
         result.events.rooftopListeningId,

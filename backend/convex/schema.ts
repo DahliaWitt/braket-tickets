@@ -603,25 +603,6 @@ const schemaTables = {
   }).index('by_organizer_and_user', ['organizerId', 'userId']),
 
   /**
-   * Derived trust-link edges used for bounded pagination over incoming and
-   * outgoing organizer trust relationships.
-   *
-   * Read model only. Authz tuples remain the source of truth.
-   */
-  organizer_trust_links: defineTable({
-    trustingOrganizerId: v.id('organizers'),
-    trustedOrganizerId: v.id('organizers'),
-  })
-    .index('by_trustingOrganizerId_and_trustedOrganizerId', [
-      'trustingOrganizerId',
-      'trustedOrganizerId',
-    ])
-    .index('by_trustedOrganizerId_and_trustingOrganizerId', [
-      'trustedOrganizerId',
-      'trustingOrganizerId',
-    ]),
-
-  /**
    * Admin notification preferences for community admins.
    * Controls how admins receive vetting notifications (all, or digest).
    */

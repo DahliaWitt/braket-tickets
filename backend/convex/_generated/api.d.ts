@@ -874,6 +874,12 @@ export declare const api: {
           viaOrganizerName?: string;
         }>
       >;
+      hasOutgoing: FunctionReference<
+        "query",
+        "public",
+        { organizerId: Id<"organizers"> },
+        boolean
+      >;
       list: FunctionReference<
         "query",
         "public",
@@ -5177,6 +5183,20 @@ export declare const internal: {
       any
     >;
     backfillMarketingEmailShardedStats: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    backfillOrganizerMemberCounts: FunctionReference<
       "mutation",
       "internal",
       {

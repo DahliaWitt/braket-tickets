@@ -323,8 +323,8 @@ importers:
         specifier: 0.5.1
         version: 0.5.1(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex-helpers@0.1.140(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7))(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)
       '@djpanda/convex-authz':
-        specifier: ^2.4.1
-        version: 2.4.1(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)
+        specifier: https://github.com/DahliaWitt/convex-authz/releases/download/v2.4.1-fork.1/djpanda-convex-authz-2.4.1-fork.1.tgz
+        version: https://github.com/DahliaWitt/convex-authz/releases/download/v2.4.1-fork.1/djpanda-convex-authz-2.4.1-fork.1.tgz(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)
       '@react-pdf/renderer':
         specifier: ^4.9.2
         version: 4.9.2(react@19.3.1)
@@ -1257,8 +1257,9 @@ packages:
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
 
-  '@djpanda/convex-authz@2.4.1':
-    resolution: {integrity: sha512-+nqEztMuTBBdCgDTxGo6f4/d/9/WUqvY1INU6gzn3nK1B8LmmyaTqIlrj1FtmMdG2kwRtNxnQordDAQLhuRtxw==}
+  '@djpanda/convex-authz@https://github.com/DahliaWitt/convex-authz/releases/download/v2.4.1-fork.1/djpanda-convex-authz-2.4.1-fork.1.tgz':
+    resolution: {integrity: sha512-9Z4lw4emyM68NO4CPs336SyT4nx/m1I0brcKSsYfM6MMYk2IiVB+/WqvFWT6L+bzaSEPpYKg1NJ3yfwk1x163g==, tarball: https://github.com/DahliaWitt/convex-authz/releases/download/v2.4.1-fork.1/djpanda-convex-authz-2.4.1-fork.1.tgz}
+    version: 2.4.1
     peerDependencies:
       convex: ^1.29.3
       react: 19.3.1
@@ -8197,7 +8198,7 @@ snapshots:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
 
-  '@djpanda/convex-authz@2.4.1(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)':
+  '@djpanda/convex-authz@https://github.com/DahliaWitt/convex-authz/releases/download/v2.4.1-fork.1/djpanda-convex-authz-2.4.1-fork.1.tgz(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)':
     dependencies:
       '@convex-dev/crons': 0.2.2(convex@1.51.2(react@19.3.1))
       '@testing-library/dom': 10.4.2

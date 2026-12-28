@@ -4,6 +4,8 @@ import type {DataModel} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
 import {normalizeEmailOrNull} from './lib/validation';
 import {getEventCheckInCount} from './lib/events/check_in_counter';
+import {countOrganizerMembersExactFromAuthz} from './lib/authz';
+import {reconcileOrganizerMemberCount} from './lib/communities/member_counter';
 import {reconcileShardedMarketingEmailStats} from './lib/marketing_emails/stats_counter';
 import {summarizeMarketingDeliveryStats} from './lib/marketing_emails/tracking';
 import {hasOrganizerMagicLinkRedemption} from './lib/users/organizer_directory';
@@ -319,6 +321,24 @@ export const repairMagicLinkDirectoryLabels = migrations.define({
 });
 
 /**
+ * Reconciles each community's sharded direct-member counter against exact
+ * `effectiveRoles` membership in authz. One organizer per transaction;
+ * idempotent and safe to re-run with `{reset: true}` as a drift repair task.
+ */
+export const backfillOrganizerMemberCounts = migrations.define({
+  table: 'organizers',
+  batchSize: 1,
+  migrateOne: async (ctx, organizer) => {
+    const exactCount = await countOrganizerMembersExactFromAuthz(
+      ctx,
+      organizer._id,
+    );
+    await reconcileOrganizerMemberCount(ctx, organizer._id, exactCount);
+    return {};
+  },
+});
+
+/**
  * Safe, idempotent migrations run automatically after `pnpm convex deploy`
  * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
  * tracks completion per migration, so subsequent deploys skip finished entries.
@@ -328,6 +348,7 @@ export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillMarketingEmailShardedStats,
   internal.migrations.backfillMagicLinkRedemptionOrganizers,
   internal.migrations.repairMagicLinkDirectoryLabels,
+  internal.migrations.backfillOrganizerMemberCounts,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */

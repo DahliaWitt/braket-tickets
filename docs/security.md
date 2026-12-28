@@ -33,12 +33,11 @@ Defined and wrapped in `backend/convex/lib/authz.ts`.
   - `root_admin` (global scope)
   - `community_admin` (`organizer:<id>` scope)
   - `community_scanner` (`organizer:<id>` scope)
+  - `member` (`organizer:<id>` scope)
 - Relations:
-  - `(user, member, organizer)`
   - `(organizer, trusts, organizer)`
-  - `(organizer, trusted_by, organizer)` as an internal traversal-only reverse edge
 
-These facts drive organizer admin rights, scanner rights, direct community membership, and cross-community trust. `backend/convex/lib/authz.ts` owns the graph semantics layered on top of these tuples.
+These facts drive organizer admin rights, scanner rights, direct community membership, and cross-community trust. `backend/convex/lib/authz.ts` owns the graph semantics layered on top of these roles and tuples.
 
 ### 2.2 Domain records and operational logs
 
@@ -59,23 +58,22 @@ Do not use those tables to decide whether a user is a member of a community. Mem
 
 ### 3.1 Roles
 
-| Role                | Scope     | Effective permissions                                                              |
-| ------------------- | --------- | ---------------------------------------------------------------------------------- |
-| `root_admin`        | global    | `platform:admin`, `community:admin`, `community:scan`, `event:admin`, `event:scan` |
-| `community_admin`   | organizer | `community:admin`, `community:scan`, `event:admin`, `event:scan`                   |
-| `community_scanner` | organizer | `event:scan`                                                                       |
+| Role                | Scope     | Effective permissions                                                                                                                                                    |
+| ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `root_admin`        | global    | `platform:admin`, `community:view`, `community:members`, `community:admin`, `event:purchase`, `event:roster`, `event:create`, `event:edit`, `event:manage`, `event:scan` |
+| `community_admin`   | organizer | `community:view`, `community:members`, `community:admin`, `event:purchase`, `event:roster`, `event:create`, `event:edit`, `event:manage`, `event:scan`                   |
+| `community_scanner` | organizer | `community:view`, `event:roster`, `event:scan`                                                                                                                           |
+| `member`            | organizer | `community:view`, `event:purchase`                                                                                                                                       |
 
 Role configuration lives in `backend/convex/lib/authz.ts`.
 
 ### 3.2 Relations
 
-| Relation                             | Meaning                                                            |
-| ------------------------------------ | ------------------------------------------------------------------ |
-| `(user, member, organizer)`          | user is a member of that organizer's community                     |
-| `(organizer, trusts, organizer)`     | trusting organizer accepts membership from the trusted organizer   |
-| `(organizer, trusted_by, organizer)` | internal reverse edge used only for traversal-backed access checks |
+| Relation                         | Meaning                                                          |
+| -------------------------------- | ---------------------------------------------------------------- |
+| `(organizer, trusts, organizer)` | trusting organizer accepts membership from the trusted organizer |
 
-Trust links are binary. There is no expiry state, pause state, or alternate trust-link table. The reverse `trusted_by` edge is implementation detail, not an admin-facing relation.
+Trust links are binary. There is no expiry state, pause state, or alternate trust-link table.
 
 ## 4. Required Access Patterns
 
@@ -266,10 +264,10 @@ The authz migration intentionally removed ad hoc mirrors like `organizer_member_
 
 Current guardrails:
 
-- `listOrganizerMembers(...)` throws `MEMBER_CAP_EXCEEDED` at 1000 rows to avoid silent truncation
-- trust and membership traversal helpers should not introduce unbounded scans
+- `paginateOrganizerMembers(...)`, `listOrganizerMembers(...)`, `listDirectTrustedOrganizers(...)`, `listDirectTrustingOrganizers(...)`, and `paginateTrustingOrganizerIds(...)` read authz via indexed cursor pagination (`by_tenant_role_scope`, `by_tenant_subject_relation_object`, `by_tenant_object_relation`) rather than global `.take(8000)` or `.take(1000)` scans
+- `countOrganizerMembers(...)` reads an O(1) `@convex-dev/sharded-counter` (`backend/convex/lib/communities/member_counter.ts`) maintained by `addMember`/`removeMember` and reconciled by `migrations:backfillOrganizerMemberCounts`
 - one-hop shared-access helpers enforce the trust-link cap centrally
-- trust-linked read paths should use authz wrapper queries rather than rebuilding separate membership mirrors
+- trust-linked read paths should use authz wrapper queries rather than rebuilding separate trust or membership mirrors
 
 Relevant file:
 
@@ -288,6 +286,7 @@ These legacy mechanisms are gone and should not appear in new code:
 - `community_admins` table
 - `community_scanners` table
 - `vettingTrustLinks` table
+- `organizer_trust_links` table
 - `organizer_member_directory` table
 - using `magic_link_redemption_log` as an authorization gate
 
