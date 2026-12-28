@@ -1,3 +1,4 @@
+import type {PaginationOptions} from 'convex/server';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {getLatestApplicationForOrganizer} from '../applications/read_models';
@@ -207,10 +208,7 @@ async function loadOrderedUsers(
 async function paginateNewestMembers(
   ctx: MemberQueryCtx,
   organizerId: Id<'organizers'>,
-  paginationOpts: {
-    numItems: number;
-    cursor: string | null;
-  },
+  paginationOpts: PaginationOptions,
 ) {
   const result = await paginateOrganizerMembers(
     ctx,
@@ -232,10 +230,7 @@ async function paginateNewestMembers(
 export async function loadDirectCommunityMemberPage(
   ctx: MemberQueryCtx,
   organizerId: Id<'organizers'>,
-  paginationOpts: {
-    numItems: number;
-    cursor: string | null;
-  },
+  paginationOpts: PaginationOptions,
 ): Promise<UserApplicationPage> {
   if (paginationOpts.numItems <= 0) {
     return {
@@ -263,10 +258,7 @@ export async function loadSharedCommunityMemberPage(
   ctx: MemberQueryCtx,
   organizerId: Id<'organizers'>,
   trustedOrganizerId: Id<'organizers'>,
-  paginationOpts: {
-    numItems: number;
-    cursor: string | null;
-  },
+  paginationOpts: PaginationOptions,
 ): Promise<UserApplicationPage> {
   if (paginationOpts.numItems <= 0) {
     return {

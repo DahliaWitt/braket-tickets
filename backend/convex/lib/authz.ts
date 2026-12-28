@@ -1,4 +1,5 @@
 import {Authz, definePermissions, defineRoles} from '@djpanda/convex-authz';
+import type {PaginationOptions} from 'convex/server';
 
 import {pruneNull} from 'convex-helpers';
 import {getAll} from 'convex-helpers/server/relationships';
@@ -151,13 +152,16 @@ async function listOrganizersById(
   return pruneNull(await getAll(ctx.db, 'organizers', organizerIds));
 }
 
+/**
+ * Authz pages with the convex-helpers `paginator`, which does not remember
+ * where a page ended. A live list that loads several pages must pass
+ * `endCursor` for every page but the last, or rows repeat or go missing when
+ * members change.
+ */
 export async function paginateOrganizerMembers(
   ctx: AuthzQueryCtx,
   organizerId: Id<'organizers'>,
-  paginationOpts: {
-    cursor: string | null;
-    numItems: number;
-  },
+  paginationOpts: PaginationOptions,
   order: 'asc' | 'desc' = 'asc',
 ) {
   return await authz.listUsersWithRole(ctx, 'member', {

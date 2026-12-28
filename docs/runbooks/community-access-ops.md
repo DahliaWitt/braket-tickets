@@ -212,6 +212,7 @@ Expected UI states:
 Expected behavior:
 
 - `OURS` paginates direct `member` assignments for the selected community and computes each row's access source (`approved_application`, `magic_link`, or `direct_member`) on read.
+- Loaded pages stay in line when members join, leave or change while the page is open. Authz pages with the convex-helpers `paginator`, which does not remember where a page ended, so the table loads pages through [`injectPinnedPaginatedQuery`](../../frontend/src/app/core/utils/pinned-paginated-query.ts), which sends `endCursor`.
 - `SHARED` lists members of one selected outgoing trusted community at a time (verified against authz `trusts` relations) with `communityAccessSource: 'shared'`.
 - Searching checks exact email via `users.email` (O(1), never capped), then bounded global name and email-prefix windows verified against authz membership. Communities at or below `SMALL_COMMUNITY_EXACT_SCAN_LIMIT` fall back to an exact in-community scan; larger communities return `searchCapped: true` and show a banner asking the admin to enter a fuller name or exact email.
 

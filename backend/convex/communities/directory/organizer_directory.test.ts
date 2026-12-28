@@ -855,6 +855,30 @@ describe('Users and direct community member listing', () => {
         ),
       ),
     ).toEqual(new Set(memberIds));
+
+    // Members change while both pages are open. A page fetched again with its
+    // end fixed must still stop where the next page starts.
+    const joinedLater = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Joined Later', email: 'joined-later@example.com'},
+    )) as Id<'users'>;
+    await addOrganizerMember(t, joinedLater, organizerId);
+    const pinnedFirstPage = await asAdmin.query(
+      api.users.profile.listWithApplications,
+      {
+        paginationOpts: {
+          numItems: 2,
+          cursor: null,
+          endCursor: firstPage.continueCursor,
+        },
+        organizerId,
+      },
+    );
+    expect(pinnedFirstPage.page.map((row) => row.user._id)).toEqual([
+      joinedLater,
+      ...firstPage.page.map((row) => row.user._id),
+    ]);
+    expect(pinnedFirstPage.continueCursor).toBe(firstPage.continueCursor);
   });
 
   it('lists a revoked-application user after they regain direct access via magic link', async () => {
