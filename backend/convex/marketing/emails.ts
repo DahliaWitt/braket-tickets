@@ -56,11 +56,13 @@ import {
   findMarketingPreferenceByToken,
 } from '../lib/marketing_emails/tokens';
 import {
+  announcementDispatchCompleteContextValidator,
   announcementPageCompleteContextValidator,
   assertMarketingAnnouncementScheduleWindow,
   cancelScheduledAnnouncement,
   deliverScheduledAnnouncementPage,
   dispatchScheduledAnnouncementPage,
+  handleAnnouncementDispatchComplete,
   handleAnnouncementPageComplete,
   replaceScheduledAnnouncement,
   sendScheduledAnnouncement,
@@ -324,16 +326,30 @@ export const dispatchAnnouncementPage = internalMutation({
     eventMarketingEmailId: v.id('eventMarketingEmails'),
     eventId: v.id('events'),
     organizerId: v.id('organizers'),
-    trustedOrganizerIds: v.array(v.id('organizers')),
+    audienceScope: v.optional(audienceScopeValidator),
+    trustedOrganizerIds: v.optional(v.array(v.id('organizers'))),
     laneIndex: v.number(),
     cursor: v.union(v.string(), v.null()),
     sentAt: v.number(),
     batchIndex: v.number(),
+    delayMs: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     await dispatchScheduledAnnouncementPage(ctx, args);
     return null;
+  },
+});
+
+export const onAnnouncementDispatchComplete = announcementPool.defineOnComplete<
+  DataModel,
+  typeof announcementDispatchCompleteContextValidator,
+  ReturnType<typeof v.null>
+>({
+  context: announcementDispatchCompleteContextValidator,
+  returnValue: v.null(),
+  handler: async (ctx, args) => {
+    await handleAnnouncementDispatchComplete(ctx, args);
   },
 });
 
@@ -444,11 +460,8 @@ export const reEnableAll = mutation({
   returns: v.null(),
   handler: async (ctx) => {
     const user = await requireUser(ctx);
-    const updatedAt = Date.now();
-
     await reEnableAllMarketingPreferencesForUser(ctx.db, {
       userId: user._id,
-      updatedAt,
     });
     if (user.globalMarketingOptOut === true) {
       await ctx.db.patch('users', user._id, {globalMarketingOptOut: false});
@@ -472,7 +485,7 @@ export const getUserPreferences = query({
     v.object({
       organizerId: v.id('organizers'),
       organizerName: v.string(),
-      organizerLogoStorageId: v.optional(v.union(v.id('_storage'), v.null())),
+      organizerLogoStorageId: v.optional(v.nullable(v.id('_storage'))),
       optedIn: v.boolean(),
       isAdmin: v.boolean(),
     }),
@@ -532,14 +545,13 @@ async function assertMarketingOptOutAllowed(
 
 export const getPreferencesByToken = internalQuery({
   args: {token: v.string()},
-  returns: v.union(
+  returns: v.nullable(
     v.object({
-      unsubscribedFrom: v.union(
+      unsubscribedFrom: v.nullable(
         v.object({
           organizerName: v.string(),
           organizerId: v.id('organizers'),
         }),
-        v.null(),
       ),
       globalMarketingOptOut: v.boolean(),
       preferences: v.array(
@@ -551,7 +563,6 @@ export const getPreferencesByToken = internalQuery({
         }),
       ),
     }),
-    v.null(),
   ),
   handler: async (ctx, args) => {
     const userPreferences = await getMarketingPreferencesByToken(
@@ -668,7 +679,7 @@ export const recordDeliveryOpen = internalMutation({
 
 export const recordDeliveryClick = internalMutation({
   args: {token: v.string()},
-  returns: v.union(v.string(), v.null()),
+  returns: v.nullable(v.string()),
   handler: async (ctx, args) =>
     recordMarketingDeliveryClick(ctx, {
       token: args.token,
@@ -677,7 +688,7 @@ export const recordDeliveryClick = internalMutation({
 
 export const getAnnouncementStatus = query({
   args: {eventId: v.id('events')},
-  returns: v.union(
+  returns: v.nullable(
     v.object({
       _id: v.id('eventMarketingEmails'),
       status: marketingEmailStatusValidator,
@@ -700,7 +711,6 @@ export const getAnnouncementStatus = query({
       uniqueClickCount: v.number(),
       totalClickCount: v.number(),
     }),
-    v.null(),
   ),
   handler: async (ctx, args) => {
     const statusEvent = await ctx.db.get('events', args.eventId);

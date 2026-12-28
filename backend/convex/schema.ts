@@ -65,24 +65,18 @@
  *
  * @see convex/orders.ts - Order lifecycle, checkout entrypoints, and completion helpers
  */
-import {stripeCheckoutSessionRequestValidator} from './lib/orders/validators';
+import {ticketOrderFields} from './lib/orders/validators';
+import {ticketFields} from './lib/tickets/validators';
 import {defineSchema, defineTable} from 'convex/server';
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
-  callerTrustSourceValidator,
   orderFinancialEventKindValidator,
   resaleListingStatusValidator,
-  rosterStatusValidator,
   sellerRefundStateValidator,
-  stripeCheckoutSessionStateValidator,
-  ticketOrderKindValidator,
-  ticketOrderReleaseReasonValidator,
-  ticketOrderStateValidator,
   eventTicketTierValidator,
-  ticketStatusValidator,
   ticketTierCountValidator,
   ticketTierIdValidator,
-  ticketTierPricingKindValidator,
 } from './lib/validators/ticketing';
 import {
   applicationAnswersValidator,
@@ -95,12 +89,8 @@ import {
   ticketSalesStatusValidator,
 } from './lib/validators/events';
 import {guestTypeValidator} from './lib/validators/guests';
+import {organizerDirectoryJobStatusValidator} from './lib/validators/communities';
 import {
-  communityPublicationStatusValidator,
-  organizerDirectoryJobStatusValidator,
-} from './lib/validators/communities';
-import {
-  onboardingStatusValidator,
   payoutAllocationStatusValidator,
   payoutBatchOriginValidator,
   payoutBatchStatusValidator,
@@ -109,8 +99,12 @@ import {
   webhookClaimStatusValidator,
   webhookFailureReasonValidator,
 } from './lib/validators/stripe_webhooks';
-import {vettingQuestionValidator} from './lib/communities/validators';
-import {communityAccessSourceValidator} from './lib/users/validators';
+import {organizerFields} from './lib/communities/validators';
+import {guestSessionFields} from './lib/guest_sessions/validators';
+import {
+  communityAccessSourceValidator,
+  userFields,
+} from './lib/users/validators';
 import {adminNotificationPreferenceModeValidator} from './lib/validators/admin_notification_preferences';
 import {adminInviteStatusValidator} from './lib/validators/admin_invites';
 import {magicLinkStatusValidator} from './lib/validators/magic_links';
@@ -119,6 +113,10 @@ import {
   marketingEmailStatusValidator,
 } from './lib/validators/marketing';
 import {emailDeliverySourceValidator} from './lib/validators/email_delivery';
+import {
+  importRowOutcomeValidator,
+  importTargetValidator,
+} from './lib/imports/validators';
 
 const schemaTables = {
   /**
@@ -129,55 +127,7 @@ const schemaTables = {
    * This `users` table contains application-specific fields and is linked to
    * Better Auth users via betterAuthUserId.
    */
-  users: defineTable({
-    name: v.optional(v.string()),
-    image: v.optional(v.string()), // Standard auth field
-    email: v.optional(v.string()),
-    /**
-     * Stable Better Auth user id for primary auth identity lookup.
-     */
-    betterAuthUserId: v.optional(v.string()),
-
-    // Account attributes
-    /**
-     * Temporary storage for new email address during change flow.
-     */
-    pendingEmail: v.optional(v.string()),
-    /**
-     * Secure token to verify email change request.
-     */
-    emailChangeToken: v.optional(v.string()),
-    /**
-     * Expiration timestamp (ms since epoch) for the email change token.
-     * Tokens are valid for 1 hour after creation.
-     */
-    emailChangeTokenExpiry: v.optional(v.number()),
-    /**
-     * Timestamp (ms since epoch) when the auth email was verified.
-     */
-    emailVerificationTime: v.optional(v.number()),
-    /**
-     * Whether the Better Auth user email is currently verified.
-     */
-    authEmailVerified: v.optional(v.boolean()),
-    /**
-     * Timestamp (ms since epoch) when the user accepted terms during social signup completion.
-     */
-    termsAcceptedAt: v.optional(v.number()),
-    /**
-     * Durable gate for first-time social users who have not completed post-auth setup yet.
-     */
-    socialSignupCompletionRequired: v.optional(v.boolean()),
-    /**
-     * If true, the user has opted out of all marketing emails platform-wide.
-     * Takes precedence over per-organizer preferences.
-     */
-    globalMarketingOptOut: v.optional(v.boolean()),
-    /**
-     * Preferred community-admin landing community.
-     */
-    defaultCommunityAdminOrganizerId: v.optional(v.id('organizers')),
-  })
+  users: defineTable(userFields)
     .index('by_betterAuthUserId', ['betterAuthUserId'])
     .index('email', ['email'])
     .index('by_defaultCommunityAdminOrganizerId', [
@@ -193,59 +143,7 @@ const schemaTables = {
    * Organizers are entities (individuals or groups) that can host events.
    * They can define vetting questions for applications.
    */
-  organizers: defineTable({
-    name: v.string(),
-    email: v.optional(v.string()),
-    contactInfo: v.optional(v.string()), // Additional contact information
-    /**
-     * Schema for vetting questions asked during application process.
-     */
-    vettingQuestions: v.optional(v.array(vettingQuestionValidator)),
-    /** Stripe Connect account ID for receiving payouts. */
-    stripeConnectedAccountId: v.optional(v.string()),
-    /**
-     * V2 onboarding lifecycle — replaces the legacy boolean.
-     * See {@link onboardingStatusValidator} for state semantics.
-     */
-    stripeOnboardingStatus: v.optional(onboardingStatusValidator),
-    /**
-     * Cached from Stripe: whether the connected account can currently accept
-     * card charges. Updated by the Accounts V2 event destination handlers and
-     * read by checkout to gate third-party organizer sales.
-     */
-    stripeChargesEnabled: v.optional(v.boolean()),
-    /**
-     * Cached from Stripe: whether the connected account can currently receive
-     * payouts. Sourced from Stripe Balance Settings
-     * (`balance_settings.payments.payouts.status`). Gates the payout cron and
-     * exposes account health in the UI.
-     */
-    stripePayoutsEnabled: v.optional(v.boolean()),
-    /**
-     * Cached `requirements.currently_due` array from the V2 account. Surfaced
-     * to promoters so they know exactly which KYC fields Stripe is asking for.
-     */
-    stripeCurrentlyDue: v.optional(v.array(v.string())),
-    /** Whether this organizer is the platform itself (Braket). Platform organizer events use direct Stripe charges — no Connect payout, no application fee. */
-    isPlatformOrganizer: v.optional(v.boolean()),
-    /** Short description/blurb for the community directory. */
-    description: v.optional(v.string()),
-    /** Community website URL. */
-    website: v.optional(v.string()),
-    /** Convex storage ID for the community logo/image. Null clears the logo. */
-    logoStorageId: v.optional(v.union(v.id('_storage'), v.null())),
-    /** Whether the community appears in the public directory on the homepage. */
-    isPublicDirectory: v.boolean(),
-    /** URL-friendly identifier. Auto-generated from name, manually overridable. */
-    slug: v.optional(v.string()),
-    /**
-     * Application lifecycle status for this community.
-     * - draft: Community profile can exist but applications are closed.
-     * - published: Applications are open (requires at least one vetting question).
-     */
-    status: communityPublicationStatusValidator,
-    codeOfConduct: v.optional(v.string()),
-  })
+  organizers: defineTable(organizerFields)
     .index('by_stripeConnectedAccountId', ['stripeConnectedAccountId'])
     .index('by_isPublicDirectory', ['isPublicDirectory'])
     .index('by_slug', ['slug'])
@@ -364,7 +262,7 @@ const schemaTables = {
      * derives `lastCheckInAt` from `tickets.by_event_status_checkedInAt`.
      * Retained optional until a backfill migration removes the legacy field.
      */
-    lastCheckInAt: v.optional(v.union(v.number(), v.null())),
+    lastCheckInAt: v.optional(v.nullable(v.number())),
     /**
      * Timestamp (ms since epoch) when the event revenue was paid out to the organizer.
      */
@@ -426,60 +324,7 @@ const schemaTables = {
   /**
    * Individual tickets issued to users after successful order completion or assignment.
    */
-  tickets: defineTable({
-    /**
-     * Owner of the ticket. Required for authenticated users, absent for guest
-     * checkout tickets (which use guestSessionId instead). At least one of
-     * userId or guestSessionId is always present.
-     */
-    userId: v.optional(v.id('users')),
-    eventId: v.id('events'),
-    /**
-     * Canonical order that issued or now owns this ticket.
-     */
-    orderId: v.optional(v.id('ticket_orders')),
-    /**
-     * Guest session that owns this ticket (guest checkout flow).
-     * Present only for tickets purchased without an account.
-     * When a guest later creates an account, their tickets are migrated
-     * by setting userId and clearing guestSessionId.
-     */
-    guestSessionId: v.optional(v.id('guest_sessions')),
-    /**
-     * Lowercased buyer email captured at guest issuance. Anchors the
-     * per-email ticket cap (lib/orders/open.ts) independently of guest
-     * session lifecycle — sessions are retired (credentials cleared) or
-     * deleted by cleanup and re-entry hygiene, but the cap must survive. Set only for guest-issued tickets and
-     * retained through guest→user migration so the cap survives conversion.
-     */
-    guestEmailLower: v.optional(v.string()),
-
-    /**
-     * - valid: Usable ticket.
-     * - used: Already checked in.
-     * - refunded: Payment refunded, ticket invalid.
-     * - expired: Time limited ticket expired (rare).
-     */
-    status: ticketStatusValidator,
-    /**
-     * Id of the event ticket tier this ticket was sold under (see
-     * `events.ticketTiers`). Tickets from before custom tiers carry the legacy
-     * ids 'regular', 'notaflof', or 'supporter'.
-     */
-    tier: ticketTierIdValidator,
-
-    qrCode: v.optional(v.string()), // Data URL or text content
-    checkedInAt: v.optional(v.number()), // Timestamp
-    checkedInBy: v.optional(v.id('users')), // Admin who checked in
-    rosterAttendeeName: v.optional(v.string()),
-    rosterAttendeeNameLower: v.optional(v.string()),
-    rosterEmail: v.optional(v.union(v.string(), v.null())),
-    rosterEmailLower: v.optional(v.union(v.string(), v.null())),
-    rosterCheckedInByName: v.optional(v.union(v.string(), v.null())),
-    rosterStatus: rosterStatusValidator,
-    rosterIsActive: v.optional(v.boolean()),
-    rosterSortKey: v.optional(v.string()),
-  })
+  tickets: defineTable(ticketFields)
     .index('by_user', ['userId'])
     .index('by_event_status', ['eventId', 'status'])
     .index('by_event_and_tier', ['eventId', 'tier'])
@@ -619,115 +464,7 @@ const schemaTables = {
    * Orders own reservation lifecycle. Payment/refund history lives in
    * order_financial_events.
    */
-  ticket_orders: defineTable({
-    /**
-     * Exactly one of userId or guestSessionId must be populated.
-     */
-    userId: v.optional(v.id('users')),
-    guestSessionId: v.optional(v.id('guest_sessions')),
-    /**
-     * Lowercased buyer email snapshotted at order open for guest orders.
-     * Completion copies it onto issued tickets (`tickets.guestEmailLower`),
-     * which anchors the per-email ticket cap. Snapshotted rather than read
-     * from `guest_sessions` at completion time because the session row may
-     * already be retired or erased (cleanup cron, re-entry hygiene, privacy
-     * deletion) when a delayed payment settles.
-     */
-    guestEmailLower: v.optional(v.string()),
-    eventId: v.id('events'),
-    /**
-     * - primary: consumes event_inventory heldCount while open
-     * - resale: reserves a resale listing instead of primary inventory
-     */
-    kind: ticketOrderKindValidator,
-    /**
-     * Required for resale orders, absent for primary orders.
-     */
-    resaleListingId: v.optional(v.id('resale_listings')),
-    /**
-     * Primary orders may reserve multiple tickets. Resale orders are always 1.
-     */
-    quantity: v.number(),
-    /** Id of the event ticket tier being bought. See `tickets.tier`. */
-    tier: ticketTierIdValidator,
-    /**
-     * The tier's pricing kind when the order opened: `range` means the buyer
-     * chose the amount. Price-spread stats read it so a later change to the
-     * tier's pricing does not reclassify past sales. Absent on orders from
-     * before it was recorded.
-     */
-    tierPricingKind: v.optional(ticketTierPricingKindValidator),
-    /**
-     * Snapshot of the buyer-visible amount in minor currency units (USD cents).
-     */
-    amountCents: v.number(),
-    currency: v.literal('USD'),
-    /**
-     * Reservation / checkout state only. Do not encode refund or dispute state here.
-     */
-    state: ticketOrderStateValidator,
-    /**
-     * Populated when state === 'released'.
-     */
-    releaseReason: v.optional(ticketOrderReleaseReasonValidator),
-    /**
-     * Hard checkout hold expiration timestamp in ms since epoch.
-     */
-    expiresAt: v.number(),
-    completedAt: v.optional(v.number()),
-    releasedAt: v.optional(v.number()),
-    /**
-     * One Checkout Session per order. Used for idempotent embedded Checkout flows.
-     */
-    stripeCheckoutSessionId: v.optional(v.string()),
-    /**
-     * Durable Stripe Checkout Session lifecycle, independent of inventory hold
-     * state (`state`). Absent on orders that never created a Stripe session and
-     * on legacy rows written before this field existed.
-     */
-    stripeCheckoutSessionState: v.optional(stripeCheckoutSessionStateValidator),
-    /**
-     * Frozen parameters captured transactionally before `sessions.create` so
-     * concurrent callers and retries send byte-identical params and reuse the
-     * exact same Stripe idempotency key.
-     */
-    stripeCheckoutSessionRequest: v.optional(
-      stripeCheckoutSessionRequestValidator,
-    ),
-    /**
-     * Timestamp (ms) when `sweepCheckoutSessions` last queued reconciliation
-     * for this order. Keeps the per-minute sweep from piling up duplicate jobs
-     * on `stripePool` during transient Stripe slowness or outages.
-     */
-    lastCheckoutReconcileAttemptAt: v.optional(v.number()),
-    stripePaymentIntentId: v.optional(v.string()),
-    stripeChargeId: v.optional(v.string()),
-    /**
-     * Snapshot of the Stripe connected account that owns this order's
-     * charge. Populated at order creation for third-party promoter orders so
-     * refunds, webhook sync, and ledger recording can reach the correct
-     * account via the `Stripe-Account` header without re-querying the
-     * organizer. Null for platform-organizer orders (no Connect account).
-     */
-    connectedAccountId: v.optional(v.string()),
-    /**
-     * Snapshotted authorization/trust basis for auditability.
-     */
-    trustSource: callerTrustSourceValidator,
-    trustViaOrganizerId: v.optional(v.id('organizers')),
-    // ToS assent evidence for guest purchases (BRA-455)
-    tosAcceptedAt: v.optional(v.number()),
-    tosVersion: v.optional(v.string()),
-    /**
-     * Client-supplied idempotency key for free-ticket claims. A fresh key is
-     * minted per claim attempt on the frontend and reused verbatim across the
-     * Convex client's automatic mutation retries, so a genuine network retry
-     * replays the same completed order while a deliberate new claim (a new
-     * attempt, hence a new key) issues a fresh ticket. Absent on paid checkout
-     * orders and on rows created before this field existed.
-     */
-    idempotencyKey: v.optional(v.string()),
-  })
+  ticket_orders: defineTable(ticketOrderFields)
     .index('by_owner_user_event_state', ['userId', 'eventId', 'state'])
     .index('by_owner_guest_event_state', ['guestSessionId', 'eventId', 'state'])
     .index('by_owner_user_event_sessionState', [
@@ -1025,9 +762,9 @@ const schemaTables = {
     sellerRefundState: v.optional(sellerRefundStateValidator),
     sellerRefundAttempts: v.optional(v.number()),
     sellerRefundCompletedAt: v.optional(v.number()),
-    sellerRefundFailedAt: v.optional(v.union(v.number(), v.null())),
-    sellerRefundNextRetryAt: v.optional(v.union(v.number(), v.null())),
-    sellerRefundLastError: v.optional(v.union(v.string(), v.null())),
+    sellerRefundFailedAt: v.optional(v.nullable(v.number())),
+    sellerRefundNextRetryAt: v.optional(v.nullable(v.number())),
+    sellerRefundLastError: v.optional(v.nullable(v.string())),
     completedAt: v.optional(v.number()),
     cancelledAt: v.optional(v.number()),
   })
@@ -1081,7 +818,7 @@ const schemaTables = {
      * abandoned (crashed action) and is reclaimable. See
      * `events/_impl/guests.ts` `beginGuestTicketSend`.
      */
-    emailSendLockedAt: v.optional(v.union(v.number(), v.null())),
+    emailSendLockedAt: v.optional(v.nullable(v.number())),
     checkedInAt: v.optional(v.number()),
     checkedInBy: v.optional(v.id('users')),
   }).index('by_event', ['eventId']),
@@ -1130,21 +867,11 @@ const schemaTables = {
   importBatches: defineTable({
     eventId: v.id('events'),
     batchKey: v.string(),
-    target: v.union(v.literal('guests'), v.literal('importedTickets')),
+    target: importTargetValidator,
     result: v.object({
       insertedCount: v.number(),
       skippedCount: v.number(),
-      outcomes: v.array(
-        v.object({
-          rowIndex: v.number(),
-          status: v.union(
-            v.literal('inserted'),
-            v.literal('skipped'),
-            v.literal('invalid'),
-          ),
-          reason: v.optional(v.string()),
-        }),
-      ),
+      outcomes: v.array(importRowOutcomeValidator),
     }),
   }).index('by_event_batch_key_target', ['eventId', 'batchKey', 'target']),
 
@@ -1178,7 +905,10 @@ const schemaTables = {
     .index('by_key', ['key'])
     .index('by_createdAt', ['createdAt']),
 
-  /** Tracks storage files that passed magic-byte validation via confirmUpload. */
+  /**
+   * Who uploaded each image. Written by the upload endpoint after it checks the
+   * file. Read and write it through lib/images.ts.
+   */
   confirmedUploads: defineTable({
     storageId: v.id('_storage'),
     uploaderUserId: v.optional(v.id('users')),
@@ -1227,11 +957,7 @@ const schemaTables = {
     email: v.string(),
     sentAt: v.number(),
     /** How this delivery came about. */
-    origin: v.union(
-      v.literal('send'),
-      v.literal('catchup'),
-      v.literal('backfill'),
-    ),
+    origin: literals('send', 'catchup', 'backfill'),
   })
     .index('by_broadcast_and_email', ['broadcastId', 'email'])
     .index('by_event_and_email', ['eventId', 'email'])
@@ -1363,39 +1089,7 @@ const schemaTables = {
    * Guest sessions are created ONLY via internalMutation (insert returns false in RLS).
    * Email verification uses bcrypt which requires "use node" + action().
    */
-  guest_sessions: defineTable({
-    email: v.string(),
-    /**
-     * Stable opaque client-held key used to group repeated guest sessions from
-     * the same browser without relying on raw email as an owner key.
-     */
-    clientKey: v.optional(v.string()),
-    magicLinkId: v.optional(v.id('magic_links')), // optional for v2 direct guest checkout
-    /** @deprecated Plaintext bearer token retained only for staged migration. */
-    sessionToken: v.optional(v.string()),
-    /** Purpose-scoped HMAC digest of the guest session bearer token. */
-    sessionTokenDigest: v.optional(v.string()),
-    /** Short display prefix only; never sufficient for session auth. */
-    sessionTokenPrefix: v.optional(v.string()),
-    /**
-     * Temporary digest for a rotated resume token that has been emailed but not
-     * yet promoted to primary. This keeps delivered resume links valid even if
-     * post-send promotion fails.
-     */
-    pendingSessionTokenDigest: v.optional(v.string()),
-    /** Short display prefix only; never sufficient for session auth. */
-    pendingSessionTokenPrefix: v.optional(v.string()),
-    lastActiveAt: v.optional(v.number()), // sliding 2h inactivity window
-    expiresAt: v.number(), // 24h hard expiry
-    /**
-     * Timestamp when an expired or replaced session was retired in place
-     * because tickets, orders, or magic-link redemption history still reference
-     * it. Retired rows retain contact/ownership metadata (e.g. email) while
-     * permanently revoking bearer credentials.
-     */
-    retiredAt: v.optional(v.number()),
-    convertedToUserId: v.optional(v.id('users')),
-  })
+  guest_sessions: defineTable(guestSessionFields)
     .index('by_email', ['email'])
     .index('by_email_convertedToUserId_retiredAt', [
       'email',
@@ -1473,7 +1167,7 @@ const schemaTables = {
    * tokens in order to generate a link.
    */
   marketingUnsubscribeTokens: defineTable({
-    kind: v.union(v.literal('user'), v.literal('address')),
+    kind: literals('user', 'address'),
     tokenDigest: v.string(),
     tokenPrefix: v.string(),
     userPreferenceId: v.optional(v.id('marketingEmailPreferences')),
@@ -1598,7 +1292,7 @@ const schemaTables = {
     source: emailDeliverySourceValidator,
     sourceId: v.string(),
     recipient: v.string(),
-    provider: v.union(v.literal('resend'), v.literal('smtp')),
+    provider: literals('resend', 'smtp'),
     sentAt: v.number(),
   })
     .index('by_emailId', ['emailId'])

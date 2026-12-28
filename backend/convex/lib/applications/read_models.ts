@@ -2,10 +2,7 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {batchGetDocuments, batchGetUsers} from '../../lib/batch_utils';
 import {applicationsByUserAndOrganizerQuery} from './loaders';
-import {
-  batchGetStorageUrls,
-  type StorageUrlContext,
-} from '../../lib/storage_urls';
+import {getImageUrls, type ImageUrlContext} from '../../lib/images';
 import {derivePublicationStatus} from '../../lib/community_status';
 import {stripSensitiveUserFields} from '../users/helpers';
 
@@ -21,7 +18,7 @@ type ApplicationsDbContext = {
   db: QueryCtx['db'];
 };
 
-type ApplicationsReadContext = ApplicationsDbContext & StorageUrlContext;
+type ApplicationsReadContext = ApplicationsDbContext & ImageUrlContext;
 
 export async function getLatestApplicationForOrganizer(
   ctx: ApplicationsQueryDbContext,
@@ -53,7 +50,7 @@ export async function mapApplicationsWithOrganizers(
   );
   const organizerMap = await batchGetDocuments(ctx, 'organizers', organizerIds);
   const organizers = [...organizerMap.values()];
-  const logoUrlMap = await batchGetStorageUrls(
+  const logoUrlMap = await getImageUrls(
     ctx,
     organizers.map((organizer) => organizer.logoStorageId ?? null),
   );

@@ -674,12 +674,14 @@ async function tryLoadAllTabApplicationsBounded(
  * Searches all applications in an admin's current tab (pending or history) by
  * applicant name or email without requiring manual "load more" clicks.
  *
- * Uses "Search, Then Check" (exact email + name full-text + email prefix,
- * followed by indexed per-user application lookups), falling back to an exact
- * tab scan when the tab has at most `APPLICATION_EXACT_SCAN_LIMIT` (500) rows
- * so substring queries and broad prefixes never falsely cap small/medium
- * communities. When a larger tab hits candidate or result caps, sets
- * `searchCapped: true` so the UI prompts the admin to narrow their query.
+ * Tabs with at most `APPLICATION_EXACT_SCAN_LIMIT` (500) rows run an exact
+ * case-insensitive substring scan over every applicant's name and email, so
+ * partial matches are never missed and `searchCapped` is true only when matches
+ * exceed `limit`.
+ *
+ * Above 500 rows, falls back to indexed lookup (exact email, full-text name,
+ * and email prefix) and always sets `searchCapped: true` so the admin is warned
+ * whenever arbitrary substring matches could have been missed.
  */
 export async function searchApplications(
   ctx: QueryCtx,
@@ -727,6 +729,41 @@ export async function searchApplications(
         : undefined;
 
   const lowerTerm = trimmedTerm.toLowerCase();
+
+  // Exact tab scan first whenever the tab has <= 500 rows, guaranteeing every
+  // name or email substring match is found without relying on prefix/token indexes.
+  const allTabApps = await tryLoadAllTabApplicationsBounded(ctx, {
+    singleOrganizerId,
+    isRoot: scope.isRoot,
+    communityIds: scope.communityIds,
+    statuses,
+  });
+  if (allTabApps !== null) {
+    const userMap = await batchGetUsers(
+      ctx,
+      allTabApps.map((app) => app.userId),
+    );
+    const exactMatches = allTabApps
+      .filter((app) => {
+        const user = userMap.get(app.userId);
+        const name = user?.name?.toLowerCase() ?? '';
+        const email = user?.email?.toLowerCase() ?? '';
+        return name.includes(lowerTerm) || email.includes(lowerTerm);
+      })
+      .sort((left, right) => right._creationTime - left._creationTime);
+
+    return {
+      results: await buildApplicationListRows(
+        ctx,
+        exactMatches.slice(0, scopedLimit),
+      ),
+      searchCapped: exactMatches.length > scopedLimit,
+    };
+  }
+
+  // Tab exceeds 500 rows: use indexed lookup (exact email, full-text name,
+  // email prefix) and report `searchCapped: true` because mid-string substrings
+  // cannot be checked exhaustively without scanning every row.
   const emailPrefixEnd = nextLexicographicPrefix(lowerTerm);
 
   const [exactEmailMatches, nameCandidates, emailPrefixCandidates] =
@@ -751,10 +788,6 @@ export async function searchApplications(
         : Promise.resolve([]),
     ]);
 
-  const globalScanHitCap =
-    nameCandidates.length > GLOBAL_APPLICATION_SEARCH_CANDIDATE_LIMIT ||
-    emailPrefixCandidates.length > GLOBAL_APPLICATION_SEARCH_CANDIDATE_LIMIT;
-
   const seenUsers = new Set<Id<'users'>>();
   const candidateUsers: Doc<'users'>[] = [];
   for (const branch of [
@@ -764,6 +797,9 @@ export async function searchApplications(
   ]) {
     for (const user of branch) {
       if (seenUsers.has(user._id)) continue;
+      const name = user.name?.toLowerCase() ?? '';
+      const email = user.email?.toLowerCase() ?? '';
+      if (!name.includes(lowerTerm) && !email.includes(lowerTerm)) continue;
       seenUsers.add(user._id);
       candidateUsers.push(user);
     }
@@ -838,47 +874,11 @@ export async function searchApplications(
     }
   }
 
-  // Exact tab scan fallback when the global candidate branch hit its cap or
-  // produced zero matches (e.g., mid-string substring like "@gmail.com").
-  if (globalScanHitCap || matchedApps.length === 0) {
-    const allTabApps = await tryLoadAllTabApplicationsBounded(ctx, {
-      singleOrganizerId,
-      isRoot: scope.isRoot,
-      communityIds: scope.communityIds,
-      statuses,
-    });
-    if (allTabApps !== null) {
-      const userMap = await batchGetUsers(
-        ctx,
-        allTabApps.map((app) => app.userId),
-      );
-      const exactMatches = allTabApps
-        .filter((app) => {
-          const user = userMap.get(app.userId);
-          const name = user?.name?.toLowerCase() ?? '';
-          const email = user?.email?.toLowerCase() ?? '';
-          return name.includes(lowerTerm) || email.includes(lowerTerm);
-        })
-        .sort((left, right) => right._creationTime - left._creationTime);
-
-      return {
-        results: await buildApplicationListRows(
-          ctx,
-          exactMatches.slice(0, scopedLimit),
-        ),
-        searchCapped: exactMatches.length > scopedLimit,
-      };
-    }
-  }
-
   matchedApps.sort((left, right) => right._creationTime - left._creationTime);
   const limited = matchedApps.slice(0, scopedLimit);
-  const hitResultLimit = matchedApps.length > scopedLimit;
-  const unindexedDomainSearch =
-    matchedApps.length === 0 && lowerTerm.startsWith('@');
 
   return {
     results: await buildApplicationListRows(ctx, limited),
-    searchCapped: globalScanHitCap || hitResultLimit || unindexedDomainSearch,
+    searchCapped: true,
   };
 }

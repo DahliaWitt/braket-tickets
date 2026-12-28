@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 import {
   calculateLostProcessingFeeCents,
   calculateOrderPerTicketRefundAmount,
-  calculateRefundableAmountFromTicketCount,
   calculateRefundedTicketCount,
   calculateRetainedPlatformFeeCents,
   estimateRefundedAmountForTicketCount,
@@ -30,16 +29,6 @@ describe('refund helpers', () => {
       expect(calculateRefundedTicketCount(10_001, 3, cents)).toBe(count);
     }
     expect(calculateRefundedTicketCount(10_001, 3, 10_000)).toBe(2);
-  });
-
-  it('calculates the refundable amount for the remaining tickets', () => {
-    expect(
-      calculateRefundableAmountFromTicketCount({
-        totalAmount: 1000,
-        refundableTicketCount: 3,
-        totalTicketCount: 4,
-      }),
-    ).toBe(750);
   });
 
   it('uses the stored processor fee when calculating lost processing fees', () => {

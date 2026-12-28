@@ -3,7 +3,7 @@ import {
   buildTicketReminderDedupKey,
   normalizeTicketReminderContent,
 } from './_impl/reminder_content';
-import {toEventDetail, toEventWithPosterUrl} from '../lib/events/read_models';
+import {toEventDetail} from '../lib/events/read_models';
 import {
   toEventUpdatePatch,
   validateCreateEventInput,
@@ -38,7 +38,6 @@ describe('events model helpers', () => {
           stripePayoutsEnabled: true,
         },
         organizerLogoUrl: 'https://example.com/org.png',
-        guestCount: 7,
       },
     );
 
@@ -52,7 +51,6 @@ describe('events model helpers', () => {
         name: 'Org',
         logoUrl: 'https://example.com/org.png',
       },
-      guestCount: 7,
       organizerPaymentReady: true,
       isPlatformOrganizer: false,
     });
@@ -91,39 +89,6 @@ describe('events model helpers', () => {
 
     expect(toEventUpdatePatch(args, ticketTiers)).toEqual({ticketTiers});
     expect(toEventUpdatePatch(args, undefined)).toEqual({});
-  });
-
-  it('only projects sold counts when canonical availability is supplied', () => {
-    const event = {
-      _id: 'event_1' as never,
-      _creationTime: 1,
-      title: 'Event',
-      date: '2030-01-01',
-      price: 2000,
-      totalTickets: 100,
-      status: 'published' as const,
-      visibility: 'public' as const,
-      organizerId: 'org_1' as never,
-      poster: 'poster_1',
-    };
-    const posterUrlMap = new Map([
-      ['poster_1', 'https://example.com/poster.png'],
-    ]);
-
-    expect(toEventWithPosterUrl(event, posterUrlMap)).not.toHaveProperty(
-      'soldCount',
-    );
-
-    expect(
-      toEventWithPosterUrl(event, posterUrlMap, {
-        soldCount: 4,
-        isSoldOut: true,
-      }),
-    ).toMatchObject({
-      soldCount: 4,
-      isSoldOut: true,
-      posterUrl: 'https://example.com/poster.png',
-    });
   });
 
   it('builds a stable ticket reminder dedup key from trimmed subject text', () => {

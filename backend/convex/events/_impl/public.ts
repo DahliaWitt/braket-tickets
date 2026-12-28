@@ -5,9 +5,7 @@ import {
   canViewCommunity,
   canViewEvent,
   filterViewableEvents,
-  isPlatformAdmin,
 } from '../../lib/access';
-import {countMatchingInQuery} from '../../lib/query_scan';
 import {
   formatEventDateTime,
   hasEventEnded,
@@ -15,10 +13,10 @@ import {
 } from '../../lib/timezone';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {
-  getPosterUrl,
   mapEventsWithPosterUrls,
   toEventDetail,
 } from '../../lib/events/read_models';
+import {getImageUrl} from '../../lib/images';
 import {resolveCommunityLogoUrl} from '../../lib/communities/read_models';
 import {
   loadUpcomingPublishedEventsForOrganizer,
@@ -134,20 +132,9 @@ export async function getEventById(ctx: QueryCtx, args: {id: Id<'events'>}) {
     return null;
   }
 
-  const isRootAdminUser =
-    userId !== null ? await isPlatformAdmin(ctx, userId) : false;
-
-  const [posterUrl, organizer, guestCount] = await Promise.all([
-    getPosterUrl(ctx, event.poster),
+  const [posterUrl, organizer] = await Promise.all([
+    getImageUrl(ctx, event.poster),
     ctx.db.get('organizers', event.organizerId),
-    isRootAdminUser
-      ? countMatchingInQuery(
-          ctx.db
-            .query('guests')
-            .withIndex('by_event', (q) => q.eq('eventId', event._id)),
-          () => true,
-        )
-      : Promise.resolve(0),
   ]);
 
   const organizerLogoUrl = await resolveCommunityLogoUrl(
@@ -158,7 +145,6 @@ export async function getEventById(ctx: QueryCtx, args: {id: Id<'events'>}) {
     posterUrl,
     organizer,
     organizerLogoUrl,
-    guestCount,
   });
 }
 
@@ -216,7 +202,7 @@ export async function getPublicEventPreview(
   // invariant enforced by the type system rather than an unchecked assertion.
   if (!organizer) return null;
 
-  const rawPosterUrl = await getPosterUrl(ctx, event.poster);
+  const rawPosterUrl = await getImageUrl(ctx, event.poster);
   // http:// og:image values are rejected by unfurlers and arbitrary schemes
   // must never reach the OG card — only pass through https:// URLs. Convex
   // storage URLs are always https, so this only affects legacy http poster

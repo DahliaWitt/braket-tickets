@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {convexTest, restoreEnv, snapshotEnv} from '../setup.testing';
 import {api} from '../_generated/api';
+import {insertSeedApplicationsOnly} from '../testing/applications';
 import {loadTicketReminderRecipients} from './_impl/reminders';
 
 /**
@@ -43,15 +44,12 @@ async function seedApprovedRecipientFixture(
     visibility: 'public',
     organizerId,
   });
-  await t.run(async (ctx) =>
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications
-    ctx.db.insert('applications', {
-      userId: recipientUserId,
-      organizerId,
-      status: 'approved',
-      answers: {},
-    }),
-  );
+  await t.mutation(api.testing.applications.seedApplication, {
+    userId: recipientUserId,
+    organizerId,
+    status: 'approved',
+    answers: {},
+  });
   const asAdmin = t.withIdentity({subject: adminId});
   return {adminId, organizerId, recipientUserId, eventId, asAdmin};
 }
@@ -117,67 +115,32 @@ describe('Event Ticket Reminder Audience', () => {
       },
     );
 
-    await t.run(async (ctx) => {
-      // createUserDirectly requires a non-empty email; this user must have no email so
-      // hasEmail() filters them out of the recipient list.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- createUserDirectly requires email; must create user without email to test hasEmail filter
-      const missingEmailUserId = await ctx.db.insert('users', {
-        name: 'No Email User',
-      });
+    // hasEmail() must filter this user out of the recipient list.
+    const missingEmailUserId = await t.mutation(
+      api.testing.users.seedEmaillessUser,
+      {name: 'No Email User'},
+    );
 
-      await Promise.all([
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications; applications.submit is member-facing and requires specific session setup
-        ctx.db.insert('applications', {
-          userId: includedUserId,
-          organizerId,
-          status: 'approved',
-          answers: {},
-        }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-        ctx.db.insert('applications', {
-          userId: completedUserId,
-          organizerId,
-          status: 'approved',
-          answers: {},
-        }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-        ctx.db.insert('applications', {
-          userId: wrongOrganizerUserId,
-          organizerId: otherOrganizerId,
-          status: 'approved',
-          answers: {},
-        }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-        ctx.db.insert('applications', {
-          userId: missingEmailUserId,
-          organizerId,
-          status: 'approved',
-          answers: {},
-        }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-        ctx.db.insert('applications', {
-          userId: pendingUserId,
-          organizerId,
-          status: 'pending',
-          answers: {},
-        }),
-      ]);
+    for (const application of [
+      {userId: includedUserId, organizerId, status: 'approved' as const},
+      {userId: completedUserId, organizerId, status: 'approved' as const},
+      {
+        userId: wrongOrganizerUserId,
+        organizerId: otherOrganizerId,
+        status: 'approved' as const,
+      },
+      {userId: missingEmailUserId, organizerId, status: 'approved' as const},
+      {userId: pendingUserId, organizerId, status: 'pending' as const},
+    ]) {
+      await t.mutation(api.testing.applications.seedApplication, application);
+    }
 
-      const now = Date.now();
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for orders; needed to simulate users who already purchased
-      await ctx.db.insert('ticket_orders', {
-        userId: completedUserId,
-        eventId,
-        kind: 'primary',
-        amountCents: 1500,
-        currency: 'USD',
-        state: 'completed',
-        quantity: 1,
-        tier: 'regular',
-        expiresAt: now,
-        completedAt: now,
-        trustSource: 'open_access',
-      });
+    await t.mutation(api.testing.orders.seedPayment, {
+      userId: completedUserId,
+      eventId,
+      amount: 1500,
+      status: 'completed',
+      trustSource: 'open_access',
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
@@ -289,15 +252,12 @@ describe('Event Ticket Reminder Audience', () => {
       organizerId,
     });
 
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications
-      ctx.db.insert('applications', {
-        userId: recipientUserId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      }),
-    );
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: recipientUserId,
+      organizerId,
+      status: 'approved',
+      answers: {},
+    });
 
     const asAdmin = t.withIdentity({subject: adminId});
     const result = await asAdmin.mutation(
@@ -437,13 +397,7 @@ describe('Event Ticket Reminder Audience', () => {
     });
 
     // A stored-but-never-confirmed storage id must be rejected.
-    const unconfirmed = await t.run(async (ctx) => {
-      const blob = new Blob(
-        [new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer as ArrayBuffer],
-        {type: 'image/png'},
-      );
-      return await ctx.storage.store(blob);
-    });
+    const unconfirmed = await t.mutation(api.testing.images.seedImage, {});
 
     await expect(
       asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
@@ -461,28 +415,16 @@ describe('Event Ticket Reminder Audience', () => {
   it('renders a confirmed image through the durable /api/images route', async () => {
     const t = convexTest();
 
-    const {eventId, asAdmin} = await seedApprovedRecipientFixture(t, {
+    const {adminId, eventId, asAdmin} = await seedApprovedRecipientFixture(t, {
       adminEmail: 'admin-send-confirmed@test-reminders.com',
       recipientEmail: 'confirmed-recipient@example.com',
       eventTitle: 'Confirmed Image Event',
       eventDate: '2026-06-07T02:00:00.000Z',
     });
 
-    const storageId = await t.run(async (ctx) => {
-      const blob = new Blob(
-        [
-          new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-            .buffer as ArrayBuffer,
-        ],
-        {type: 'image/png'},
-      );
-      return await ctx.storage.store(blob);
+    const storageId = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: adminId,
     });
-    const confirm = await asAdmin.action(api.storage.files.confirmUpload, {
-      storageId,
-      mimeType: 'image/png',
-    });
-    expect(confirm.valid).toBe(true);
 
     const result = await asAdmin.mutation(
       api.events.reminders.sendTicketPurchaseReminder,
@@ -555,22 +497,9 @@ describe('Event Ticket Reminder Audience', () => {
       name: 'Other Uploader',
       email: 'other-uploader@test-reminders.com',
     });
-    const asOther = t.withIdentity({subject: otherId});
-    const storageId = await t.run(async (ctx) => {
-      const blob = new Blob(
-        [
-          new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-            .buffer as ArrayBuffer,
-        ],
-        {type: 'image/png'},
-      );
-      return await ctx.storage.store(blob);
+    const storageId = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: otherId,
     });
-    const confirm = await asOther.action(api.storage.files.confirmUpload, {
-      storageId,
-      mimeType: 'image/png',
-    });
-    expect(confirm.valid).toBe(true);
 
     await expect(
       asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
@@ -645,24 +574,18 @@ describe('Event Ticket Reminder Audience', () => {
       userOptOutWithAddressInUserId,
     ];
 
-    await t.run(async (ctx) => {
-      await Promise.all(
-        applicationUserIds.map((userId) =>
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications; approved-without-ticket seeding
-          ctx.db.insert('applications', {
-            userId,
-            organizerId,
-            status: 'approved',
-            answers: {},
-          }),
-        ),
-      );
-
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production mutation for globalMarketingOptOut toggle
-      await ctx.db.patch('users', globalOptOutUserId, {
-        globalMarketingOptOut: true,
+    // Opt out first: approval then adds a positive community preference, so only
+    // the global flag can exclude this user.
+    await t
+      .withIdentity({subject: globalOptOutUserId})
+      .mutation(api.marketing.emails.unsubscribeAll, {});
+    for (const userId of applicationUserIds) {
+      await t.mutation(api.testing.applications.seedApplication, {
+        userId,
+        organizerId,
+        status: 'approved',
       });
-    });
+    }
 
     await t.mutation(api.testing.marketing.seedMarketingPreference, {
       userId: perOrganizerOptOutUserId,
@@ -732,15 +655,12 @@ describe('Ticket Reminder Dedup', () => {
       organizerId,
     });
 
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications
-      ctx.db.insert('applications', {
-        userId: recipientUserId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      }),
-    );
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: recipientUserId,
+      organizerId,
+      status: 'approved',
+      answers: {},
+    });
 
     const asAdmin = t.withIdentity({subject: adminId});
     const first = await asAdmin.mutation(
@@ -799,15 +719,12 @@ describe('Ticket Reminder Rate Limiting', () => {
       organizerId,
     });
 
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications
-      ctx.db.insert('applications', {
-        userId: recipientUserId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      }),
-    );
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: recipientUserId,
+      organizerId,
+      status: 'approved',
+      answers: {},
+    });
 
     const asAdmin = t.withIdentity({subject: adminId});
     const first = await asAdmin.mutation(
@@ -884,15 +801,12 @@ describe('Zero-Recipient Dedup Preservation', () => {
         email: 'late-recipient@example.com',
       },
     );
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications
-      ctx.db.insert('applications', {
-        userId: recipientUserId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      }),
-    );
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: recipientUserId,
+      organizerId,
+      status: 'approved',
+      answers: {},
+    });
 
     const retry = await asAdmin.mutation(
       api.events.reminders.sendTicketPurchaseReminder,
@@ -938,15 +852,12 @@ describe('Send History Recording', () => {
       organizerId,
     });
 
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications
-      ctx.db.insert('applications', {
-        userId: recipientUserId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      }),
-    );
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: recipientUserId,
+      organizerId,
+      status: 'approved',
+      answers: {},
+    });
 
     const asAdmin = t.withIdentity({subject: adminId});
     await asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
@@ -1003,14 +914,15 @@ describe('Unsub Token Generation', () => {
       organizerId,
     });
 
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications
-      ctx.db.insert('applications', {
-        userId: recipientUserId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      }),
+    await t.run((ctx) =>
+      insertSeedApplicationsOnly(ctx, [
+        {
+          userId: recipientUserId,
+          organizerId,
+          status: 'approved',
+          answers: {},
+        },
+      ]),
     );
 
     // Confirm no marketing preference exists yet
@@ -1076,14 +988,11 @@ describe('Ticket Reminder Audience — imported entries excluded', () => {
       name: 'Approved Member',
       email: 'member@example.com',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications; mirrors the existing reminder-audience tests
-      await ctx.db.insert('applications', {
-        userId: memberId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      });
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: memberId,
+      organizerId,
+      status: 'approved',
+      answers: {},
     });
 
     const asAdmin = t.withIdentity({subject: adminId});

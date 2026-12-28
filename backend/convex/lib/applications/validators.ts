@@ -57,9 +57,9 @@ export const applicationListRowValidator = v.object({
   denyReason: v.optional(v.string()),
   reason: v.optional(v.string()),
   answers: applicationAnswersValidator,
-  user: v.union(userProfileValidator, v.null()),
-  processor: v.union(userProfileValidator, v.null()),
-  organizer: v.union(applicationOrganizerValidator, v.null()),
+  user: v.nullable(userProfileValidator),
+  processor: v.nullable(userProfileValidator),
+  organizer: v.nullable(applicationOrganizerValidator),
 });
 
 export const applicationListPageValidator = v.object({

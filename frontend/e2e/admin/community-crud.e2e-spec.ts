@@ -43,7 +43,6 @@ test.describe('Admin Community Management', () => {
     await adminPage.locator('#question-1').fill('How did you hear about us?');
 
     // Open the second z-select (question type for question 2).
-    // z-select uses CDK Overlay — options render outside the component tree.
     const env = createEnvironment(adminPage);
     const selects = await env.getAllHarnesses(ZardSelectComponentHarness);
     await selects[1].selectOption('Dropdown');

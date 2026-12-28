@@ -9,6 +9,7 @@ import {
   signal,
 } from '@angular/core';
 import {toast} from 'ngx-sonner';
+import {DEFAULT_SOURCE_LABEL} from '@shared/domain/import-rules';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
 import {
   type EventManagementPurchase,
@@ -109,7 +110,7 @@ export class EventManagementPurchasesPanelComponent {
     }
     return [...byBatch.entries()].map(([batchKey, entries]) => ({
       batchKey,
-      sourceLabel: entries[0]?.sourceLabel ?? 'External',
+      sourceLabel: entries[0]?.sourceLabel ?? DEFAULT_SOURCE_LABEL,
       entries,
       checkedInCount: entries.filter((e) => e.checkedInAt !== undefined).length,
     }));
@@ -298,8 +299,11 @@ export class EventManagementPurchasesPanelComponent {
     const validTicketCount = purchase.tickets.filter(
       (ticket) => ticket.status === 'valid',
     ).length;
-    return Math.round(
-      (validTicketCount / purchase.tickets.length) * purchase.amount,
+    return Math.min(
+      Math.round(
+        (validTicketCount / purchase.tickets.length) * purchase.amount,
+      ),
+      this.getRemainingRefundableCents(purchase),
     );
   }
 
@@ -458,7 +462,10 @@ export class EventManagementPurchasesPanelComponent {
 
     const perTicketAmount =
       purchase.quantity > 0
-        ? Math.round(purchase.amount / purchase.quantity)
+        ? Math.min(
+            Math.round(purchase.amount / purchase.quantity),
+            this.getRemainingRefundableCents(purchase),
+          )
         : 0;
     const isFree = perTicketAmount === 0;
     const amount = formatUsdCentsFixed(perTicketAmount);

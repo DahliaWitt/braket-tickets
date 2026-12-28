@@ -6,6 +6,7 @@ import {
   grantCommunityAdminMembership,
   grantCommunityScannerRole,
 } from '../lib/authz';
+import {recordImageUpload} from '../lib/images';
 import {ADMIN_AUDIT_ACTIONS} from '../lib/admin_audit_actions';
 import {seedDemoDataValidator, testingMutation} from './wrappers';
 import {
@@ -22,7 +23,7 @@ import {
   insertSeedMagicLink,
   insertSeedMagicLinkRedemption,
 } from './magic_links';
-import {insertSeedResaleListing} from './resale';
+import {insertSeedResaleListing, insertSeedResaleNotification} from './resale';
 import {
   insertSeedAdminInvite,
   insertSeedAuditLog,
@@ -51,18 +52,15 @@ export const seedDemoDataArgsValidator = {
   charlieId: v.id('users'),
   tobiasId: v.id('users'),
   cherylId: v.id('users'),
-  // LINT.IfChange
   posterIds: v.optional(
     v.object({
-      concreteWax: v.string(),
-      lowFrequency: v.string(),
-      nightMarket: v.string(),
-      springFundraiser: v.string(),
-      rooftopListening: v.string(),
+      concreteWax: v.id('_storage'),
+      lowFrequency: v.id('_storage'),
+      nightMarket: v.id('_storage'),
+      springFundraiser: v.id('_storage'),
+      rooftopListening: v.id('_storage'),
     }),
   ),
-  // LINT.ThenChange("../../scripts/seed.ts")
-  // LINT.IfChange
   logoIds: v.optional(
     v.object({
       lot45: v.id('_storage'),
@@ -70,7 +68,6 @@ export const seedDemoDataArgsValidator = {
       midnightSound: v.id('_storage'),
     }),
   ),
-  // LINT.ThenChange("../../scripts/seed.ts")
   stripeAccountLot45: v.optional(v.string()),
   stripeAccountLot45Status: v.optional(connectedAccountStatusValidator),
   stripeAccountSisterCity: v.optional(v.string()),
@@ -86,11 +83,11 @@ interface SeedDemoDataArgs {
   tobiasId: Id<'users'>;
   cherylId: Id<'users'>;
   posterIds?: {
-    concreteWax: string;
-    lowFrequency: string;
-    nightMarket: string;
-    springFundraiser: string;
-    rooftopListening: string;
+    concreteWax: Id<'_storage'>;
+    lowFrequency: Id<'_storage'>;
+    nightMarket: Id<'_storage'>;
+    springFundraiser: Id<'_storage'>;
+    rooftopListening: Id<'_storage'>;
   };
   logoIds?: {
     lot45: Id<'_storage'>;
@@ -125,6 +122,15 @@ export async function insertSeedDemoData(
 
   // ── 1. Role assignments ──
   await authz.assignRole(ctx, cooperId, 'root_admin');
+
+  // Without an uploader, the hourly cleanup would delete these images.
+  const images = [
+    ...Object.values(posterIds ?? {}),
+    ...Object.values(logoIds ?? {}),
+  ];
+  for (const storageId of images) {
+    await recordImageUpload(ctx, storageId, cooperId);
+  }
 
   // ── 2. Communities ──
   const lot45Id = await insertSeedOrganizer(ctx, {
@@ -1020,8 +1026,7 @@ export async function insertSeedDemoData(
   await ctx.db.patch('users', tobiasId, {globalMarketingOptOut: true});
 
   // ── 15. Resale notifications ──
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- No composite for resale_notifications — notification subscription with no business logic
-  await ctx.db.insert('resale_notifications', {
+  await insertSeedResaleNotification(ctx, {
     userId: tobiasId,
     eventId: lowFrequencyId,
     email: 'tobias@example.com',

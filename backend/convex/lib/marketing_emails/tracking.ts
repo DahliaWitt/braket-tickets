@@ -98,7 +98,6 @@ export async function createMarketingDelivery(
 export async function recordMarketingDeliveryOpen(
   ctx: DeliveryTrackingCtx,
   args: {
-    occurredAt?: number;
     token: string;
   },
 ): Promise<boolean> {
@@ -125,14 +124,13 @@ export async function recordMarketingDeliveryOpen(
   }
 
   const deliveryDoc = legacyDelivery;
-  const occurredAt = args.occurredAt ?? Date.now();
   const isFirstOpen = deliveryDoc.openedAt === undefined;
   await ctx.db.patch('marketingEmailDeliveries', deliveryDoc._id, {
     openTokenDigest: deliveryDoc.openTokenDigest ?? openTokenDigest,
     openTokenPrefix: deliveryDoc.openTokenPrefix ?? tokenPrefix(args.token),
     openToken: undefined,
     openCount: deliveryDoc.openCount + 1,
-    openedAt: deliveryDoc.openedAt ?? occurredAt,
+    openedAt: deliveryDoc.openedAt ?? Date.now(),
   });
   await incrementMarketingEmailOpenStats(
     ctx,
@@ -146,7 +144,6 @@ export async function recordMarketingDeliveryOpen(
 export async function recordMarketingDeliveryClick(
   ctx: DeliveryTrackingCtx,
   args: {
-    occurredAt?: number;
     token: string;
   },
 ): Promise<string | null> {
@@ -175,14 +172,13 @@ export async function recordMarketingDeliveryClick(
   }
 
   const deliveryDoc = legacyDelivery;
-  const occurredAt = args.occurredAt ?? Date.now();
   const isFirstClick = deliveryDoc.clickedAt === undefined;
   await ctx.db.patch('marketingEmailDeliveries', deliveryDoc._id, {
     clickTokenDigest: deliveryDoc.clickTokenDigest ?? clickTokenDigest,
     clickTokenPrefix: deliveryDoc.clickTokenPrefix ?? tokenPrefix(args.token),
     clickToken: undefined,
     clickCount: deliveryDoc.clickCount + 1,
-    clickedAt: deliveryDoc.clickedAt ?? occurredAt,
+    clickedAt: deliveryDoc.clickedAt ?? Date.now(),
   });
   await incrementMarketingEmailClickStats(
     ctx,

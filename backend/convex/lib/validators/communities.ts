@@ -1,4 +1,5 @@
 import {v, type Infer} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
   COMMUNITY_PUBLICATION_STATUSES,
   type CommunityPublicationStatus as SharedCommunityPublicationStatus,
@@ -13,9 +14,8 @@ export const ORGANIZER_DIRECTORY_JOB_STATUSES = ['queued', 'running'] as const;
 export type OrganizerDirectoryJobStatus =
   (typeof ORGANIZER_DIRECTORY_JOB_STATUSES)[number];
 
-export const communityPublicationStatusValueValidator = v.union(
-  v.literal(COMMUNITY_PUBLICATION_STATUSES[0]),
-  v.literal(COMMUNITY_PUBLICATION_STATUSES[1]),
+export const communityPublicationStatusValueValidator = literals(
+  ...COMMUNITY_PUBLICATION_STATUSES,
 );
 
 export const communityPublicationStatusValidator = v.optional(
@@ -28,9 +28,8 @@ const _communityPublicationStatusValidatorMatchesShared: AssertEqual<
 > = true;
 
 /** @deprecated Retained only while post-deploy cleanup drains legacy directory job tables. */
-export const organizerDirectoryJobStatusValidator = v.union(
-  v.literal(ORGANIZER_DIRECTORY_JOB_STATUSES[0]),
-  v.literal(ORGANIZER_DIRECTORY_JOB_STATUSES[1]),
+export const organizerDirectoryJobStatusValidator = literals(
+  ...ORGANIZER_DIRECTORY_JOB_STATUSES,
 );
 
 const _organizerDirectoryJobStatusValidatorMatchesType: AssertEqual<

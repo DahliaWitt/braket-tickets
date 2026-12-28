@@ -40,6 +40,6 @@ export const listPublicDirectoryInternal = internalQuery({
 
 export const getBySlugInternal = internalQuery({
   args: {slug: v.string()},
-  returns: v.union(publicCommunityValidator, v.null()),
+  returns: v.nullable(publicCommunityValidator),
   handler: async (ctx, args) => loadPublicCommunityBySlug(ctx, args.slug),
 });

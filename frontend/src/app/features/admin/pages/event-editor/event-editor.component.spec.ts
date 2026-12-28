@@ -101,7 +101,6 @@ interface MockEventsService {
   getOneForEdit: ReturnType<typeof vi.fn>;
   updateWithPoster: ReturnType<typeof vi.fn>;
   createWithPoster: ReturnType<typeof vi.fn>;
-  getPosterUrl: ReturnType<typeof vi.fn>;
 }
 interface MockCommunitiesService {
   list: ReturnType<typeof vi.fn>;
@@ -198,7 +197,7 @@ describe('EventEditorComponent', () => {
     totalTickets: 100,
     maxTicketsPerUser: 4,
     poster: 'poster.jpg',
-    posterUrl: null,
+    posterUrl: 'https://files.example/poster.jpg',
     organizerId: 'org1' as Id<'organizers'>,
     organizerPaymentReady: true,
     isPlatformOrganizer: false,
@@ -220,7 +219,6 @@ describe('EventEditorComponent', () => {
       getOneForEdit: vi.fn().mockResolvedValue(mockEvent),
       updateWithPoster: vi.fn().mockResolvedValue(mockEvent),
       createWithPoster: vi.fn(),
-      getPosterUrl: vi.fn().mockReturnValue('mock-url'),
     };
 
     communitiesServiceMock = {
@@ -1857,7 +1855,6 @@ describe('EventEditorComponent - Create Mode', () => {
       getOneForEdit: vi.fn(),
       updateWithPoster: vi.fn(),
       createWithPoster: vi.fn().mockResolvedValue('new-evt'),
-      getPosterUrl: vi.fn().mockReturnValue('mock-url'),
     };
 
     communitiesServiceMock = {
@@ -2297,7 +2294,6 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
       getOneForEdit: vi.fn(),
       updateWithPoster: vi.fn(),
       createWithPoster: vi.fn().mockResolvedValue('new-evt'),
-      getPosterUrl: vi.fn().mockReturnValue('mock-url'),
     };
 
     const communitiesServiceMock: MockCommunitiesService = {
@@ -2552,7 +2548,6 @@ describe('EventEditorComponent - draft community', () => {
       getOneForEdit: vi.fn().mockResolvedValue(event),
       updateWithPoster: vi.fn().mockResolvedValue(event),
       createWithPoster: vi.fn(),
-      getPosterUrl: vi.fn().mockReturnValue('mock-url'),
     };
     const communitiesServiceMock: MockCommunitiesService = {
       list: vi.fn(),

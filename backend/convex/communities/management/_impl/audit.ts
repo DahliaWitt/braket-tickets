@@ -9,30 +9,8 @@ import {
 import {requireManageCommunity} from '../../../lib/access';
 import {requireUser} from '../../../lib/auth_identity';
 
-type AuditLogPageRow = {
-  _id: Id<'adminAuditLogs'>;
-  _creationTime: number;
-  action: AdminAuditAction;
-  adminName: string;
-  eventName?: string;
-  deletedEventName?: string;
-  applicationUserName?: string;
-  targetUserName?: string;
-  magicLinkLabel?: string;
-  trustLinkLabel?: string;
-  reason?: string;
-  source?: string;
-  eventId?: Id<'events'>;
-  applicationId?: Id<'applications'>;
-};
-
-type AuditLogPage = {
-  page: AuditLogPageRow[];
-  isDone: boolean;
-  continueCursor: string;
-  splitCursor?: string | null;
-  pageStatus?: 'SplitRecommended' | 'SplitRequired' | null;
-};
+const CLEANUP_BATCH_SIZE = 500;
+const RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 
 type ListAuditLogsArgs = {
   organizerId: Id<'organizers'>;
@@ -109,10 +87,27 @@ export async function logAdminAccess(
   return null;
 }
 
-export async function listAuditLogs(
-  ctx: QueryCtx,
-  args: ListAuditLogsArgs,
-): Promise<AuditLogPage> {
+export async function deleteExpiredAuditLogBatch(
+  ctx: MutationCtx,
+  cutoffTimestamp = Date.now() - RETENTION_MS,
+) {
+  const oldestLogs = await ctx.db
+    .query('adminAuditLogs')
+    .order('asc')
+    .take(CLEANUP_BATCH_SIZE);
+  const expiredLogs = oldestLogs.filter(
+    (log) => log._creationTime < cutoffTimestamp,
+  );
+  for (const log of expiredLogs) {
+    await ctx.db.delete('adminAuditLogs', log._id);
+  }
+  return {
+    deletedCount: expiredLogs.length,
+    shouldContinue: expiredLogs.length === CLEANUP_BATCH_SIZE,
+  };
+}
+
+export async function listAuditLogs(ctx: QueryCtx, args: ListAuditLogsArgs) {
   const {_id: userId} = await requireUser(ctx);
   await requireManageCommunity(ctx, userId, args.organizerId);
 

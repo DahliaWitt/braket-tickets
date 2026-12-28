@@ -2,7 +2,6 @@ import {ChangeDetectionStrategy, Component, input, output} from '@angular/core';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
-import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {readInputChecked, readInputValue} from '@ui/utils/dom-event';
@@ -17,6 +16,7 @@ import {
   onVettingQuestionRequiredChange,
   onVettingQuestionTypeChange,
   removeVettingQuestion,
+  VETTING_QUESTION_TYPE_OPTIONS,
   type VettingQuestionFormValue,
 } from './vetting-questions.helpers';
 
@@ -27,7 +27,6 @@ import {
     ZardButtonComponent,
     ZardIconComponent,
     ZardSelectComponent,
-    ZardSelectItemComponent,
     ZardInputDirective,
     ZardTooltipDirective,
   ],
@@ -68,18 +67,13 @@ import {
                     >Type</span
                   >
                   <z-select
-                    [zValue]="question.type || 'text'"
+                    [value]="question.type || 'text'"
+                    [zOptions]="typeOptions"
                     [zAriaLabelledBy]="fieldId('type', i)"
                     zPlaceholder="Select question type"
                     class="w-full font-sans [&_button]:h-11"
-                    (zSelectionChange)="onTypeChange(i, $event)"
-                  >
-                    <z-select-item zValue="text">Short Text</z-select-item>
-                    <z-select-item zValue="long_text">Long Text</z-select-item>
-                    <z-select-item zValue="boolean">Yes/No</z-select-item>
-                    <z-select-item zValue="select">Dropdown</z-select-item>
-                    <z-select-item zValue="checkbox">Checkboxes</z-select-item>
-                  </z-select>
+                    (valueChange)="onTypeChange(i, $event)"
+                  />
                 </div>
               </div>
 
@@ -198,6 +192,7 @@ export class VettingQuestionsEditorComponent {
   readonly questionsChange = output<VettingQuestionFormValue[]>();
 
   protected readonly needsOptions = needsVettingOptions;
+  protected readonly typeOptions = VETTING_QUESTION_TYPE_OPTIONS;
 
   protected fieldId(name: string, index: number): string {
     const prefix = this.idPrefix();
@@ -216,8 +211,8 @@ export class VettingQuestionsEditorComponent {
     );
   }
 
-  protected onTypeChange(index: number, value: string | string[]): void {
-    if (typeof value !== 'string' || !isVettingQuestionType(value)) return;
+  protected onTypeChange(index: number, value: string): void {
+    if (!isVettingQuestionType(value)) return;
     this.questionsChange.emit(
       onVettingQuestionTypeChange(this.questions(), index, value),
     );

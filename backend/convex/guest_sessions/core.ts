@@ -18,6 +18,7 @@
  */
 
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import type {Doc, Id} from '../_generated/dataModel';
 import {
   internalAction,
@@ -85,7 +86,7 @@ export const getResumeTargetByEmail = internalQuery({
     now: v.number(),
     eventId: v.id('events'),
   },
-  returns: v.union(guestSessionDocValidator, v.null()),
+  returns: v.nullable(guestSessionDocValidator),
   handler: async (ctx, args) => {
     const sessions = await loadUnretiredGuestSessionsByEmail(ctx, args.email);
     const activeSessions = sessions.filter((session) =>
@@ -127,7 +128,7 @@ export const getResumeTargetByEmail = internalQuery({
 
 export const getBySessionToken = internalQuery({
   args: {sessionToken: v.string(), now: v.number()},
-  returns: v.union(guestSessionDocValidator, v.null()),
+  returns: v.nullable(guestSessionDocValidator),
   handler: async (ctx, args) => {
     return await getActiveGuestSession(ctx, args.sessionToken, args.now);
   },
@@ -292,7 +293,7 @@ export const rotateSessionToken = internalMutation({
 export const prepareResumeSessionToken = internalMutation({
   args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
   returns: v.object({
-    status: v.union(v.literal('prepared'), v.literal('missing')),
+    status: literals('prepared', 'missing'),
   }),
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -316,7 +317,7 @@ export const prepareResumeSessionToken = internalMutation({
 
 export const getById = internalQuery({
   args: {sessionId: v.id('guest_sessions')},
-  returns: v.union(guestSessionDocValidator, v.null()),
+  returns: v.nullable(guestSessionDocValidator),
   handler: async (ctx, args) => {
     return await ctx.db.get('guest_sessions', args.sessionId);
   },

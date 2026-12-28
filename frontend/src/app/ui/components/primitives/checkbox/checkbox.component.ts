@@ -29,7 +29,7 @@ type OnChangeType = (value: boolean) => void;
   imports: [ZardIconComponent],
   template: `
     <label [id]="id + '-container'" [class]="containerClasses()">
-      <main class="relative flex">
+      <span class="relative flex">
         <input
           #input
           type="checkbox"
@@ -48,7 +48,7 @@ type OnChangeType = (value: boolean) => void;
             (checked() ? 'opacity-100' : 'opacity-0')
           "
         />
-      </main>
+      </span>
       <span [class]="labelClasses()">
         <ng-content />
       </span>

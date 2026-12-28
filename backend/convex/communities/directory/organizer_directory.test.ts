@@ -3,6 +3,9 @@ import {describe, expect, it} from 'vitest';
 import {api} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
 import {addMember, addTrustLink} from '../../lib/authz';
+import {insertSeedApplicationsOnly} from '../../testing/applications';
+import {insertSeedOrganizer} from '../../testing/communities';
+import {insertSeedUsers} from '../../testing/users';
 import {
   GLOBAL_SEARCH_CANDIDATE_LIMIT,
   SMALL_COMMUNITY_EXACT_SCAN_LIMIT,
@@ -141,13 +144,16 @@ describe('Users and direct community member listing', () => {
     // Seed more unrelated global users than GLOBAL_SEARCH_CANDIDATE_LIMIT sharing
     // the prefix and sorting before the member.
     await t.run(async (ctx) => {
-      for (let index = 0; index < GLOBAL_SEARCH_CANDIDATE_LIMIT + 25; index++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk seed of unrelated platform users to trip the global prefix window
-        await ctx.db.insert('users', {
-          name: `Outside Directory ${index}`,
-          email: `bound-org-${String(index).padStart(4, '0')}@example.com`,
-        });
-      }
+      await insertSeedUsers(
+        ctx,
+        Array.from(
+          {length: GLOBAL_SEARCH_CANDIDATE_LIMIT + 25},
+          (_, index) => ({
+            name: `Outside Directory ${index}`,
+            email: `bound-org-${String(index).padStart(4, '0')}@example.com`,
+          }),
+        ),
+      );
     });
 
     const scopedMemberId = (await t.mutation(
@@ -197,17 +203,16 @@ describe('Users and direct community member listing', () => {
         },
       );
       await t.run(async (ctx) => {
-        for (
-          let index = 0;
-          index < GLOBAL_SEARCH_CANDIDATE_LIMIT + 10;
-          index++
-        ) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk seed to cross GLOBAL_SEARCH_CANDIDATE_LIMIT
-          await ctx.db.insert('users', {
-            name: `Global Cap ${index}`,
-            email: `cap-${String(index).padStart(4, '0')}@example.com`,
-          });
-        }
+        await insertSeedUsers(
+          ctx,
+          Array.from(
+            {length: GLOBAL_SEARCH_CANDIDATE_LIMIT + 10},
+            (_, index) => ({
+              name: `Global Cap ${index}`,
+              email: `cap-${String(index).padStart(4, '0')}@example.com`,
+            }),
+          ),
+        );
       });
 
       const trailingMemberId = (await t.mutation(
@@ -517,18 +522,18 @@ describe('Users and direct community member listing', () => {
 
     await t.run(async (ctx) => {
       for (let index = 0; index < 100; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk setup for deep-history lookup test
-        const otherOrganizerId = await ctx.db.insert('organizers', {
+        const otherOrganizerId = await insertSeedOrganizer(ctx, {
           name: `Other Community ${index}`,
           isPublicDirectory: true,
         });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk setup for deep-history lookup test
-        await ctx.db.insert('applications', {
-          userId,
-          organizerId: otherOrganizerId,
-          status: 'approved',
-          answers: {},
-        });
+        await insertSeedApplicationsOnly(ctx, [
+          {
+            userId,
+            organizerId: otherOrganizerId,
+            status: 'approved',
+            answers: {},
+          },
+        ]);
       }
     });
 
@@ -925,15 +930,15 @@ describe('Users and direct community member listing', () => {
   it('current does not expose emailChangeToken', async () => {
     const t = convexTest();
 
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailChangeToken/emailChangeTokenExpiry not settable via createUserDirectly
-      return await ctx.db.insert('users', {
+    const userId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Token User',
         email: 'token@example.com',
         emailChangeToken: 'secret-token-abc',
         emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
+      },
+    );
 
     const asUser = t.withIdentity({subject: userId});
     const result = await asUser.query(api.users.profile.current, {});
@@ -950,15 +955,15 @@ describe('Users and direct community member listing', () => {
   it('get does not expose emailChangeToken (self)', async () => {
     const t = convexTest();
 
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailChangeToken/emailChangeTokenExpiry not settable via createUserDirectly
-      return await ctx.db.insert('users', {
+    const userId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Token User Self',
         email: 'token-self@example.com',
         emailChangeToken: 'secret-self-token',
         emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
+      },
+    );
 
     const asUser = t.withIdentity({subject: userId});
     const result = await asUser.query(api.users.profile.get, {id: userId});
@@ -981,15 +986,15 @@ describe('Users and direct community member listing', () => {
     })) as Id<'users'>;
     await seedRootAdmin(t, adminId);
 
-    const targetUserId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailChangeToken/emailChangeTokenExpiry not settable via createUserDirectly
-      return await ctx.db.insert('users', {
+    const targetUserId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Target User',
         email: 'target@example.com',
         emailChangeToken: 'secret-admin-view-token',
         emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
+      },
+    );
 
     const asAdmin = t.withIdentity({subject: adminId});
     const result = await asAdmin.query(api.users.profile.get, {

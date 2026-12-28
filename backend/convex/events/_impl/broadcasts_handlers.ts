@@ -25,11 +25,10 @@ import {
   type RichBodyDoc,
 } from '../../lib/email/rich_text_validator';
 import {
-  areAllImagesConfirmed,
   buildImageUrlMap,
   collectImageStorageIds,
-  recordPublishedEmailImages,
 } from '../../lib/email/rich_text_images';
+import {areImagesUploadedBy, publishEmailImages} from '../../lib/images';
 import {
   ensureAddressMarketingPreferenceForSend,
   ensureUserMarketingPreferenceForSend,
@@ -299,7 +298,7 @@ export async function sendBroadcast(
   // or another user's confirmed upload. Runs before any dedup insert so a
   // rejected send never burns a dedup slot.
   if (imageStorageIds.length > 0) {
-    if (!(await areAllImagesConfirmed(ctx, userId, imageStorageIds))) {
+    if (!(await areImagesUploadedBy(ctx, imageStorageIds, userId))) {
       return {
         success: false as const,
         error: 'validation_error' as const,
@@ -479,8 +478,8 @@ export async function sendBroadcast(
     subject,
     message,
     // Persist the SANITIZED document, never the raw client string: the raw
-    // bodyJson carries signed preview image URLs (capability URLs) and any
-    // attributes the validator stripped, which must not outlive the request.
+    // bodyJson carries preview image URLs, which anyone can open, and any
+    // attributes the validator stripped. Neither may outlive the request.
     bodyJson: richDoc ? JSON.stringify(richDoc) : undefined,
     recipientCount: recipients.length,
     sentAt,
@@ -490,7 +489,7 @@ export async function sendBroadcast(
   // /api/images route serves ONLY registered images. Same transaction as the
   // send, so recipients can never open an email whose images are not yet
   // servable, and abandoned composer uploads are never publicly exposed.
-  await recordPublishedEmailImages(ctx, imageStorageIds);
+  await publishEmailImages(ctx, imageStorageIds);
 
   await Promise.all(
     recipients.map(async (recipient) => {

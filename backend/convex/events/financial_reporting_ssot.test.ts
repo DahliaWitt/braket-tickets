@@ -1,7 +1,10 @@
 import {describe, expect, it} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {appendFinancialEvent} from '../lib/orders/financial_events';
 import {convexTest} from '../setup.testing';
+import {insertSeedOrderRow} from '../testing/orders';
+import {insertSeedTicket} from '../testing/tickets';
 
 async function seedAdmin(
   t: ReturnType<typeof convexTest>,
@@ -37,25 +40,22 @@ async function seedEvent(
     stripePayoutsEnabled: true,
   });
 
-  return await t.run(async (ctx) =>
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- canonical financial test: raw event insert without event_inventory so canonical order fixtures control all counts
-    ctx.db.insert('events', {
-      title: 'Canonical Revenue Event',
-      price: 2500,
-      totalTickets: 100,
-      date: '2026-06-01',
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-      ...(opts?.slidingScaleEnabled
-        ? {
-            slidingScaleEnabled: true,
-            slidingScaleMin: 500,
-            slidingScaleMax: 5000,
-          }
-        : {}),
-    }),
-  );
+  return await t.mutation(api.testing.events.seedEvent, {
+    title: 'Canonical Revenue Event',
+    price: 2500,
+    totalTickets: 100,
+    date: '2026-06-01',
+    status: 'published',
+    visibility: 'public',
+    organizerId,
+    ...(opts?.slidingScaleEnabled
+      ? {
+          slidingScaleEnabled: true,
+          slidingScaleMin: 500,
+          slidingScaleMax: 5000,
+        }
+      : {}),
+  });
 }
 
 async function seedCanonicalOrder(
@@ -71,31 +71,29 @@ async function seedCanonicalOrder(
     completedAt?: number;
   },
 ): Promise<{orderId: Id<'ticket_orders'>}> {
-  /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- canonical financial test fixture: raw inserts required to build precise ledger state (order + tickets + financial events) that no single composite produces */
   return await t.run(async (ctx) => {
     const completedAt = args.completedAt ?? Date.now();
-    const orderId = await ctx.db.insert('ticket_orders', {
+    const stripeIds = {
+      stripePaymentIntentId: `pi_${args.tier}_${completedAt}`,
+      stripeChargeId: `ch_${args.tier}_${completedAt}`,
+    };
+    const orderId = await insertSeedOrderRow(ctx, {
       userId: args.userId,
       eventId: args.eventId,
-      kind: 'primary',
       quantity: args.quantity,
       tier: args.tier,
       amountCents: args.amountCents,
-      currency: 'USD',
       state: 'completed',
       expiresAt: completedAt + 15 * 60 * 1000,
       completedAt,
-      trustSource: 'open_access',
-      stripePaymentIntentId: `pi_${args.tier}_${completedAt}`,
-      stripeChargeId: `ch_${args.tier}_${completedAt}`,
+      ...stripeIds,
     });
 
     const ticketStatuses =
       args.ticketStatuses ??
       Array.from({length: args.quantity}, () => 'valid' as const);
-
     for (const status of ticketStatuses) {
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         userId: args.userId,
         eventId: args.eventId,
         orderId,
@@ -104,26 +102,18 @@ async function seedCanonicalOrder(
       });
     }
 
-    await ctx.db.insert('order_financial_events', {
-      orderId,
-      eventId: args.eventId,
-      currency: 'USD',
+    const ledgerRow = {orderId, eventId: args.eventId, ...stripeIds};
+    await appendFinancialEvent(ctx.db, {
+      ...ledgerRow,
       kind: 'payment_captured',
       amountCents: args.amountCents,
-      stripePaymentIntentId: `pi_${args.tier}_${completedAt}`,
-      stripeChargeId: `ch_${args.tier}_${completedAt}`,
       occurredAt: completedAt,
     });
-
     if ((args.refundedAmountCents ?? 0) > 0) {
-      await ctx.db.insert('order_financial_events', {
-        orderId,
-        eventId: args.eventId,
-        currency: 'USD',
+      await appendFinancialEvent(ctx.db, {
+        ...ledgerRow,
         kind: 'payment_refunded',
         amountCents: args.refundedAmountCents,
-        stripePaymentIntentId: `pi_${args.tier}_${completedAt}`,
-        stripeChargeId: `ch_${args.tier}_${completedAt}`,
         stripeRefundId: `re_${args.tier}_${completedAt}`,
         occurredAt: completedAt + 1_000,
       });
@@ -131,7 +121,6 @@ async function seedCanonicalOrder(
 
     return {orderId};
   });
-  /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 }
 
 describe('canonical financial reporting', () => {

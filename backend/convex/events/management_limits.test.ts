@@ -2,6 +2,13 @@ import {convexTest} from '../setup.testing';
 import {describe, expect, it} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {insertSeedGuest} from '../testing/guests';
+import {insertSeedOrderRow} from '../testing/orders';
+import {
+  insertSeedResaleListing,
+  insertSeedResaleNotification,
+} from '../testing/resale';
+import {insertSeedTicket} from '../testing/tickets';
 import {
   MANAGEMENT_DATASET_LIMITS,
   MANAGEMENT_DATA_TOO_LARGE_CODE,
@@ -60,21 +67,21 @@ describe('per-surface management query oversized datasets', () => {
   it('summary: throws an explicit limit error when ticket metrics would be truncated', async () => {
     const t = convexTest();
     const {adminId, eventId} = await setupManagementFixture(t);
-    const ticketOwnerId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk owner user for limit test; createUserDirectly would be redundant overhead
-      ctx.db.insert('users', {name: 'Bulk Ticket Owner'}),
+    const ticketOwnerId = await t.mutation(
+      api.testing.users.seedEmaillessUser,
+      {name: 'Bulk Ticket Owner'},
     );
     const totalTickets = MANAGEMENT_DATASET_LIMITS.tickets + 1;
 
     await insertMany(t, totalTickets, async (_offset, count) => {
       await t.run(async (ctx) => {
         for (let index = 0; index < count; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert to exceed dataset limit; using seedTicket per row would be prohibitively slow
-          await ctx.db.insert('tickets', {
+          await insertSeedTicket(ctx, {
             eventId,
             userId: ticketOwnerId,
             status: 'valid',
             tier: 'regular',
+            skipCounts: true,
           });
         }
       });
@@ -96,8 +103,7 @@ describe('per-surface management query oversized datasets', () => {
     await insertMany(t, totalGuests, async (offset, count) => {
       await t.run(async (ctx) => {
         for (let index = 0; index < count; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert to exceed dataset limit; no production composite exists for guests
-          await ctx.db.insert('guests', {
+          await insertSeedGuest(ctx, {
             eventId,
             name: `Guest ${offset + index}`,
             type: 'guest',
@@ -116,29 +122,20 @@ describe('per-surface management query oversized datasets', () => {
   it('purchases: throws an explicit limit error when order purchases would be truncated', async () => {
     const t = convexTest();
     const {adminId, eventId} = await setupManagementFixture(t);
-    const buyerId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk buyer user for limit test; createUserDirectly would be redundant overhead
-      ctx.db.insert('users', {name: 'Bulk Buyer'}),
-    );
+    const buyerId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'Bulk Buyer',
+    });
     const orderLimit = MANAGEMENT_DATASET_LIMITS.orders;
     const totalOrders = orderLimit + 1;
 
     await insertMany(t, totalOrders, async (_offset, count) => {
       await t.run(async (ctx) => {
         for (let index = 0; index < count; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert to exceed order purchase limit; production checkout would be prohibitively slow here
-          await ctx.db.insert('ticket_orders', {
+          await insertSeedOrderRow(ctx, {
             userId: buyerId,
             eventId,
-            kind: 'primary',
-            quantity: 1,
-            tier: 'regular',
             amountCents: 2500,
-            currency: 'USD',
             state: 'completed',
-            expiresAt: Date.now() + 60_000,
-            completedAt: Date.now(),
-            trustSource: 'open_access',
           });
         }
       });
@@ -155,26 +152,26 @@ describe('per-surface management query oversized datasets', () => {
   it('resale: throws an explicit limit error when resale listing metrics would be truncated', async () => {
     const t = convexTest();
     const {adminId, eventId} = await setupManagementFixture(t);
-    const sellerId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk seller user for limit test; createUserDirectly would be redundant overhead
-      ctx.db.insert('users', {name: 'Bulk Seller'}),
-    );
-    const ticketId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- single ticket for resale listing seed; seedTicket would update inventory count which is irrelevant to this limit test
-      ctx.db.insert('tickets', {
-        eventId,
-        userId: sellerId,
-        status: 'valid',
-        tier: 'regular',
-      }),
-    );
+    const sellerId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'Bulk Seller',
+    });
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      eventId,
+      userId: sellerId,
+      status: 'valid',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    await t.mutation(api.testing.events.setResaleEnabled, {
+      eventId,
+      resaleEnabled: true,
+    });
     const totalListings = MANAGEMENT_DATASET_LIMITS.resaleListings + 1;
 
     await insertMany(t, totalListings, async (_offset, count) => {
       await t.run(async (ctx) => {
         for (let index = 0; index < count; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert to exceed dataset limit; no production composite for resale_listings
-          await ctx.db.insert('resale_listings', {
+          await insertSeedResaleListing(ctx, {
             eventId,
             ticketId,
             sellerId,
@@ -194,21 +191,17 @@ describe('per-surface management query oversized datasets', () => {
   it('resale: throws an explicit limit error when resale notification metrics would be truncated', async () => {
     const t = convexTest();
     const {adminId, eventId} = await setupManagementFixture(t);
-    const userId = await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- watcher user for limit test; createUserDirectly would be redundant overhead
-      ctx.db.insert('users', {
-        name: 'Resale Watcher',
-        email: 'watcher@example.com',
-      }),
-    );
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Resale Watcher',
+      email: 'watcher@example.com',
+    });
     const totalNotifications =
       MANAGEMENT_DATASET_LIMITS.resaleNotifications + 1;
 
     await insertMany(t, totalNotifications, async (_offset, count) => {
       await t.run(async (ctx) => {
         for (let index = 0; index < count; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert to exceed dataset limit; no production composite for resale_notifications
-          await ctx.db.insert('resale_notifications', {
+          await insertSeedResaleNotification(ctx, {
             eventId,
             userId,
             email: 'watcher@example.com',

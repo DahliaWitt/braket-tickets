@@ -38,6 +38,7 @@ import {
   isRetryableAuthBackendError,
 } from '@/core/utils/auth.utils';
 import {isNavigationTerminalEvent} from '@/core/utils/navigation';
+import {clearVettingDrafts} from '@/core/utils/vetting-drafts';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
@@ -65,7 +66,7 @@ import {
   type SessionChannelMessage,
   requiresSocialSignupCompletion,
 } from './auth.service.helpers';
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 import {AUTH_CLIENT} from './auth-client.token';
 import {
   hasSessionTokenCookie,
@@ -163,7 +164,6 @@ export class AuthService implements ConvexAuthProvider {
   private readonly userProfileService = inject(UserProfileService);
   private readonly authClient = inject(AUTH_CLIENT);
   private readonly browser = inject(BrowserPlatformService);
-  private readonly toast = inject(BraToastService);
   private readonly injector = inject(Injector);
 
   private sessionSync: AuthSessionSync | null = null;
@@ -356,6 +356,7 @@ export class AuthService implements ConvexAuthProvider {
       },
       onLogout: () => {
         this.clearLocalAuthState({broadcast: false});
+        clearVettingDrafts();
         void this.router.navigate(['/'], {replaceUrl: true});
       },
     });
@@ -460,9 +461,7 @@ export class AuthService implements ConvexAuthProvider {
         const user = this.user();
         if (!user) {
           if (this.authSettleTimedOut()) {
-            this.toast.error(
-              'could not confirm your session. please try again.',
-            );
+            toast.error('could not confirm your session. please try again.');
           }
           return this.router.navigateByUrl('/', {replaceUrl: true});
         }
@@ -504,7 +503,7 @@ export class AuthService implements ConvexAuthProvider {
   private async redirectExpiredSession(): Promise<boolean> {
     await this.waitForNavigation();
     if (this.isAuthenticated() || !this.activeRouteRequiresAuth()) return false;
-    this.toast.error('session expired. please log in again.');
+    toast.error('session expired. please log in again.');
     return this.router.navigate(['/login'], {
       queryParams: {returnUrl: this.router.url},
       replaceUrl: true,
@@ -609,6 +608,7 @@ export class AuthService implements ConvexAuthProvider {
     this.isSyncingUser.set(false);
     this.authSyncFailed.set(false);
     this.session.set(session);
+    if (session) clearVettingDrafts(session.user.id);
     // A fresh session transition is new information: drop any prior give-up
     // latch so guards wait for this session's own profile query (or an explicit
     // sync failure) instead of inheriting a stale timeout decision.
@@ -1272,6 +1272,7 @@ export class AuthService implements ConvexAuthProvider {
     logger.info('[logout] Starting logout...');
     // Clear local state first so zoneless UI reacts immediately.
     this.clearLocalAuthState();
+    clearVettingDrafts();
 
     // Fire-and-forget remote signout so slow/invalid sessions can't block UI.
     void this.signOutRemotely();

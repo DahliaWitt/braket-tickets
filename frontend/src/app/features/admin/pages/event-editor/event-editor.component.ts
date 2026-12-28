@@ -25,6 +25,7 @@ import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {AuthService} from '@/core/services/auth.service';
 import {CommunitiesService} from '@/core/services/communities.service';
 import {EventsService} from '@/features/admin/services/events.service';
+import {ImageUploadError} from '@/features/admin/services/image-upload.service';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -192,11 +193,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
   private toLoadedState(event: EditableEvent): LoadedEventState {
     return {
       event,
-      currentPosterUrl: event.poster
-        ? this.eventsService.getPosterUrl(event, event.poster, {
-            thumb: '400x400',
-          })
-        : null,
+      currentPosterUrl: event.posterUrl,
       eventModel: buildEventFormModel(event),
       ticketTiers: createTicketTierDrafts(event.ticketTiers),
     };
@@ -412,20 +409,15 @@ export class EventEditorComponent implements HasUnsavedChanges {
     if (this.justSaved()) return false;
     const current = this.eventModel();
     const pristine = this.pristineModel();
+    const fields = Object.keys(pristine) as (keyof EventFormModel)[];
     return (
-      current.title !== pristine.title ||
-      current.location !== pristine.location ||
-      current.description !== pristine.description ||
-      current.time !== pristine.time ||
-      current.totalTickets !== pristine.totalTickets ||
       this.ticketTiersChanged() ||
-      current.maxTicketsPerUser !== pristine.maxTicketsPerUser ||
-      current.organizerId !== pristine.organizerId ||
-      current.visibility !== pristine.visibility ||
       this.hasPosterChange() ||
-      isDateDirty(current.date, pristine.date) ||
-      current.endTime !== pristine.endTime ||
-      isDateDirty(current.endDate, pristine.endDate)
+      fields.some((field) =>
+        field === 'date' || field === 'endDate'
+          ? isDateDirty(current[field], pristine[field])
+          : current[field] !== pristine[field],
+      )
     );
   });
 
@@ -970,10 +962,14 @@ export class EventEditorComponent implements HasUnsavedChanges {
         return;
       }
       logger.error('Error saving event', err);
-      const convexMessage =
-        err instanceof ConvexError ? extractConvexErrorMessage(err) : null;
-      const message = convexMessage
-        ? (humanizeSaveError(convexMessage) ?? convexMessage)
+      const reason =
+        err instanceof ConvexError
+          ? extractConvexErrorMessage(err)
+          : err instanceof ImageUploadError
+            ? err.message
+            : null;
+      const message = reason
+        ? (humanizeSaveError(reason) ?? reason)
         : submittedId === undefined
           ? 'Failed to create event'
           : 'Failed to update event';

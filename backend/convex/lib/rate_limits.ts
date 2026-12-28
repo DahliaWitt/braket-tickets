@@ -9,6 +9,7 @@ import {RateLimiter, MINUTE, HOUR} from '@convex-dev/rate-limiter';
 import {components} from '../_generated/api';
 import {internalMutation} from '../_generated/server';
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {getRequestMetadataSafe} from './request_metadata';
 
 export const rateLimiter = new RateLimiter(components.rateLimiter, {
@@ -160,13 +161,8 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
     capacity: 60,
   },
 
-  // File uploads: 10 upload URL requests per user per minute.
-  // Prevents upload URL farming from a single account.
-  generateUpload: {kind: 'fixed window', rate: 10, period: MINUTE},
-
-  // File upload confirmation: 10 validations per user per minute.
-  // Matches generateUpload cadence — one confirm per upload URL.
-  confirmUpload: {kind: 'fixed window', rate: 10, period: MINUTE},
+  // Image uploads: 10 per user per minute.
+  uploadImage: {kind: 'fixed window', rate: 10, period: MINUTE},
 
   // Admin invite creation: 5 per root admin per hour.
   createAdminInvite: {kind: 'fixed window', rate: 5, period: HOUR},
@@ -211,12 +207,12 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
  */
 export const limitPublicEndpoint = internalMutation({
   args: {
-    name: v.union(
-      v.literal('listPublicEvents'),
-      v.literal('listPublicCommunity'),
-      v.literal('getPublicCommunityBySlug'),
-      v.literal('getPublicEventPreview'),
-      v.literal('unsubscribeEndpoint'),
+    name: literals(
+      'listPublicEvents',
+      'listPublicCommunity',
+      'getPublicCommunityBySlug',
+      'getPublicEventPreview',
+      'unsubscribeEndpoint',
     ),
     key: v.string(),
   },
@@ -245,7 +241,7 @@ export const limitPublicEndpoint = internalMutation({
  */
 export const applyRateLimit = internalMutation({
   args: {
-    name: v.union(v.literal('exportEventRoster')),
+    name: literals('exportEventRoster'),
     key: v.string(),
   },
   returns: v.null(),
@@ -261,10 +257,7 @@ export const applyRateLimit = internalMutation({
  */
 export const applyOrderActionRateLimit = internalMutation({
   args: {
-    name: v.union(
-      v.literal('orderStartCheckout'),
-      v.literal('orderSyncCheckoutSession'),
-    ),
+    name: literals('orderStartCheckout', 'orderSyncCheckoutSession'),
     key: v.string(),
   },
   returns: v.null(),

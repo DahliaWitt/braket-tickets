@@ -21,6 +21,8 @@ interface InsertSeedMagicLinkArgs {
   token?: string;
   expiresAt?: number;
   maxRedemptions?: number;
+  /** Production deletion also disables the link; this can leave it active. */
+  deletedAt?: number;
 }
 
 /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- the public magic-link
@@ -41,6 +43,7 @@ export async function insertSeedMagicLink(
     label: args.label,
     expiresAt: args.expiresAt,
     maxRedemptions: args.maxRedemptions,
+    ...(args.deletedAt !== undefined ? {deletedAt: args.deletedAt} : {}),
   });
   return {linkId, token};
 }

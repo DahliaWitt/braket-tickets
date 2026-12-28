@@ -1,8 +1,8 @@
-import {ChangeDetectionStrategy, Component, inject} from '@angular/core';
+import {ChangeDetectionStrategy, Component} from '@angular/core';
 import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {toast} from 'ngx-sonner';
 
 import {BraToastComponent} from './toast.component';
-import {BraToastService} from './toast.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 
 @Component({
@@ -46,25 +46,20 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
   `,
 })
 class ToastAppFlowsComponent {
-  private readonly toastService = inject(BraToastService);
-
   showSettingsSaved(): void {
-    this.toastService.success('Settings saved');
+    toast.success('Settings saved');
   }
 
   showTicketSent(): void {
-    this.toastService.success('Ticket sent successfully');
+    toast.success('Ticket sent successfully');
   }
 
   showResaleSubscribed(): void {
-    this.toastService.show({
-      message: "You'll be notified when a resale ticket becomes available",
-      type: 'info',
-    });
+    toast.info("You'll be notified when a resale ticket becomes available");
   }
 
   showBroadcastFailed(): void {
-    this.toastService.error('Failed to send broadcast.');
+    toast.error('Failed to send broadcast.');
   }
 }
 
@@ -97,10 +92,8 @@ class ToastAppFlowsComponent {
   `,
 })
 class ToastDescriptionComponent {
-  private readonly toastService = inject(BraToastService);
-
   show(): void {
-    this.toastService.success('You are on the list!', {
+    toast.success('You are on the list!', {
       description: 'Subterranean Vol. 12 · General Admission · Sat Apr 5',
     });
   }
@@ -133,16 +126,13 @@ class ToastDescriptionComponent {
   `,
 })
 class ToastReferenceActionComponent {
-  private readonly toastService = inject(BraToastService);
-
   show(): void {
-    this.toastService.show({
-      message: 'Reservation cancelled.',
+    toast('Reservation cancelled.', {
       description: 'Your spot has been released.',
       action: {
         label: 'Undo',
         onClick: () => {
-          this.toastService.success('Reservation restored!');
+          toast.success('Reservation restored!');
         },
       },
     });
@@ -178,10 +168,8 @@ class ToastReferenceActionComponent {
   `,
 })
 class ToastTopCenterComponent {
-  private readonly toastService = inject(BraToastService);
-
   show(): void {
-    this.toastService.show({message: 'Appearing at top center.'});
+    toast('Appearing at top center.');
   }
 }
 
