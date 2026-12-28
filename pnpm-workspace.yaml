@@ -66,10 +66,9 @@ overrides:
   'undici@^6': 6.29.1
   'undici@^7': 7.30.1
   'zod@^4': 4.6.7
-
-peerDependencyRules:
-  allowedVersions:
-    '@codecov/vite-plugin>vite': '8'
+  # Not a security pin: @codecov/vite-plugin@2.0.1 declares vite 4-6 as its peer,
+  # but we run it on Vite 8. Remove once its own peer range includes Vite 8.
+  '@codecov/vite-plugin>vite:peer': '8'
 
 # TODO: Find a durable replacement for these temporary patches, required for
 # @react-pdf/renderer >= 4.9.1 to run inside Convex's esbuild-bundled Node
