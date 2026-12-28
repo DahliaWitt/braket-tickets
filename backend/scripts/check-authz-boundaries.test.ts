@@ -28,7 +28,8 @@ describe('collectConvexSourceFiles', () => {
     const files = collectConvexSourceFiles(
       'convex',
       ((directory: string) =>
-        entries.get(directory) ?? []) as typeof import('node:fs').readdirSync,
+        entries.get(directory) ??
+        []) as unknown as typeof import('node:fs').readdirSync,
     );
 
     expect(files).toEqual(['convex/foo.ts', 'convex/nested/bar.ts']);

@@ -49,7 +49,6 @@ export function toEventWithPosterUrl(
     posterUrl: event.poster ? (posterUrlMap.get(event.poster) ?? null) : null,
     ...(availability
       ? {
-          soldCount: availability.soldCount,
           isSoldOut: availability.isSoldOut,
         }
       : {}),
@@ -89,7 +88,6 @@ export function toPublicEventCard(
     location: event.location,
     ticketTiers: resolveEventTicketTiers(event),
     totalTickets: event.totalTickets,
-    soldCount: availability.soldCount,
     isSoldOut: availability.isSoldOut,
     ...(availability.soldOutTierIds !== undefined
       ? {soldOutTierIds: availability.soldOutTierIds}
@@ -168,7 +166,6 @@ export function toEventDetail(
     posterUrl: string | null;
     organizer: OrganizerDoc | null | undefined;
     organizerLogoUrl?: string | undefined;
-    guestCount: number;
   },
 ) {
   const eventData = toEventDocShape(event);
@@ -178,7 +175,6 @@ export function toEventDetail(
     posterUrl: args.posterUrl,
     organizer: toEventOrganizerSummary(args.organizer, args.organizerLogoUrl),
     ...buildOrganizerPaymentState(args.organizer),
-    guestCount: args.guestCount,
   };
 }
 

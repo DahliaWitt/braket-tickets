@@ -1,581 +1,203 @@
+import {Combobox, ComboboxPopup, ComboboxWidget} from '@angular/aria/combobox';
+import {Listbox, Option} from '@angular/aria/listbox';
 import {
-  Overlay,
-  OverlayModule,
-  OverlayPositionBuilder,
-  type OverlayRef,
+  CdkConnectedOverlay,
+  type ConnectedPosition,
 } from '@angular/cdk/overlay';
-import {TemplatePortal} from '@angular/cdk/portal';
-import {isPlatformBrowser, NgTemplateOutlet} from '@angular/common';
 import {
-  afterNextRender,
+  afterRenderEffect,
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
-  contentChildren,
-  DestroyRef,
-  effect,
-  ElementRef,
-  forwardRef,
-  inject,
-  Injector,
   input,
+  linkedSignal,
   model,
-  type OnDestroy,
   output,
-  PLATFORM_ID,
-  signal,
-  type TemplateRef,
   viewChild,
-  ViewContainerRef,
 } from '@angular/core';
-import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
-import {type ControlValueAccessor, NG_VALUE_ACCESSOR} from '@angular/forms';
+import type {FormValueControl} from '@angular/forms/signals';
 
 import type {ClassValue} from 'clsx';
-import {filter} from 'rxjs';
 
-import {
-  navigateItems,
-  focusItemAtIndex,
-  selectFocusedItem,
-  NAVIGATION_KEYS,
-  type KeyboardNavKey,
-} from '@ui/utils/keyboard-navigation';
-
-import {ZardSelectItemComponent} from './select-item.component';
-import {
-  provideLabelForSingleSelectMode,
-  provideLabelsForMultiselectMode,
-} from './select-labels';
-import {focusSelectButton, focusSelectDropdown} from './select-focus';
-import {determineOverlayWidthOnOpen} from './select-overlay-width';
-import {
-  selectContentVariants,
-  selectTriggerVariants,
-  selectVariants,
-  type ZardSelectSizeVariants,
-} from './select.variants';
-import {ZardBadgeComponent} from '@ui/components/primitives/badge/badge.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import {mergeClasses} from '@ui/utils/merge-classes';
 
-import {mergeClasses, transform} from '@ui/utils/merge-classes';
-import {logger} from '@/utils/logger';
-
-type OnTouchedType = () => void;
-type OnChangeType = (value: string | string[]) => void;
-
-const COMPACT_MODE_WIDTH_THRESHOLD = 100;
-
-function coerceSelectValues(
-  value: string | string[] | null | undefined,
-  multiple: boolean,
-): string[] {
-  if (multiple) {
-    return Array.isArray(value) ? value : value ? [value] : [];
-  }
-
-  if (Array.isArray(value)) {
-    return value.length ? [value[0]] : [];
-  }
-
-  return value ? [value] : [];
+export interface ZardSelectOption {
+  readonly value: string;
+  readonly label: string;
+  readonly disabled?: boolean;
 }
 
-function coerceSelectValue(
-  value: string | string[] | null | undefined,
-  multiple: boolean,
-): string | string[] {
-  if (multiple && (value === null || value === undefined)) {
-    return [];
-  }
-
-  const selectedValues = coerceSelectValues(value, multiple);
-  return multiple ? selectedValues : (selectedValues[0] ?? '');
-}
-
+/**
+ * Single select built on Angular Aria's combobox and listbox.
+ * Works with `[(value)]`, `[value]` + `(valueChange)`, or Signal Forms `[formField]`.
+ */
 @Component({
-  selector: 'z-select, [z-select]',
+  selector: 'z-select',
   imports: [
-    NgTemplateOutlet,
-    OverlayModule,
-    ZardBadgeComponent,
+    CdkConnectedOverlay,
+    Combobox,
+    ComboboxPopup,
+    ComboboxWidget,
+    Listbox,
+    Option,
     ZardIconComponent,
   ],
-  templateUrl: './select.component.html',
-  providers: [
-    {
-      provide: NG_VALUE_ACCESSOR,
-      useExisting: forwardRef(() => ZardSelectComponent),
-      multi: true,
-    },
-  ],
+  template: `
+    <button
+      type="button"
+      ngCombobox
+      #combobox="ngCombobox"
+      [(expanded)]="expanded"
+      [preserveContent]="true"
+      [disabled]="disabled()"
+      [softDisabled]="false"
+      [attr.aria-label]="zAriaLabel() || null"
+      [attr.aria-labelledby]="zAriaLabelledBy() || null"
+      [attr.aria-required]="required() || null"
+      [attr.aria-invalid]="(invalid() && touched()) || null"
+      class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background px-4 py-2 text-base text-foreground shadow-xs outline-hidden transition-colors hover:border-ring hover:bg-primary/5 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
+    >
+      @if (selectedLabel(); as label) {
+        <span class="truncate">{{ label }}</span>
+      } @else {
+        <span class="truncate text-muted-foreground" data-slot="placeholder">{{
+          zPlaceholder()
+        }}</span>
+      }
+      <z-icon
+        zType="chevron-down"
+        class="pointer-events-none size-4 shrink-0 text-muted-foreground opacity-50"
+        aria-hidden="true"
+      />
+    </button>
+
+    <!--
+      The popup wraps the overlay, not the other way round, so the overlay
+      measures a rendered list when it picks a side. Focus stays on the button,
+      so a press inside the list must not move it. The height cap leaves room
+      above or below the button on short screens.
+    -->
+    <ng-template ngComboboxPopup [combobox]="combobox">
+      <ng-template
+        [cdkConnectedOverlay]="{
+          origin: combobox.element,
+          usePopover: 'inline',
+          matchWidth: true,
+        }"
+        [cdkConnectedOverlayOpen]="expanded()"
+        [cdkConnectedOverlayPositions]="positions"
+      >
+        <div
+          ngComboboxWidget
+          ngListbox
+          #listbox="ngListbox"
+          [tabindex]="-1"
+          focusMode="activedescendant"
+          selectionMode="explicit"
+          [disabled]="disabled()"
+          [value]="selection()"
+          (valueChange)="select($event)"
+          (mousedown)="$event.preventDefault()"
+          [activeDescendant]="listbox.activeDescendant()"
+          data-state="open"
+          class="max-h-[min(24rem,calc(50dvh-1.75rem))] w-max min-w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-hidden duration-150"
+          animate.enter="animate-in fade-in-0 zoom-in-95"
+          animate.leave="animate-out fade-out-0 zoom-out-95"
+        >
+          @for (option of zOptions(); track option.value) {
+            <div
+              ngOption
+              #item="ngOption"
+              [value]="option.value"
+              [label]="option.label"
+              [disabled]="option.disabled ?? false"
+              class="mb-0.5 flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-sm text-nowrap select-none hover:bg-primary/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-selected:bg-primary aria-selected:text-primary-foreground data-[active=true]:not-aria-selected:bg-primary/10"
+            >
+              {{ option.label }}
+              @if (item.selected()) {
+                <z-icon
+                  zType="check"
+                  class="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              }
+            </div>
+          }
+        </div>
+      </ng-template>
+    </ng-template>
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '[attr.data-active]': 'isFocus() ? "" : null',
-    '[attr.data-disabled]': 'isDisabled() ? "" : null',
-    '[attr.data-state]': 'isOpen() ? "open" : "closed"',
     '[class]': 'classes()',
+    '(focusout)': 'touch.emit()',
   },
 })
-export class ZardSelectComponent implements ControlValueAccessor, OnDestroy {
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly injector = inject(Injector);
-  private readonly overlay = inject(Overlay);
-  private readonly overlayPositionBuilder = inject(OverlayPositionBuilder);
-  private readonly viewContainerRef = inject(ViewContainerRef);
-  private readonly platformId = inject(PLATFORM_ID);
-
-  readonly dropdownTemplate =
-    viewChild.required<TemplateRef<void>>('dropdownTemplate');
-  readonly selectItems = contentChildren(ZardSelectItemComponent);
-
-  private overlayRef?: OverlayRef;
-  private portal?: TemplatePortal;
-
+export class ZardSelectComponent implements FormValueControl<string> {
+  readonly zOptions = input.required<readonly ZardSelectOption[]>();
+  readonly zPlaceholder = input('Select an option...');
+  readonly zAriaLabel = input('');
+  readonly zAriaLabelledBy = input('');
   readonly class = input<ClassValue>('');
-  readonly zAriaLabel = input<string>('');
-  readonly zAriaLabelledBy = input<string>('');
-  readonly zDisabled = input(false, {transform});
-  readonly zLabel = input<string>('');
-  readonly zMaxLabelCount = input<number>(1);
-  readonly zMultiple = input<boolean>(false);
-  readonly zPlaceholder = input<string>('Select an option...');
-  readonly zSize = input<ZardSelectSizeVariants>('default');
-  readonly zValue = model<string | string[]>(this.zMultiple() ? [] : '');
 
-  readonly zSelectionChange = output<string | string[]>();
+  readonly value = model('');
+  readonly disabled = input(false, {transform: booleanAttribute});
+  readonly required = input(false, {transform: booleanAttribute});
+  readonly invalid = input(false, {transform: booleanAttribute});
+  readonly touched = input(false, {transform: booleanAttribute});
+  readonly touch = output<void>();
 
-  readonly isOpen = signal(false);
-  readonly focusedIndex = signal<number>(-1);
-  protected readonly isFocus = signal(false);
-  protected readonly isCompact = signal(false);
-  private readonly cvaDisabled = signal(false);
-  protected readonly isDisabled = computed(
-    () => this.zDisabled() || this.cvaDisabled(),
+  /** Closes when `disabled` changes: Firefox fires no focusout to close it. */
+  protected readonly expanded = linkedSignal({
+    source: this.disabled,
+    computation: () => false,
+  });
+  private readonly selectedOption = computed(() =>
+    this.zOptions().find((o) => o.value === this.value()),
   );
-
-  protected readonly focusedItemId = computed(() => {
-    const index = this.focusedIndex();
-    if (index < 0) {
-      return null;
-    }
-    // focusedIndex is maintained in the enabled-only index space used by
-    // keyboard navigation: getSelectItems() filters out disabled options
-    // before navigating. aria-activedescendant must resolve against the same
-    // enabled-only list so it references the actually-highlighted option.
-    // Resolving against the full contentChildren list (which includes disabled
-    // items) shifts the announced id by one per preceding disabled option.
-    const enabledItems = this.selectItems().filter((item) => !item.zDisabled());
-    return enabledItems[index]?.id ?? null;
-  });
-
-  protected onFocus(): void {
-    if (this.isCompact()) {
-      this.isFocus.set(true);
-    }
-  }
-
-  readonly selectedLabels = computed<string[]>(() => {
-    const selectedValues = coerceSelectValues(this.zValue(), this.zMultiple());
-    const items = this.selectItems();
-    if (this.zMultiple()) {
-      return provideLabelsForMultiselectMode(
-        selectedValues,
-        this.zMaxLabelCount(),
-        items,
-      );
-    }
-
-    return provideLabelForSingleSelectMode(
-      selectedValues[0] ?? '',
-      this.zLabel(),
-      items,
-    );
-  });
-
-  private onChange: OnChangeType = (_value: string | string[]) => {
-    // ControlValueAccessor onChange callback
-  };
-
-  private onTouched: OnTouchedType = () => {
-    // ControlValueAccessor onTouched callback
-  };
-
+  protected readonly selectedLabel = computed(
+    () => this.selectedOption()?.label ?? this.value(),
+  );
+  /** Aria drops values that match no option and reports it as a change. */
+  protected readonly selection = computed(() =>
+    this.selectedOption() ? [this.value()] : [],
+  );
   protected readonly classes = computed(() =>
-    mergeClasses(selectVariants(), this.class()),
+    mergeClasses('relative inline-block w-full', this.class()),
   );
-  protected readonly contentClasses = computed(() =>
-    mergeClasses(selectContentVariants()),
-  );
-  protected readonly triggerClasses = computed(() =>
-    mergeClasses(
-      selectTriggerVariants({
-        zSize: this.zSize(),
-      }),
-    ),
-  );
+  protected readonly positions: ConnectedPosition[] = [
+    {
+      originX: 'start',
+      originY: 'bottom',
+      overlayX: 'start',
+      overlayY: 'top',
+      offsetY: 4,
+    },
+    {
+      originX: 'start',
+      originY: 'top',
+      overlayX: 'start',
+      overlayY: 'bottom',
+      offsetY: -4,
+    },
+  ];
+
+  private readonly combobox = viewChild.required(Combobox);
+  private readonly listbox = viewChild(Listbox);
 
   constructor() {
-    effect(() => {
-      const normalizedValue = coerceSelectValue(
-        this.zValue(),
-        this.zMultiple(),
-      );
-      if (normalizedValue !== this.zValue()) {
-        this.zValue.set(normalizedValue);
-      }
-    });
-
-    // Use effect to handle dynamically added select items (e.g., from @for loops)
-    // This replaces ngAfterContentInit to ensure items added after initial render are properly initialized
-    effect(() => {
-      const items = this.selectItems();
-      const hostWidth = this.elementRef.nativeElement.offsetWidth || 0;
-
-      for (const item of items) {
-        item.setSelectHost({
-          selectedValue: () =>
-            coerceSelectValues(this.zValue(), this.zMultiple()),
-          selectItem: (value: string, label: string) =>
-            this.selectItem(value, label),
-        });
-        item.zSize.set(this.zSize());
-
-        if (hostWidth <= COMPACT_MODE_WIDTH_THRESHOLD) {
-          this.isCompact.set(true);
-          item.zMode.set('compact');
-        }
-      }
-    });
+    afterRenderEffect(() => this.listbox()?.scrollActiveItemIntoView());
   }
 
-  ngOnDestroy() {
-    this.destroyOverlay();
+  focus(options?: FocusOptions): void {
+    this.combobox().element.focus(options);
   }
 
-  onTriggerKeydown(event: Event) {
-    const {key} = event as KeyboardEvent;
-    switch (key) {
-      case 'Enter':
-      case ' ':
-      case 'ArrowDown':
-      case 'ArrowUp':
-        if (!this.isOpen()) {
-          this.open();
-        }
-        break;
-      case 'Escape':
-        if (this.isOpen()) {
-          this.close();
-          // The open dropdown consumed the Escape, so stop it from bubbling to
-          // the CDK keyboard dispatcher on <body> where a host dialog would
-          // otherwise treat it as its own Escape and close. When the select is
-          // already closed we deliberately let Escape propagate so it can close
-          // an enclosing dialog.
-          event.stopPropagation();
-        }
-        break;
-    }
-  }
-
-  onDropdownKeydown(e: Event) {
-    const {key} = e as KeyboardEvent;
-    const items = this.getSelectItems();
-    const navKey = key as KeyboardNavKey;
-
-    if (!NAVIGATION_KEYS.includes(navKey)) {
-      return;
-    }
-
-    e.preventDefault();
-
-    switch (navKey) {
-      case 'ArrowDown':
-        navigateItems(1, items, this.focusedIndex(), (idx) =>
-          focusItemAtIndex(items, idx, (i) => this.focusedIndex.set(i)),
-        );
-        break;
-      case 'ArrowUp':
-        navigateItems(-1, items, this.focusedIndex(), (idx) =>
-          focusItemAtIndex(items, idx, (i) => this.focusedIndex.set(i)),
-        );
-        break;
-      case 'Enter':
-      case ' ':
-        this.selectFocusedItem(items);
-        break;
-      case 'Escape':
-        this.close();
-        focusSelectButton(this.elementRef);
-        break;
-      case 'Home':
-        focusItemAtIndex(items, 0, (idx) => this.focusedIndex.set(idx));
-        break;
-      case 'End':
-        focusItemAtIndex(items, items.length - 1, (idx) =>
-          this.focusedIndex.set(idx),
-        );
-        break;
-    }
-  }
-
-  toggle() {
-    if (this.isDisabled()) {
-      return;
-    }
-
-    if (this.isOpen()) {
-      this.close();
-    } else {
-      this.open();
-    }
-  }
-
-  selectItem(value: string, label: string) {
-    // Only reject truly invalid values (undefined/null), but allow empty strings
-    // as they can be valid intentional values (e.g., "None" option)
-    if (value === undefined || value === null) {
-      logger.warn('Attempted to select item with invalid value:', {
-        value,
-        label,
-      });
-      return;
-    }
-
-    this.zValue.update((selectedValues) => {
-      if (this.zMultiple()) {
-        const currentValues = coerceSelectValues(selectedValues, true);
-        return currentValues.includes(value)
-          ? currentValues.filter((v) => v !== value)
-          : [...currentValues, value];
-      }
-
-      return value;
-    });
-    this.onChange(this.zValue());
-    this.zSelectionChange.emit(this.zValue());
-
-    if (this.zMultiple()) {
-      // in multiple mode it can happen that button changes size because of selection badges,
-      // which requires overlay position to update
-      this.updateOverlayPosition();
-    } else {
-      this.close();
-
-      // Return focus to the button once the closed state has rendered.
-      afterNextRender(() => focusSelectButton(this.elementRef), {
-        injector: this.injector,
-      });
-    }
-  }
-
-  private updateOverlayPosition(): void {
-    afterNextRender(() => this.overlayRef?.updatePosition(), {
-      injector: this.injector,
-    });
-  }
-
-  private open() {
-    if (this.isOpen()) {
-      return;
-    }
-
-    // Create overlay if it doesn't exist
-    if (!this.overlayRef) {
-      this.createOverlay();
-    }
-
-    if (!this.overlayRef) {
-      return;
-    }
-
-    const hostWidth = this.elementRef.nativeElement.offsetWidth || 0;
-
-    if (this.overlayRef.hasAttached()) {
-      this.overlayRef.detach();
-    }
-
-    this.portal = new TemplatePortal(
-      this.dropdownTemplate(),
-      this.viewContainerRef,
-    );
-
-    this.overlayRef.attach(this.portal);
-    this.overlayRef.updateSize({width: hostWidth});
-    this.isOpen.set(true);
-
-    determineOverlayWidthOnOpen({
-      injector: this.injector,
-      overlayRef: this.overlayRef,
-      portalWidth: hostWidth,
-      selectItems: this.selectItems(),
-      onReady: () => {
-        focusSelectDropdown(this.overlayRef);
-        this.focusSelectedItem();
-      },
-    });
-  }
-
-  private close() {
-    if (this.overlayRef?.hasAttached()) {
-      this.overlayRef.detach();
-    }
-    this.isOpen.set(false);
-    this.focusedIndex.set(-1);
-    this.onTouched();
-  }
-
-  private createOverlay() {
-    if (this.overlayRef) {
-      return;
-    } // Already created
-
-    if (isPlatformBrowser(this.platformId)) {
-      try {
-        const positionStrategy = this.overlayPositionBuilder
-          .flexibleConnectedTo(this.elementRef)
-          .withPositions([
-            {
-              originX: 'center',
-              originY: 'bottom',
-              overlayX: 'center',
-              overlayY: 'top',
-              offsetY: 4,
-            },
-            {
-              originX: 'center',
-              originY: 'top',
-              overlayX: 'center',
-              overlayY: 'bottom',
-              offsetY: -4,
-            },
-          ])
-          .withPush(false);
-
-        const elementWidth = this.elementRef.nativeElement.offsetWidth || 200;
-
-        this.overlayRef = this.overlay.create({
-          positionStrategy,
-          hasBackdrop: false,
-          scrollStrategy: this.overlay.scrollStrategies.reposition(),
-          width: elementWidth,
-          maxHeight: 384, // max-h-96 equivalent
-        });
-        this.overlayRef
-          .outsidePointerEvents()
-          .pipe(
-            filter((event) => {
-              const target = event.target;
-              if (!(target instanceof Node)) return true;
-              return !this.elementRef.nativeElement.contains(target);
-            }),
-            takeUntilDestroyed(this.destroyRef),
-          )
-          .subscribe(() => {
-            this.isFocus.set(false);
-            this.close();
-          });
-      } catch (error) {
-        logger.error('Error creating overlay:', error);
-      }
-    }
-  }
-
-  private destroyOverlay() {
-    if (this.overlayRef) {
-      this.overlayRef.dispose();
-      this.overlayRef = undefined;
-    }
-  }
-
-  private getSelectItems(): HTMLElement[] {
-    if (!this.overlayRef?.hasAttached()) {
-      return [];
-    }
-    const dropdownElement = this.overlayRef.overlayElement;
-    return Array.from(
-      dropdownElement.querySelectorAll<HTMLElement>(
-        'z-select-item, [z-select-item]',
-      ),
-    ).filter((item) => item.dataset['disabled'] === undefined);
-  }
-
-  private selectFocusedItem(items: HTMLElement[]) {
-    const item = selectFocusedItem(items, this.focusedIndex());
-    if (!item) {
-      return;
-    }
-    const value = item.getAttribute('value');
-    const label = item.textContent?.trim() ?? '';
-
-    if (value === null || value === undefined) {
-      logger.warn('No value attribute found on selected item:', item);
-      return;
-    }
-
-    this.selectItem(value, label);
-  }
-
-  private updateItemFocus(items: HTMLElement[], focusedIndex: number) {
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (index === focusedIndex) {
-        item.focus();
-        item.setAttribute('aria-selected', 'true');
-        item.setAttribute('data-selected', 'true');
-      } else {
-        item.removeAttribute('aria-selected');
-        item.removeAttribute('data-selected');
-      }
-    }
-  }
-
-  private focusSelectedItem() {
-    const items = this.getSelectItems();
-    if (items.length === 0) {
-      return;
-    }
-
-    // Find the index of the currently selected item
-    const currentValue = this.zValue();
-    let selectedValue: string | undefined;
-    if (Array.isArray(currentValue) && currentValue.length) {
-      [selectedValue] = currentValue;
-    } else if (
-      typeof currentValue === 'string' &&
-      (!this.zMultiple() || currentValue)
-    ) {
-      selectedValue = currentValue;
-    }
-
-    let selectedIndex = selectedValue
-      ? items.findIndex((item) => item.getAttribute('value') === selectedValue)
-      : -1;
-
-    // If no item is selected, focus the first item
-    if (selectedIndex === -1) {
-      selectedIndex = 0;
-    }
-
-    this.focusedIndex.set(selectedIndex);
-    this.updateItemFocus(items, selectedIndex);
-  }
-
-  // ControlValueAccessor implementation
-  writeValue(value: string | string[] | null): void {
-    this.zValue.set(coerceSelectValue(value, this.zMultiple()));
-  }
-
-  registerOnChange(fn: (value: string | string[]) => void): void {
-    this.onChange = fn;
-  }
-
-  registerOnTouched(fn: () => void): void {
-    this.onTouched = fn;
-  }
-
-  setDisabledState(isDisabled: boolean): void {
-    this.cvaDisabled.set(isDisabled);
+  /** Aria reports an empty selection when the current option is picked again. */
+  protected select([value]: string[]): void {
+    if (value !== undefined) this.value.set(value);
+    this.expanded.set(false);
   }
 }

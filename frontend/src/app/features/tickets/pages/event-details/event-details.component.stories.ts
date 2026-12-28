@@ -103,7 +103,6 @@ function buildEvent(overrides: Partial<EventDetail> = {}): EventDetail {
       email: 'hello@voidcollective.test',
       contactInfo: 'Signal-only contact hours: Tuesdays and Thursdays.',
     },
-    guestCount: 0,
     ...overrides,
   } satisfies EventDetail;
 }

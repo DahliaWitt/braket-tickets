@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 
 /**
  * Shared validators for the Stripe webhook claim state machine.
@@ -17,20 +18,17 @@ import {v} from 'convex/values';
  *   (none) → pending → completed
  *                    → failed
  */
-export const webhookClaimStatusValidator = v.union(
-  v.literal('pending'),
-  v.literal('completed'),
-  v.literal('failed'),
+export const webhookClaimStatusValidator = literals(
+  'pending',
+  'completed',
+  'failed',
 );
 
 /**
  * Outcome passed to `finalizeWebhookEvent`. A transient handler error does
  * NOT use `failed` — see `releaseStripeWebhookClaim` for the retry path.
  */
-export const webhookOutcomeValidator = v.union(
-  v.literal('completed'),
-  v.literal('failed'),
-);
+export const webhookOutcomeValidator = literals('completed', 'failed');
 
 /**
  * Bounded failure-reason enum. Keeping this a union (not free-text) lets
@@ -44,20 +42,20 @@ export const webhookOutcomeValidator = v.union(
  * pre-wrapped optional — matches `lib/validators/events.ts` and
  * `lib/validators/communities.ts`.
  */
-export const webhookFailureReasonValueValidator = v.union(
+export const webhookFailureReasonValueValidator = literals(
   /** Row sat in `pending` past `REAPER_FAILURE_TIMEOUT_MS`. */
-  v.literal('stale_timeout'),
+  'stale_timeout',
   /**
    * Event payload referenced an order that no longer exists or never did,
    * or could not be linked to one (missing metadata / no PaymentIntent).
    * Terminal because retrying will never produce the order.
    */
-  v.literal('order_not_found'),
+  'order_not_found',
   /**
    * Event referenced an order already bound to a different Stripe Checkout
    * Session. Terminal because retrying will not change the bound session.
    */
-  v.literal('session_mismatch'),
+  'session_mismatch',
 );
 
 export const webhookFailureReasonValidator = v.optional(
@@ -78,16 +76,12 @@ export const claimDispositionValidator = v.union(
      * `reclaimed_stale`: a previous attempt left the row pending past
      * `STALE_CLAIM_THRESHOLD_MS` and this invocation is taking over.
      */
-    mode: v.union(v.literal('fresh'), v.literal('reclaimed_stale')),
+    mode: literals('fresh', 'reclaimed_stale'),
     attempts: v.number(),
   }),
   v.object({
     disposition: v.literal('skip'),
-    reason: v.union(
-      v.literal('already_completed'),
-      v.literal('already_failed'),
-      v.literal('in_flight'),
-    ),
+    reason: literals('already_completed', 'already_failed', 'in_flight'),
     existingClaimId: v.id('stripe_webhook_events'),
   }),
 );

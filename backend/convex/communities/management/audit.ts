@@ -1,5 +1,8 @@
 import {v} from 'convex/values';
-import {paginationOptsValidator} from 'convex/server';
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from 'convex/server';
 import {internal} from '../../_generated/api';
 import {internalMutation, query} from '../../_generated/server';
 import {
@@ -7,8 +10,8 @@ import {
   adminAuditActionValidator,
   adminAuditCheckInActionValidator,
 } from '../../lib/admin_audit_actions';
-import {cleanupOldAuditLogsState} from './_impl/cleanup';
 import {
+  deleteExpiredAuditLogBatch,
   listAuditLogs as listAuditLogsImpl,
   logAdminAccess as logAdminAccessImpl,
   recordCheckInLog as recordCheckInLogImpl,
@@ -87,7 +90,7 @@ export const cleanupOldAuditLogs = internalMutation({
   },
   returns: v.number(),
   handler: async (ctx, args) => {
-    const result = await cleanupOldAuditLogsState(ctx, args.cutoffTimestamp);
+    const result = await deleteExpiredAuditLogBatch(ctx, args.cutoffTimestamp);
     if (result.shouldContinue) {
       await ctx.scheduler.runAfter(
         0,
@@ -118,35 +121,23 @@ export const listAuditLogs = query({
     sinceTimestamp: v.optional(v.number()),
     paginationOpts: paginationOptsValidator,
   },
-  returns: v.object({
-    page: v.array(
-      v.object({
-        _id: v.id('adminAuditLogs'),
-        _creationTime: v.number(),
-        action: adminAuditActionValidator,
-        adminName: v.string(),
-        eventName: v.optional(v.string()),
-        deletedEventName: v.optional(v.string()),
-        applicationUserName: v.optional(v.string()),
-        targetUserName: v.optional(v.string()),
-        magicLinkLabel: v.optional(v.string()),
-        trustLinkLabel: v.optional(v.string()),
-        reason: v.optional(v.string()),
-        source: v.optional(v.string()),
-        eventId: v.optional(v.id('events')),
-        applicationId: v.optional(v.id('applications')),
-      }),
-    ),
-    isDone: v.boolean(),
-    continueCursor: v.string(),
-    splitCursor: v.optional(v.union(v.string(), v.null())),
-    pageStatus: v.optional(
-      v.union(
-        v.literal('SplitRecommended'),
-        v.literal('SplitRequired'),
-        v.null(),
-      ),
-    ),
-  }),
+  returns: paginationResultValidator(
+    v.object({
+      _id: v.id('adminAuditLogs'),
+      _creationTime: v.number(),
+      action: adminAuditActionValidator,
+      adminName: v.string(),
+      eventName: v.optional(v.string()),
+      deletedEventName: v.optional(v.string()),
+      applicationUserName: v.optional(v.string()),
+      targetUserName: v.optional(v.string()),
+      magicLinkLabel: v.optional(v.string()),
+      trustLinkLabel: v.optional(v.string()),
+      reason: v.optional(v.string()),
+      source: v.optional(v.string()),
+      eventId: v.optional(v.id('events')),
+      applicationId: v.optional(v.id('applications')),
+    }),
+  ),
   handler: listAuditLogsImpl,
 });

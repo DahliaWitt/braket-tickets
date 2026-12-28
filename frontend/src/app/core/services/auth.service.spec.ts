@@ -20,7 +20,7 @@ import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 import {AUTH_SETTLE_TIMEOUT_MS} from './auth.service.helpers';
 import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 
 const authClient = {
   signIn: {
@@ -83,7 +83,6 @@ describe('AuthService', () => {
     routerState: typeof routerState;
     currentNavigation: () => null;
   };
-  let toastSpy: {error: Mock; success: Mock};
   let convexClientMock: MockConvexClient;
   let mutationMock: ReturnType<typeof vi.fn>;
   const userSignal = signal<UserModel | null>(null);
@@ -194,7 +193,7 @@ describe('AuthService', () => {
       navigateByUrl: vi.fn().mockResolvedValue(true),
       url: '/',
     };
-    toastSpy = {error: vi.fn(), success: vi.fn()};
+    vi.spyOn(toast, 'error').mockClear();
 
     convexClientMock = createMockConvexClient();
     mutationMock = vi.fn().mockResolvedValue({
@@ -209,7 +208,6 @@ describe('AuthService', () => {
         {provide: Router, useValue: routerSpy},
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AUTH_CLIENT, useValue: authClient as unknown as AuthClient},
-        {provide: BraToastService, useValue: toastSpy},
       ],
     });
 
@@ -756,7 +754,6 @@ describe('AuthService', () => {
           {provide: Router, useValue: routerSpy},
           {provide: CONVEX, useValue: convexClientMock},
           {provide: AUTH_CLIENT, useValue: authClient as unknown as AuthClient},
-          {provide: BraToastService, useValue: toastSpy},
         ],
       });
       const created = TestBed.inject(AuthService);
@@ -1551,7 +1548,7 @@ describe('AuthService', () => {
       await settleAndFlush();
 
       expect(routerSpy.navigateByUrl).not.toHaveBeenCalled();
-      expect(toastSpy.error).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
     });
 
     it('redirects to login and toasts when the session turned out stale', async () => {
@@ -1568,7 +1565,7 @@ describe('AuthService', () => {
           replaceUrl: true,
         });
       });
-      expect(toastSpy.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/session expired/i),
       );
     });
@@ -1611,7 +1608,7 @@ describe('AuthService', () => {
         expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/', {
           replaceUrl: true,
         });
-        expect(toastSpy.error).toHaveBeenCalledWith(
+        expect(toast.error).toHaveBeenCalledWith(
           expect.stringMatching(/could not confirm your session/i),
         );
       } finally {
@@ -1702,7 +1699,6 @@ describe('AuthService', () => {
           AuthService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: Router, useValue: routerSpy},
-          {provide: BraToastService, useValue: toastSpy},
           {
             provide: AUTH_CLIENT,
             useValue: authClient as unknown as AuthClient,
@@ -1787,7 +1783,6 @@ describe('AuthService', () => {
           AuthService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: Router, useValue: routerSpy},
-          {provide: BraToastService, useValue: toastSpy},
           {
             provide: AUTH_CLIENT,
             useValue: authClient as unknown as AuthClient,

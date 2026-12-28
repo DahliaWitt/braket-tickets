@@ -1,83 +1,43 @@
 import type {Meta, StoryObj} from '@storybook/angular-vite';
-import {argsToTemplate} from '@storybook/angular-vite';
 
-import {ZardTabGroupComponent, ZardTabComponent} from './tabs.component';
+import {ZardTabs} from './tabs.directive';
 
-const meta: Meta<ZardTabGroupComponent> = {
+const meta: Meta = {
   title: 'Braket/Primitives/Tabs',
-  component: ZardTabGroupComponent,
   tags: ['autodocs'],
   parameters: {
     docs: {
       description: {
         component:
-          'Use z-tab-group for standard panels. Use zTabList and zTabTrigger when the page controls panel rendering.',
+          'Angular Aria tabs with Braket focus styling. Import ZardTabs and use the ngTabs, ngTabList, ngTab, ngTabPanel and ngTabContent directives. Set preserveContent on a panel to keep it mounted after its first visit.',
       },
     },
   },
-  argTypes: {
-    zStyle: {
-      control: 'select',
-      options: ['underline', 'pill'],
-      description: 'Visual treatment for the tab list and active tab.',
-    },
-    activeIndex: {
-      control: {type: 'number', min: 0, max: 2, step: 1},
-      description: 'Zero-based active tab index.',
-    },
-  },
-  args: {
-    ariaLabel: 'Account settings',
-    zStyle: 'underline',
-    activeIndex: 0,
-  },
-  render: (args) => ({
-    props: args,
+  render: () => ({
+    moduleMetadata: {imports: [...ZardTabs]},
+    props: {selected: 'account'},
     template: `
-      <z-tab-group ${argsToTemplate(args)}>
-        <z-tab label="Account">Account settings and preferences.</z-tab>
-        <z-tab label="Security">Password and two-factor authentication.</z-tab>
-        <z-tab label="Notifications">Email and push notification preferences.</z-tab>
-      </z-tab-group>
+      <div ngTabs>
+        <div ngTabList [(selectedTab)]="selected" aria-label="Account settings" class="flex border-b border-border">
+          @for (tab of ['account', 'security', 'notifications']; track tab) {
+            <button
+              type="button"
+              ngTab
+              [value]="tab"
+              class="border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+            >{{ tab }}</button>
+          }
+        </div>
+        @for (tab of ['account', 'security', 'notifications']; track tab) {
+          <div ngTabPanel [value]="tab" class="pt-4">
+            <ng-template ngTabContent>{{ tab }} settings</ng-template>
+          </div>
+        }
+      </div>
     `,
-    moduleMetadata: {imports: [ZardTabGroupComponent, ZardTabComponent]},
   }),
 };
 
 export default meta;
-type Story = StoryObj<ZardTabGroupComponent>;
 
-export const Underline: Story = {
-  args: {zStyle: 'underline', activeIndex: 0},
-  parameters: {
-    docs: {
-      description: {
-        story:
-          'Library reference for underline tabs in account-style settings surfaces.',
-      },
-    },
-  },
-};
-
-export const Pill: Story = {
-  args: {ariaLabel: 'Event sections', zStyle: 'pill', activeIndex: 0},
-  render: (args) => ({
-    props: args,
-    template: `
-      <z-tab-group ${argsToTemplate(args)}>
-        <z-tab label="Overview">Event overview and statistics.</z-tab>
-        <z-tab label="Tickets">Ticket tiers and pricing.</z-tab>
-        <z-tab label="Guests">Guest list and check-in.</z-tab>
-      </z-tab-group>
-    `,
-    moduleMetadata: {imports: [ZardTabGroupComponent, ZardTabComponent]},
-  }),
-  parameters: {
-    docs: {
-      description: {
-        story:
-          'Library reference for pill tabs in compact event-management groupings.',
-      },
-    },
-  },
-};
+export const Underline: StoryObj = {};

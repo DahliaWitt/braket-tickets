@@ -74,11 +74,11 @@ export class VettingQuestionsEditorComponentHarness extends ComponentHarness {
     return select.getSelectedText();
   }
 
-  async selectQuestionTypeByValue(index: number, value: string): Promise<void> {
+  async selectQuestionType(index: number, label: string): Promise<void> {
     const selects = await this.getTypeSelects();
     const select = selects[index];
     if (!select) throw new Error(`Question type select ${index} not found`);
-    await select.selectOptionByValue(value);
+    await select.selectOption(label);
   }
 
   async clickRemoveQuestion(index: number): Promise<void> {

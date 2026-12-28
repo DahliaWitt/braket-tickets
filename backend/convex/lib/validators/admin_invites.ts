@@ -1,4 +1,5 @@
-import {v, type Infer} from 'convex/values';
+import type {Infer} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import type {AssertEqual} from '../type_utils';
 
 export const ADMIN_INVITE_STATUSES = [
@@ -6,13 +7,9 @@ export const ADMIN_INVITE_STATUSES = [
   'redeemed',
   'cancelled',
 ] as const;
-export type AdminInviteStatus = typeof ADMIN_INVITE_STATUSES[number];
+export type AdminInviteStatus = (typeof ADMIN_INVITE_STATUSES)[number];
 
-export const adminInviteStatusValidator = v.union(
-  v.literal(ADMIN_INVITE_STATUSES[0]),
-  v.literal(ADMIN_INVITE_STATUSES[1]),
-  v.literal(ADMIN_INVITE_STATUSES[2]),
-);
+export const adminInviteStatusValidator = literals(...ADMIN_INVITE_STATUSES);
 
 const _adminInviteStatusValidatorMatchesType: AssertEqual<
   Infer<typeof adminInviteStatusValidator>,
