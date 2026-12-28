@@ -1206,6 +1206,8 @@ const schemaTables = {
     status: marketingEmailStatusValidator,
     schedulerJobId: v.optional(v.id('_scheduled_functions')),
     recipientCount: v.optional(v.number()), // set at send time only
+    failedBatchCount: v.optional(v.number()),
+    lastFailureError: v.optional(v.string()),
     sentAt: v.optional(v.number()),
     audienceScope: v.optional(audienceScopeValidator),
   })
@@ -1243,6 +1245,10 @@ const schemaTables = {
     vettedViaOrganizerIds: v.optional(v.array(v.id('organizers'))),
   })
     .index('by_eventMarketingEmail', ['eventMarketingEmailId'])
+    .index('by_eventMarketingEmail_and_recipient', [
+      'eventMarketingEmailId',
+      'recipient',
+    ])
     .index('by_open_token', ['openToken'])
     .index('by_open_tokenDigest', ['openTokenDigest'])
     .index('by_click_token', ['clickToken'])

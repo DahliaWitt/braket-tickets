@@ -122,4 +122,27 @@ export class AdminApplicationsTableHarness extends ComponentHarness {
     const el = await this.getNoResultsEl();
     return el ? (await el.text()).trim() : '';
   }
+
+  private getLoadMoreButtonEl = this.locatorForOptional(
+    '[data-testid="load-more-applications"]',
+  );
+  async hasLoadMoreButton(): Promise<boolean> {
+    return (await this.getLoadMoreButtonEl()) !== null;
+  }
+  async clickLoadMore(): Promise<void> {
+    const button = await this.getLoadMoreButtonEl();
+    if (!button) throw new Error('Load more applications button not found');
+    await button.click();
+  }
+
+  private getSearchCappedNoticeEl = this.locatorForOptional(
+    '[data-testid="search-capped-notice"]',
+  );
+  async hasSearchCappedNotice(): Promise<boolean> {
+    return (await this.getSearchCappedNoticeEl()) !== null;
+  }
+  async getSearchCappedNoticeText(): Promise<string> {
+    const el = await this.getSearchCappedNoticeEl();
+    return el ? (await el.text()).trim() : '';
+  }
 }

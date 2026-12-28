@@ -45,6 +45,7 @@ export const convexTest = (): ConvexTestInstance => {
   resendTest.register(t);
   workpoolTest.register(t, 'payoutPool');
   workpoolTest.register(t, 'stripePool');
+  workpoolTest.register(t, 'announcementPool');
   shardedCounterTest.register(t);
   authzTest.register(t, 'authz');
   registerEvents(t, 'auditLog');

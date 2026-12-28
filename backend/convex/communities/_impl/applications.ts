@@ -1,6 +1,8 @@
 import {type Infer} from 'convex/values';
-import type {Id} from '../../_generated/dataModel';
+import type {PaginationOptions, PaginationResult} from 'convex/server';
+import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
+import {batchGetUsers} from '../../lib/batch_utils';
 import {guardEmailDedup} from '../../lib/email_dedup';
 import {getAuthUserId, requireUser} from '../../lib/auth_identity';
 import {
@@ -39,15 +41,15 @@ import {ensureApprovedMarketingPreference} from '../../lib/marketing_emails/pref
 import {
   buildApplicationListRows,
   getLatestApplicationForOrganizer,
-  listApplicationsAcrossOrganizers,
-  listApplicationsForOrganizer,
   mapApplicationsWithOrganizers,
 } from '../../lib/applications/read_models';
 import {
+  applicationsByUserAndOrganizerQuery,
   applicationsByUserAndOrganizerStatusQuery,
   applicationsByUserQuery,
   applicationsByUserStatusQuery,
 } from '../../lib/applications/loaders';
+import {APPLICATION_STATUSES} from '@shared/domain/application-status';
 import {
   applicationAnswersValidator,
   type ApplicationStatus,
@@ -55,9 +57,19 @@ import {
 import {throwConflict, throwNotFound} from '../../lib/errors';
 
 type AuthCtx = Parameters<typeof getAuthUserId>[0];
-type ApplicationListDoc = Parameters<
-  typeof buildApplicationListRows
->[1][number];
+
+const EMPTY_APPLICATIONS_PAGE = {
+  page: [],
+  isDone: true,
+  continueCursor: '',
+};
+
+const GLOBAL_APPLICATION_SEARCH_CANDIDATE_LIMIT = 200;
+const APPLICATION_EXACT_SCAN_LIMIT = 500;
+const APPLICATION_SEARCH_USER_BATCH_SIZE = 50;
+const DEFAULT_APPLICATION_SEARCH_LIMIT = 50;
+const MAX_APPLICATION_SEARCH_LIMIT = 100;
+const MAX_APPLICATIONS_PER_USER_SCAN = 50;
 
 async function requireApplicationAdmin(
   ctx: AuthCtx,
@@ -422,51 +434,461 @@ export async function reinstateApplication(
   return null;
 }
 
+async function paginateSingleOrganizerApplications(
+  ctx: QueryCtx,
+  organizerId: Id<'organizers'>,
+  args: {
+    paginationOpts: PaginationOptions;
+    status?: ApplicationStatus;
+    excludeStatus?: ApplicationStatus;
+  },
+): Promise<PaginationResult<Doc<'applications'>>> {
+  if (args.status !== undefined) {
+    return await ctx.db
+      .query('applications')
+      .withIndex('by_organizer_status', (query) =>
+        query.eq('organizerId', organizerId).eq('status', args.status!),
+      )
+      .order('desc')
+      .paginate(args.paginationOpts);
+  }
+  if (args.excludeStatus !== undefined) {
+    // Native `.paginate()` is required so Convex pins page boundaries in live
+    // queries (`onPaginatedUpdate_experimental`). `by_organizer_and_creation`
+    // scopes reads to one community, and excluding `'pending'` is
+    // high-selectivity (~95%+) because pending apps are a small transient queue.
+    return await ctx.db
+      .query('applications')
+      .withIndex('by_organizer_and_creation', (query) =>
+        query.eq('organizerId', organizerId),
+      )
+      .order('desc')
+      // eslint-disable-next-line @convex-dev/no-filter-in-query -- Native paginate pins live page ends; single-organizer index range with high-selectivity exclusion.
+      .filter((query) => query.neq(query.field('status'), args.excludeStatus!))
+      .paginate(args.paginationOpts);
+  }
+  return await ctx.db
+    .query('applications')
+    .withIndex('by_organizer_and_creation', (query) =>
+      query.eq('organizerId', organizerId),
+    )
+    .order('desc')
+    .paginate(args.paginationOpts);
+}
+
+async function resolveAdminApplicationScope(
+  ctx: QueryCtx,
+  organizerId?: Id<'organizers'>,
+): Promise<
+  | {allowed: false}
+  | {allowed: true; isRoot: boolean; communityIds: Id<'organizers'>[]}
+> {
+  const userId = await getAuthUserId(ctx);
+  if (!userId) return {allowed: false};
+
+  const isRoot = await isPlatformAdmin(ctx, userId);
+  if (isRoot) {
+    return {allowed: true, isRoot: true, communityIds: []};
+  }
+
+  const communityIds = await getUserCommunities(ctx, userId);
+  if (communityIds.length === 0) return {allowed: false};
+  if (organizerId && !communityIds.includes(organizerId)) {
+    return {allowed: false};
+  }
+  return {allowed: true, isRoot: false, communityIds};
+}
+
 export async function listApplications(
   ctx: QueryCtx,
   args: {
+    paginationOpts: PaginationOptions;
     status?: ApplicationStatus;
+    excludeStatus?: ApplicationStatus;
     organizerId?: Id<'organizers'>;
   },
 ) {
-  const userId = await getAuthUserId(ctx);
-  if (!userId) return [];
+  const scope = await resolveAdminApplicationScope(ctx, args.organizerId);
+  if (!scope.allowed) return EMPTY_APPLICATIONS_PAGE;
 
-  let apps: ApplicationListDoc[];
+  if (args.paginationOpts.numItems <= 0) {
+    return {
+      page: [],
+      isDone: false,
+      continueCursor: args.paginationOpts.cursor ?? '',
+    };
+  }
 
-  if (await isPlatformAdmin(ctx, userId)) {
-    if (args.organizerId) {
-      apps = await listApplicationsForOrganizer(ctx, {
-        organizerId: args.organizerId,
-        status: args.status,
-      });
+  if (args.status !== undefined && args.status === args.excludeStatus) {
+    return EMPTY_APPLICATIONS_PAGE;
+  }
+
+  let result: PaginationResult<Doc<'applications'>>;
+  const singleOrganizerId =
+    args.organizerId ??
+    (!scope.isRoot && scope.communityIds.length === 1
+      ? scope.communityIds[0]
+      : undefined);
+
+  if (singleOrganizerId) {
+    result = await paginateSingleOrganizerApplications(ctx, singleOrganizerId, {
+      paginationOpts: args.paginationOpts,
+      status: args.status,
+      excludeStatus: args.excludeStatus,
+    });
+  } else if (scope.isRoot) {
+    if (args.status !== undefined) {
+      result = await ctx.db
+        .query('applications')
+        .withIndex('by_status', (query) => query.eq('status', args.status!))
+        .order('desc')
+        .paginate(args.paginationOpts);
+    } else if (args.excludeStatus !== undefined) {
+      result = await ctx.db
+        .query('applications')
+        .order('desc')
+        // eslint-disable-next-line @convex-dev/no-filter-in-query -- Native paginate pins live page ends for unscoped root history listing.
+        .filter((query) =>
+          query.neq(query.field('status'), args.excludeStatus!),
+        )
+        .paginate(args.paginationOpts);
     } else {
-      const q = ctx.db.query('applications');
-      if (args.status) {
-        apps = await q
-          .withIndex('by_status', (qi) => qi.eq('status', args.status!))
-          .take(500);
-      } else {
-        apps = await q.order('desc').take(500);
-      }
+      result = await ctx.db
+        .query('applications')
+        .order('desc')
+        .paginate(args.paginationOpts);
     }
   } else {
-    const communityIds = await getUserCommunities(ctx, userId);
-    if (communityIds.length === 0) return [];
+    // Unscoped multi-community admin (rare: UI always passes organizerId).
+    const baseQuery =
+      args.status !== undefined
+        ? ctx.db
+            .query('applications')
+            .withIndex('by_status', (query) => query.eq('status', args.status!))
+        : ctx.db.query('applications');
+    result = await baseQuery
+      .order('desc')
+      // eslint-disable-next-line @convex-dev/no-filter-in-query -- Native paginate pins live page ends across a multi-community admin's managed communities.
+      .filter((query) => {
+        const orgPredicate = query.or(
+          ...scope.communityIds.map((orgId) =>
+            query.eq(query.field('organizerId'), orgId),
+          ),
+        );
+        if (args.excludeStatus !== undefined && args.status === undefined) {
+          return query.and(
+            orgPredicate,
+            query.neq(query.field('status'), args.excludeStatus),
+          );
+        }
+        return orgPredicate;
+      })
+      .paginate(args.paginationOpts);
+  }
 
-    if (args.organizerId) {
-      if (!communityIds.includes(args.organizerId)) return [];
-      apps = await listApplicationsForOrganizer(ctx, {
-        organizerId: args.organizerId,
-        status: args.status,
-      });
-    } else {
-      apps = await listApplicationsAcrossOrganizers(ctx, {
-        organizerIds: communityIds,
-        status: args.status,
-      });
+  return {
+    ...result,
+    page: await buildApplicationListRows(ctx, result.page),
+  };
+}
+
+function nextLexicographicPrefix(prefix: string): string | null {
+  if (prefix.length === 0) return null;
+  const lastCode = prefix.charCodeAt(prefix.length - 1);
+  if (lastCode === 0xffff) return null;
+  return prefix.slice(0, -1) + String.fromCharCode(lastCode + 1);
+}
+
+async function tryLoadAllTabApplicationsBounded(
+  ctx: QueryCtx,
+  args: {
+    singleOrganizerId?: Id<'organizers'>;
+    isRoot: boolean;
+    communityIds: ReadonlyArray<Id<'organizers'>>;
+    statuses?: ReadonlyArray<ApplicationStatus>;
+  },
+): Promise<Doc<'applications'>[] | null> {
+  const cap = APPLICATION_EXACT_SCAN_LIMIT + 1;
+  const targetStatuses = args.statuses;
+
+  if (args.singleOrganizerId) {
+    const orgId = args.singleOrganizerId;
+    const chunks = targetStatuses
+      ? await Promise.all(
+          targetStatuses.map((status) =>
+            ctx.db
+              .query('applications')
+              .withIndex('by_organizer_status', (query) =>
+                query.eq('organizerId', orgId).eq('status', status),
+              )
+              .order('desc')
+              .take(cap),
+          ),
+        )
+      : [
+          await ctx.db
+            .query('applications')
+            .withIndex('by_organizer_and_creation', (query) =>
+              query.eq('organizerId', orgId),
+            )
+            .order('desc')
+            .take(cap),
+        ];
+    const combined = chunks.flat();
+    return combined.length <= APPLICATION_EXACT_SCAN_LIMIT ? combined : null;
+  }
+
+  if (args.isRoot) {
+    const chunks = targetStatuses
+      ? await Promise.all(
+          targetStatuses.map((status) =>
+            ctx.db
+              .query('applications')
+              .withIndex('by_status', (query) => query.eq('status', status))
+              .order('desc')
+              .take(cap),
+          ),
+        )
+      : [await ctx.db.query('applications').order('desc').take(cap)];
+    const combined = chunks.flat();
+    return combined.length <= APPLICATION_EXACT_SCAN_LIMIT ? combined : null;
+  }
+
+  const queries = args.communityIds.flatMap((orgId) =>
+    targetStatuses
+      ? targetStatuses.map((status) =>
+          ctx.db
+            .query('applications')
+            .withIndex('by_organizer_status', (query) =>
+              query.eq('organizerId', orgId).eq('status', status),
+            )
+            .order('desc')
+            .take(cap),
+        )
+      : [
+          ctx.db
+            .query('applications')
+            .withIndex('by_organizer_and_creation', (query) =>
+              query.eq('organizerId', orgId),
+            )
+            .order('desc')
+            .take(cap),
+        ],
+  );
+  const chunks = await Promise.all(queries);
+  const combined = chunks.flat();
+  return combined.length <= APPLICATION_EXACT_SCAN_LIMIT ? combined : null;
+}
+
+/**
+ * Searches all applications in an admin's current tab (pending or history) by
+ * applicant name or email without requiring manual "load more" clicks.
+ *
+ * Tabs with at most `APPLICATION_EXACT_SCAN_LIMIT` (500) rows run an exact
+ * case-insensitive substring scan over every applicant's name and email, so
+ * partial matches are never missed and `searchCapped` is true only when matches
+ * exceed `limit`.
+ *
+ * Above 500 rows, falls back to indexed lookup (exact email, full-text name,
+ * and email prefix) and always sets `searchCapped: true` so the admin is warned
+ * whenever arbitrary substring matches could have been missed.
+ */
+export async function searchApplications(
+  ctx: QueryCtx,
+  args: {
+    searchTerm: string;
+    status?: ApplicationStatus;
+    excludeStatus?: ApplicationStatus;
+    organizerId?: Id<'organizers'>;
+    limit?: number;
+  },
+) {
+  const scope = await resolveAdminApplicationScope(ctx, args.organizerId);
+  if (!scope.allowed) {
+    return {results: [], searchCapped: false};
+  }
+
+  const trimmedTerm = args.searchTerm.trim();
+  if (!trimmedTerm) {
+    return {results: [], searchCapped: false};
+  }
+
+  if (args.status !== undefined && args.status === args.excludeStatus) {
+    return {results: [], searchCapped: false};
+  }
+
+  const scopedLimit = Math.max(
+    1,
+    Math.min(
+      args.limit ?? DEFAULT_APPLICATION_SEARCH_LIMIT,
+      MAX_APPLICATION_SEARCH_LIMIT,
+    ),
+  );
+  const singleOrganizerId =
+    args.organizerId ??
+    (!scope.isRoot && scope.communityIds.length === 1
+      ? scope.communityIds[0]
+      : undefined);
+  const allowedOrgSet =
+    !scope.isRoot && !singleOrganizerId ? new Set(scope.communityIds) : null;
+  const statuses: ReadonlyArray<ApplicationStatus> | undefined =
+    args.status !== undefined
+      ? [args.status]
+      : args.excludeStatus !== undefined
+        ? APPLICATION_STATUSES.filter((status) => status !== args.excludeStatus)
+        : undefined;
+
+  const lowerTerm = trimmedTerm.toLowerCase();
+
+  // Exact tab scan first whenever the tab has <= 500 rows, guaranteeing every
+  // name or email substring match is found without relying on prefix/token indexes.
+  const allTabApps = await tryLoadAllTabApplicationsBounded(ctx, {
+    singleOrganizerId,
+    isRoot: scope.isRoot,
+    communityIds: scope.communityIds,
+    statuses,
+  });
+  if (allTabApps !== null) {
+    const userMap = await batchGetUsers(
+      ctx,
+      allTabApps.map((app) => app.userId),
+    );
+    const exactMatches = allTabApps
+      .filter((app) => {
+        const user = userMap.get(app.userId);
+        const name = user?.name?.toLowerCase() ?? '';
+        const email = user?.email?.toLowerCase() ?? '';
+        return name.includes(lowerTerm) || email.includes(lowerTerm);
+      })
+      .sort((left, right) => right._creationTime - left._creationTime);
+
+    return {
+      results: await buildApplicationListRows(
+        ctx,
+        exactMatches.slice(0, scopedLimit),
+      ),
+      searchCapped: exactMatches.length > scopedLimit,
+    };
+  }
+
+  // Tab exceeds 500 rows: use indexed lookup (exact email, full-text name,
+  // email prefix) and report `searchCapped: true` because mid-string substrings
+  // cannot be checked exhaustively without scanning every row.
+  const emailPrefixEnd = nextLexicographicPrefix(lowerTerm);
+
+  const [exactEmailMatches, nameCandidates, emailPrefixCandidates] =
+    await Promise.all([
+      ctx.db
+        .query('users')
+        .withIndex('email', (query) => query.eq('email', lowerTerm))
+        .take(10),
+      ctx.db
+        .query('users')
+        .withSearchIndex('search_name_email', (query) =>
+          query.search('name', trimmedTerm),
+        )
+        .take(GLOBAL_APPLICATION_SEARCH_CANDIDATE_LIMIT + 1),
+      emailPrefixEnd
+        ? ctx.db
+            .query('users')
+            .withIndex('email', (query) =>
+              query.gte('email', lowerTerm).lt('email', emailPrefixEnd),
+            )
+            .take(GLOBAL_APPLICATION_SEARCH_CANDIDATE_LIMIT + 1)
+        : Promise.resolve([]),
+    ]);
+
+  const seenUsers = new Set<Id<'users'>>();
+  const candidateUsers: Doc<'users'>[] = [];
+  for (const branch of [
+    exactEmailMatches,
+    nameCandidates.slice(0, GLOBAL_APPLICATION_SEARCH_CANDIDATE_LIMIT),
+    emailPrefixCandidates.slice(0, GLOBAL_APPLICATION_SEARCH_CANDIDATE_LIMIT),
+  ]) {
+    for (const user of branch) {
+      if (seenUsers.has(user._id)) continue;
+      const name = user.name?.toLowerCase() ?? '';
+      const email = user.email?.toLowerCase() ?? '';
+      if (!name.includes(lowerTerm) && !email.includes(lowerTerm)) continue;
+      seenUsers.add(user._id);
+      candidateUsers.push(user);
     }
   }
 
-  return buildApplicationListRows(ctx, apps);
+  const matchedApps: Doc<'applications'>[] = [];
+  const loadAppsForCandidate = async (
+    candidateUserId: Id<'users'>,
+  ): Promise<Doc<'applications'>[]> => {
+    if (singleOrganizerId && args.status !== undefined) {
+      return await applicationsByUserAndOrganizerStatusQuery(
+        ctx.db,
+        candidateUserId,
+        singleOrganizerId,
+        args.status,
+      )
+        .order('desc')
+        .take(MAX_APPLICATIONS_PER_USER_SCAN);
+    }
+    if (singleOrganizerId) {
+      return await applicationsByUserAndOrganizerQuery(
+        ctx.db,
+        candidateUserId,
+        singleOrganizerId,
+      )
+        .order('desc')
+        .take(MAX_APPLICATIONS_PER_USER_SCAN);
+    }
+    if (args.status !== undefined) {
+      return await applicationsByUserStatusQuery(
+        ctx.db,
+        candidateUserId,
+        args.status,
+      )
+        .order('desc')
+        .take(MAX_APPLICATIONS_PER_USER_SCAN);
+    }
+    return await applicationsByUserQuery(ctx.db, candidateUserId)
+      .order('desc')
+      .take(MAX_APPLICATIONS_PER_USER_SCAN);
+  };
+
+  for (
+    let offset = 0;
+    offset < candidateUsers.length;
+    offset += APPLICATION_SEARCH_USER_BATCH_SIZE
+  ) {
+    const batch = candidateUsers.slice(
+      offset,
+      offset + APPLICATION_SEARCH_USER_BATCH_SIZE,
+    );
+    const perUserApps = await Promise.all(
+      batch.map((candidate) => loadAppsForCandidate(candidate._id)),
+    );
+    for (const apps of perUserApps) {
+      for (const app of apps) {
+        if (args.status !== undefined && app.status !== args.status) continue;
+        if (
+          args.excludeStatus !== undefined &&
+          app.status === args.excludeStatus
+        ) {
+          continue;
+        }
+        if (
+          allowedOrgSet &&
+          (!app.organizerId || !allowedOrgSet.has(app.organizerId))
+        ) {
+          continue;
+        }
+        matchedApps.push(app);
+      }
+    }
+  }
+
+  matchedApps.sort((left, right) => right._creationTime - left._creationTime);
+  const limited = matchedApps.slice(0, scopedLimit);
+
+  return {
+    results: await buildApplicationListRows(ctx, limited),
+    searchCapped: true,
+  };
 }

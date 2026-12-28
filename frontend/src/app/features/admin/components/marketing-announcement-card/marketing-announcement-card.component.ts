@@ -10,7 +10,13 @@ import {
   output,
   signal,
 } from '@angular/core';
-import {injectMutation, injectQueries, skipToken} from 'convex-angular';
+import {
+  injectAction,
+  injectMutation,
+  injectQueries,
+  skipToken,
+} from 'convex-angular';
+import {type FunctionReturnType} from 'convex/server';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
 import {api} from '@convex/_generated/api';
@@ -102,9 +108,12 @@ function humanizeMarketingError(
                   [zType]="
                     status.status === 'sent'
                       ? 'badge-check'
-                      : status.status === 'scheduled'
+                      : status.status === 'scheduled' ||
+                          status.status === 'sending'
                         ? 'clock'
-                        : 'circle-x'
+                        : status.status === 'partial'
+                          ? 'triangle-alert'
+                          : 'circle-x'
                   "
                   class="h-4 w-4"
                 />
@@ -115,16 +124,23 @@ function humanizeMarketingError(
                   {{
                     status.status === 'scheduled'
                       ? 'Scheduled'
-                      : status.status === 'sent'
-                        ? 'Sent'
-                        : 'Cancelled'
+                      : status.status === 'sending'
+                        ? 'Sending'
+                        : status.status === 'sent'
+                          ? 'Sent'
+                          : status.status === 'partial'
+                            ? 'Partially sent'
+                            : 'Cancelled'
                   }}
                 </p>
               </div>
               <span
                 class="font-mono text-2xs tracking-widest uppercase"
                 [class.text-success]="status.status === 'sent'"
-                [class.text-primary]="status.status === 'scheduled'"
+                [class.text-primary]="
+                  status.status === 'scheduled' || status.status === 'sending'
+                "
+                [class.text-warning]="status.status === 'partial'"
                 [class.text-muted-foreground]="status.status === 'cancelled'"
               >
                 {{ status.status }}
@@ -140,18 +156,45 @@ function humanizeMarketingError(
               </p>
             }
 
-            @if (status.status === 'sent') {
+            @if (status.status === 'sending') {
               <p
                 class="font-mono text-xs text-muted-foreground"
-                data-testid="marketing-announcement-sent-at"
+                data-testid="marketing-announcement-sending"
               >
-                {{
-                  announcementSentText(
-                    status.sentAt ?? status.scheduledFor,
-                    status.recipientCount
-                  )
-                }}
+                Sending announcement now. {{ status.recipientCount ?? 0 }} sent
+                so far.
               </p>
+            }
+
+            @if (status.status === 'partial') {
+              <p
+                role="alert"
+                class="font-mono text-xs text-warning"
+                data-testid="marketing-announcement-partial"
+              >
+                Sent to {{ status.recipientCount ?? 0 }} recipient{{
+                  (status.recipientCount ?? 0) === 1 ? '' : 's'
+                }}, but {{ status.failedBatchCount ?? 1 }} batch{{
+                  (status.failedBatchCount ?? 1) === 1 ? '' : 'es'
+                }}
+                failed. Check logs before resending.
+              </p>
+            }
+
+            @if (status.status === 'sent' || status.status === 'partial') {
+              @if (status.status === 'sent') {
+                <p
+                  class="font-mono text-xs text-muted-foreground"
+                  data-testid="marketing-announcement-sent-at"
+                >
+                  {{
+                    announcementSentText(
+                      status.sentAt ?? status.scheduledFor,
+                      status.recipientCount
+                    )
+                  }}
+                </p>
+              }
               <div
                 class="grid gap-2 font-mono text-2xs text-muted-foreground sm:grid-cols-2"
                 data-testid="marketing-announcement-tracking"
@@ -189,7 +232,12 @@ function humanizeMarketingError(
               </p>
             }
 
-            @if (status.status !== 'sent' && status.lastSent; as sent) {
+            @if (
+              status.status !== 'sent' &&
+                status.status !== 'partial' &&
+                status.lastSent;
+              as sent
+            ) {
               <p
                 class="flex items-center gap-2 pt-2 text-sm font-medium text-foreground"
               >
@@ -245,13 +293,25 @@ function humanizeMarketingError(
         }
 
         @if (recipientCountError()) {
-          <p
-            class="font-mono text-xs text-destructive-text"
-            data-testid="marketing-recipient-error"
-            role="alert"
-          >
-            {{ recipientCountError() }}
-          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <p
+              class="font-mono text-xs text-destructive-text"
+              data-testid="marketing-recipient-error"
+              role="alert"
+            >
+              {{ recipientCountError() }}
+            </p>
+            <button
+              z-button
+              zType="ghost"
+              zSize="sm"
+              type="button"
+              (click)="retryRecipientCount()"
+              data-testid="marketing-recipient-retry"
+            >
+              Try again
+            </button>
+          </div>
         } @else if (isLoadingRecipientCount()) {
           <p
             class="font-mono text-xs text-muted-foreground"
@@ -381,6 +441,15 @@ export class MarketingAnnouncementCardComponent {
   private readonly scheduleAnnouncementMutation = injectMutation(
     api.marketing.emails.scheduleAnnouncement,
   );
+  private readonly getRecipientCountAction = injectAction(
+    api.marketing.emails.getRecipientCount,
+  );
+  private readonly recipientCountAttempt = signal(0);
+  private readonly loadedRecipientCount = signal<{
+    key: string;
+    data: FunctionReturnType<typeof api.marketing.emails.getRecipientCount>;
+  } | null>(null);
+  private readonly failedRecipientCountKey = signal<string | null>(null);
   private readonly convexAuthSettled = injectConvexAuthSettled();
   private readonly alertDialog = inject(BraAlertDialogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -415,14 +484,7 @@ export class MarketingAnnouncementCardComponent {
     const authSettled = this.convexAuthSettled();
     const eventId = authSettled ? this.eventId() || null : null;
     const organizerId = authSettled ? this.organizerId() || null : null;
-    const audienceScope = this.audienceScope();
     return {
-      recipientCount: eventId
-        ? {
-            query: api.marketing.emails.getRecipientCount,
-            args: {eventId: eventId as Id<'events'>, audienceScope},
-          }
-        : skipToken,
       hasTrustLinks: organizerId
         ? {
             query: api.communities.trust_links.hasOutgoing,
@@ -440,17 +502,30 @@ export class MarketingAnnouncementCardComponent {
     };
   });
 
-  readonly recipientCountState = computed(
-    () => this.queries.results().recipientCount ?? null,
-  );
+  private readonly currentAudienceKey = computed(() => {
+    if (!this.convexAuthSettled()) return null;
+    const eventId = this.eventId() || null;
+    return eventId ? `${eventId}:${this.audienceScope()}` : null;
+  });
+
+  readonly recipientCountState = computed(() => {
+    const key = this.currentAudienceKey();
+    const loaded = this.loadedRecipientCount();
+    return key && loaded?.key === key ? loaded.data : null;
+  });
+  private readonly recipientCountFailed = computed(() => {
+    const key = this.currentAudienceKey();
+    return key !== null && this.failedRecipientCountKey() === key;
+  });
   readonly announcementStatus = computed(
     () => this.queries.results().announcementStatus ?? null,
   );
-  readonly isLoadingRecipientCount = computed(
-    () =>
-      !this.convexAuthSettled() ||
-      this.queries.statuses().recipientCount === 'pending',
-  );
+  readonly isLoadingRecipientCount = computed(() => {
+    if (!this.convexAuthSettled()) return true;
+    const key = this.currentAudienceKey();
+    if (!key) return false;
+    return this.recipientCountState() === null && !this.recipientCountFailed();
+  });
   readonly isLoadingAnnouncementStatus = computed(
     () =>
       !this.convexAuthSettled() ||
@@ -462,8 +537,8 @@ export class MarketingAnnouncementCardComponent {
   );
 
   readonly recipientCountError = computed(() => {
-    return this.queries.errors().recipientCount
-      ? "couldn't load the marketing audience. refresh to try again"
+    return this.recipientCountFailed()
+      ? "Couldn't load the recipient count for this audience, so sending is disabled until it loads."
       : null;
   });
 
@@ -479,16 +554,21 @@ export class MarketingAnnouncementCardComponent {
   readonly isScheduled = computed(
     () => this.announcementStatus()?.status === 'scheduled',
   );
-  readonly canManageAnnouncement = computed(
-    () =>
+  readonly canManageAnnouncement = computed(() => {
+    const status = this.announcementStatus()?.status;
+    return (
       this.hasResolvedAnnouncementStatus() &&
-      this.announcementStatus()?.status !== 'sent',
-  );
+      status !== 'sent' &&
+      status !== 'sending' &&
+      status !== 'partial'
+    );
+  });
 
   readonly isScheduleDisabled = computed(() => {
     const audience = this.recipientCountState();
     return (
       this.isActionLoading() ||
+      this.isLoadingRecipientCount() ||
       !this.scheduledDate() ||
       !this.scheduledTime() ||
       !audience ||
@@ -501,6 +581,7 @@ export class MarketingAnnouncementCardComponent {
     const audience = this.recipientCountState();
     return (
       this.isActionLoading() ||
+      this.isLoadingRecipientCount() ||
       !audience ||
       audience.cappedAt500 ||
       audience.count === 0
@@ -508,6 +589,41 @@ export class MarketingAnnouncementCardComponent {
   });
 
   constructor() {
+    effect((onCleanup) => {
+      const authSettled = this.convexAuthSettled();
+      const eventId = this.eventId() || null;
+      const audienceScope = this.audienceScope();
+      const audienceKey = this.currentAudienceKey();
+      this.recipientCountAttempt();
+      if (!authSettled || !eventId || !audienceKey) {
+        this.loadedRecipientCount.set(null);
+        this.failedRecipientCountKey.set(null);
+        return;
+      }
+
+      let active = true;
+      onCleanup(() => {
+        active = false;
+      });
+      this.failedRecipientCountKey.set(null);
+      void this.getRecipientCountAction
+        .run({
+          eventId: eventId as Id<'events'>,
+          audienceScope,
+        })
+        .then((result) => {
+          if (!active) return;
+          this.loadedRecipientCount.set({key: audienceKey, data: result});
+          this.failedRecipientCountKey.set(null);
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          logger.error('Failed to load marketing recipient count', error);
+          this.loadedRecipientCount.set(null);
+          this.failedRecipientCountKey.set(audienceKey);
+        });
+    });
+
     effect(() => {
       if (!this.hasResolvedAnnouncementStatus()) return;
 
@@ -527,6 +643,11 @@ export class MarketingAnnouncementCardComponent {
 
       this.lastSyncedScheduleKey.set(nextSyncKey);
     });
+  }
+
+  retryRecipientCount(): void {
+    this.failedRecipientCountKey.set(null);
+    this.recipientCountAttempt.update((attempt) => attempt + 1);
   }
 
   onScheduledDateChange(event: Event): void {
@@ -634,14 +755,22 @@ export class MarketingAnnouncementCardComponent {
     successMessage: string,
   ): Promise<void> {
     const eventId = this.eventId();
-    if (!eventId || this.isActionLoading()) return;
-
     const audienceScope = this.audienceScope();
     const count = this.recipientCountState();
+    if (
+      !eventId ||
+      this.isActionLoading() ||
+      this.isLoadingRecipientCount() ||
+      !count ||
+      count.cappedAt500 ||
+      count.count === 0
+    ) {
+      return;
+    }
+
     try {
       if (
         audienceScope === 'community_and_trusted' &&
-        count &&
         count.totalCount >= 50 &&
         count.trustLinkedCount > 0
       ) {

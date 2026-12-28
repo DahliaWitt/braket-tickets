@@ -15,7 +15,9 @@ const _audienceScopeValidatorMatchesType: AssertEqual<
 
 export const MARKETING_EMAIL_STATUSES = [
   'scheduled',
+  'sending',
   'sent',
+  'partial',
   'cancelled',
 ] as const;
 export type MarketingEmailStatus = (typeof MARKETING_EMAIL_STATUSES)[number];
