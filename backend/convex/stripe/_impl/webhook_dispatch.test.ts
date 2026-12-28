@@ -5,6 +5,7 @@ import {dispatchStripeEvent} from './webhook_dispatch';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {logger} from '../../lib/logger';
 import {api, internal} from '../../_generated/api';
+import type {Id} from '../../_generated/dataModel';
 import {convexTest} from '../../setup.testing';
 
 type DispatchCtx = Parameters<typeof dispatchStripeEvent>[0];
@@ -654,6 +655,20 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       ticketIds: (await readTickets()).map((ticket) => ticket._id),
       ticketStatuses: async () =>
         (await readTickets()).map((ticket) => ticket.status),
+      checkIn: async (ticketId: Id<'tickets'>) => {
+        const scannerId = await t.mutation(
+          api.testing.users.createUserDirectly,
+          {
+            name: 'Door Admin',
+            email: 'door-admin@example.com',
+            isRootAdmin: true,
+          },
+        );
+        const result = await t
+          .withIdentity({subject: scannerId})
+          .mutation(api.events.check_in.checkIn, {ticketId});
+        expect(result.success).toBe(true);
+      },
       /** `[refund id, amount, connected account net]` per ledger row. */
       refundRows: async () =>
         (await readRefundEvents())
@@ -890,13 +905,11 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
   });
 
   it('cancels no other ticket when the refunded one was checked in before the webhook', async () => {
-    const {t, ctx, ticketIds, ticketStatuses, refundRows} =
+    const {ctx, checkIn, ticketIds, ticketStatuses, refundRows} =
       await seedPaidOrder();
     const {stripe, setRefunds} = stripeWithRefunds();
     const thirdTicketId = ticketIds[2]!;
-    await t.run(async (testCtx) =>
-      testCtx.db.patch('tickets', thirdTicketId, {status: 'used'}),
-    );
+    await checkIn(thirdTicketId);
     setRefunds(
       stripeRefund('re_app', 2500, {
         metadata: {braketTicketIds: thirdTicketId},
@@ -916,13 +929,11 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
 
   // Anyone who can open the refund in Stripe can edit its metadata.
   it('never cancels more than the refunded money covers, whatever ticket the metadata names', async () => {
-    const {t, ctx, ticketIds, ticketStatuses, refundRows} =
+    const {ctx, checkIn, ticketIds, ticketStatuses, refundRows} =
       await seedPaidOrder();
     const {stripe, setRefunds} = stripeWithRefunds();
     const [checkedInId, secondTicketId, thirdTicketId] = ticketIds;
-    await t.run(async (testCtx) =>
-      testCtx.db.patch('tickets', checkedInId!, {status: 'used'}),
-    );
+    await checkIn(checkedInId!);
 
     const small = stripeRefund('re_1_small', 100, {
       metadata: {braketTicketIds: thirdTicketId},
