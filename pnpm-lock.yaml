@@ -225,6 +225,7 @@ overrides:
   undici@^6: 6.29.1
   undici@^7: 7.30.1
   zod@^4: 4.6.7
+  '@codecov/vite-plugin>vite:peer': '8'
 
 patchedDependencies:
   ifttt-lint@0.11.1: f4c19646ea8c2706f96ebb6c6eadc4b947947c426924788c0b9ef07e1e71b49e
@@ -1185,7 +1186,7 @@ packages:
     resolution: {integrity: sha512-w7nGA9SSc0WECzn05yRrw3uN8293I620Kd9x97I0kyyxUjtWxCMmlgmAbS364gJZYvljd0A6iQyAigVV2dOX9A==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
-      vite: 4.x || 5.x || 6.x
+      vite: '8'
 
   '@convex-dev/batch-worker@0.3.5':
     resolution: {integrity: sha512-kTxLGy1TXRN6WLcENcoRWWnvPshv1sIZp2EpPqGqCB4FxDI7m8tEHUr+jCLdhGtSZT1UHkWtb1w8YYuEzTxHWQ==}
