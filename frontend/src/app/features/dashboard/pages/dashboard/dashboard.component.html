@@ -3,7 +3,12 @@
     <!-- !auth.authSettled() covers the optimistic activation window: the route
          was admitted on a cached credential, so keep the skeleton up until the
          profile-keyed resources start instead of flashing an empty dashboard. -->
-    @if (!auth.authSettled() || approvalsLoading() || isLoading()) {
+    @if (
+      !auth.authSettled() ||
+      approvalsLoading() ||
+      myApplicationsLoading() ||
+      isLoading()
+    ) {
       <!-- Loading skeleton, shaped like the vetted-user layout:
            "Your Communities" label row + community-cell grid, then the
            "What's Coming Up" label + a poster/details event row. -->

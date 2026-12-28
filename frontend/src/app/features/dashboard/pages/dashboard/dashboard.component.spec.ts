@@ -172,6 +172,7 @@ const dashboardPageDataMock = {
   approvalsLoading: approvalsLoadingSignal,
   myApplications: myApplicationsSignal,
   myApplicationsLoading: myApplicationsLoadingSignal,
+  hasLoadError: signal(false),
   publicCommunities: publicCommunitiesSignal,
 };
 
