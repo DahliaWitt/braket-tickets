@@ -9,9 +9,6 @@ import {isNonRetryableReadError, retryWithDelays} from '@/utils/async-control';
 export type CreateCommunityArgs = FunctionArgs<
   typeof api.communities.profile.create
 >;
-export type UpdateCommunityArgs = FunctionArgs<
-  typeof api.communities.profile.update
->;
 export type Community = FunctionReturnType<
   typeof api.communities.list.list
 >[number];
@@ -37,16 +34,6 @@ export type VettingQuestion = NonNullable<
 })
 export class CommunitiesService {
   private convex = injectConvex();
-
-  /**
-   * Fetches a single community by ID (admin view).
-   *
-   * Returns the full record including Stripe Connect state. Requires the caller
-   * to have manage permission on the community.
-   */
-  getAdmin(id: Id<'organizers'>): Promise<AdminCommunity | null> {
-    return this.convex.query(api.communities.profile.getAdmin, {id});
-  }
 
   /**
    * Fetches a community by slug or Convex ID.
@@ -103,21 +90,5 @@ export class CommunitiesService {
    */
   create(community: CreateCommunityArgs): Promise<Id<'organizers'>> {
     return this.convex.mutation(api.communities.profile.create, community);
-  }
-
-  /**
-   * Updates an existing community.
-   *
-   * Modifies community fields such as name, description, or vetting questions.
-   * Only provided fields are updated; omitted fields remain unchanged.
-   *
-   * @param args - Update arguments including community ID and any fields to update.
-   * @param args.id - Required ID of the community to update.
-   *
-   * @remarks
-   * Admin-only operation.
-   */
-  async update(args: UpdateCommunityArgs): Promise<void> {
-    await this.convex.mutation(api.communities.profile.update, args);
   }
 }

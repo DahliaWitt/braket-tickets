@@ -1,0 +1,219 @@
+<main
+  id="main-content"
+  class="min-h-screen bg-background p-6 font-sans text-foreground selection:bg-primary/30 md:p-10"
+>
+  <form
+    class="space-y-8"
+    (submit)="$event.preventDefault(); onSubmit()"
+    novalidate
+  >
+    <div
+      class="mx-auto flex w-full max-w-4xl flex-col gap-4 md:flex-row md:items-center md:justify-between"
+    >
+      <div class="space-y-2">
+        <a
+          routerLink="/admin/communities"
+          class="flex min-h-6 items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <z-icon zType="arrow-left" class="h-4 w-4" />
+          Back to Communities
+        </a>
+        <h1
+          class="font-display text-2xl font-bold tracking-tight text-foreground uppercase sm:text-3xl lg:text-4xl"
+        >
+          Create Community
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <a z-button zType="outline" routerLink="/admin/communities">Cancel</a>
+        <button
+          type="submit"
+          z-button
+          [zLoading]="isSaving()"
+          [zDisabled]="isSubmitDisabled()"
+          data-testid="save-community"
+        >
+          Create Community
+        </button>
+      </div>
+    </div>
+
+    <div class="mx-auto w-full max-w-4xl space-y-8">
+      <z-card
+        class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
+      >
+        <h2
+          class="font-display text-xl font-bold tracking-tight text-foreground uppercase"
+        >
+          Basic Information
+        </h2>
+
+        <div class="grid gap-6 md:grid-cols-2">
+          <div class="space-y-2">
+            <label
+              for="name"
+              class="pl-1 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              >Name *</label
+            >
+            <input
+              id="name"
+              zInput
+              [formField]="f.name"
+              (input)="onNameInput()"
+              placeholder="Community Name"
+              class="w-full px-4 py-3 font-sans text-sm text-foreground"
+            />
+          </div>
+          <div class="space-y-2">
+            <label
+              for="slug"
+              class="pl-1 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              >Slug</label
+            >
+            <input
+              id="slug"
+              zInput
+              [formField]="f.slug"
+              (input)="onSlugInput()"
+              placeholder="community-url-slug"
+              [zStatus]="isSlugErrorVisible() ? 'error' : undefined"
+              [zDescribedBy]="
+                isSlugErrorVisible() ? 'slug-help slug-error' : 'slug-help'
+              "
+              class="w-full px-4 py-3 font-sans text-sm text-foreground"
+            />
+            <p
+              id="slug-help"
+              class="pl-1 font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+            >
+              URL friendly identifier: braket.app/c/{{
+                displaySlug() || 'slug'
+              }}
+            </p>
+            @if (isSlugErrorVisible()) {
+              <p
+                id="slug-error"
+                role="alert"
+                class="font-mono text-xs text-destructive-text"
+                data-testid="community-slug-error"
+              >
+                Slug can use lowercase letters, numbers, and single hyphens
+                only.
+              </p>
+            }
+          </div>
+          <div class="space-y-2 md:col-span-2">
+            <label
+              for="email"
+              class="pl-1 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              >Email</label
+            >
+            <input
+              id="email"
+              zInput
+              [formField]="f.email"
+              type="email"
+              placeholder="contact@example.com"
+              class="w-full px-4 py-3 font-mono text-sm text-foreground"
+            />
+          </div>
+          <div class="space-y-2 md:col-span-2">
+            <label
+              for="contactInfo"
+              class="pl-1 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              >Preferred Contact Instructions</label
+            >
+            <input
+              id="contactInfo"
+              zInput
+              [formField]="f.contactInfo"
+              placeholder="DM us @voidcollective on Instagram, text 555-1234, Signal only, etc."
+              class="w-full px-4 py-3 font-sans text-sm text-foreground"
+            />
+            <p
+              class="pl-1 font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+            >
+              shown on event pages when people tap contact community
+            </p>
+          </div>
+          <div class="space-y-2 md:col-span-2">
+            <label
+              for="description"
+              class="pl-1 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              >Description</label
+            >
+            <textarea
+              id="description"
+              zInput
+              [formField]="f.description"
+              placeholder="Brief description of your community"
+              rows="3"
+              class="w-full resize-none px-4 py-3 font-sans text-sm text-foreground"
+            ></textarea>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <z-switch
+            [zChecked]="communityModel().isPublicDirectory"
+            (zCheckedChange)="setPublicDirectory($event)"
+            data-testid="public-directory-toggle"
+          >
+            <span
+              class="font-sans text-sm font-normal text-foreground select-none"
+            >
+              List in public directory
+            </span>
+          </z-switch>
+        </div>
+
+        <p class="font-sans text-xs text-muted-foreground">
+          New communities start as drafts. Configure Stripe Connect or platform
+          payouts in community settings before publishing.
+        </p>
+      </z-card>
+
+      <z-card
+        class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
+      >
+        <div
+          class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div>
+            <h2
+              class="font-display text-xl font-bold tracking-tight text-foreground uppercase"
+            >
+              Vetting Questions
+            </h2>
+            <p
+              class="mt-1 font-sans text-sm leading-relaxed text-muted-foreground"
+            >
+              Customize the questions asked during the vetting process for this
+              community's events.
+            </p>
+          </div>
+          <button
+            z-button
+            zType="outline"
+            zSize="sm"
+            (click)="addQuestion()"
+            type="button"
+            class="self-start sm:self-auto"
+            data-testid="add-question"
+          >
+            <z-icon zType="plus" class="mr-2" />
+            Add Question
+          </button>
+        </div>
+
+        <app-vetting-questions-editor
+          [questions]="communityModel().vettingQuestions"
+          [problems]="questionProblems()"
+          [allowReorder]="false"
+          emptyMessage="No vetting questions added yet."
+          (questionsChange)="onVettingQuestionsChange($event)"
+        />
+      </z-card>
+    </div>
+  </form>
+</main>

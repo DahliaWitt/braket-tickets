@@ -79,7 +79,7 @@ async function setup() {
     providers: [
       provideRouter([
         {path: 'admin/communities', component: RouteStubComponent},
-        {path: 'admin/communities/:id/edit', component: RouteStubComponent},
+        {path: 'community-admin/settings', component: RouteStubComponent},
       ]),
       {provide: CONVEX, useValue: convex},
       {provide: BraDialogService, useValue: dialogMock},
@@ -292,7 +292,7 @@ describe('AdminCommunityListComponent', () => {
       ).toBe(true);
     });
 
-    it('clicking Edit navigates to the community edit route', async () => {
+    it('clicking Edit navigates to the community settings route', async () => {
       const {emit, fixture, harness} = await setup();
       const fakeId = 'someorgid123456789012345678901234';
       emit([
@@ -310,7 +310,9 @@ describe('AdminCommunityListComponent', () => {
       await harness.clickFirstEditAction();
       await fixture.whenStable();
 
-      expect(router.url).toBe(`/admin/communities/${fakeId}/edit`);
+      expect(router.url).toBe(
+        '/community-admin/settings?community=editable-community',
+      );
     });
   });
 
