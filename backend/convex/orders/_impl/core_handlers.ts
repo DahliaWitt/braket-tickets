@@ -1290,19 +1290,62 @@ export async function recordFinancialEventHandler(
   return null;
 }
 
-export async function listRecordedRefundIdsHandler(
-  ctx: QueryCtx,
-  args: {orderId: Id<'ticket_orders'>},
+type ApplyChargeRefundsArgs = {
+  orderId: Id<'ticket_orders'>;
+  refunds: {
+    stripeRefundId: string;
+    amountCents: number;
+    preferredTicketIds: string[];
+    processorFeeCents: number;
+    platformFeeCents: number;
+    connectedAccountNetCents: number;
+  }[];
+};
+
+/**
+ * Records every refund on a charge. The ledger keeps one row per refund id, so
+ * known refunds add nothing. Tickets are counted from the given refunds,
+ * because the ledger also keeps refunds that failed or were canceled later.
+ *
+ * Known refunds go first, then the oldest, so the running total credits each
+ * new refund, and its email, with its own tickets. One transaction keeps that
+ * order true: the app cannot record its own refund partway through.
+ */
+export async function applyChargeRefundsHandler(
+  ctx: MutationCtx,
+  args: ApplyChargeRefundsArgs,
 ) {
-  const refundIds: string[] = [];
+  const recordedRefundIds = new Set<string | undefined>();
   for await (const {stripeRefundId} of ctx.db
     .query('order_financial_events')
     .withIndex('by_order_and_kind', (q) =>
       q.eq('orderId', args.orderId).eq('kind', 'payment_refunded'),
     )) {
-    if (stripeRefundId) refundIds.push(stripeRefundId);
+    recordedRefundIds.add(stripeRefundId);
   }
-  return refundIds;
+  const recordedThenOldestFirst = [...args.refunds].sort(
+    (a, b) =>
+      Number(recordedRefundIds.has(b.stripeRefundId)) -
+      Number(recordedRefundIds.has(a.stripeRefundId)),
+  );
+
+  let refundedAmountCents = 0;
+  const preferredTicketIds: string[] = [];
+  for (const refund of recordedThenOldestFirst) {
+    refundedAmountCents += refund.amountCents;
+    preferredTicketIds.push(...refund.preferredTicketIds);
+    await applyExternalRefundHandler(ctx, {
+      orderId: args.orderId,
+      refundedAmountCents,
+      preferredTicketIds,
+      stripeRefundId: refund.stripeRefundId,
+      ledgerRefundAmountCents: refund.amountCents,
+      processorFeeCents: refund.processorFeeCents,
+      platformFeeCents: refund.platformFeeCents,
+      connectedAccountNetCents: refund.connectedAccountNetCents,
+    });
+  }
+  return null;
 }
 
 export async function applyExternalRefundHandler(
@@ -1582,8 +1625,8 @@ async function matchesInFlightResaleSellerPayout(
  * used for the amount: webhooks arrive in any order and admin actions
  * snapshot the total before refunding, so cumulative deltas mis-attribute
  * money between refunds. An application that records no new money but
- * cancels tickets (a force refund whose echo landed first, or an echo whose
- * cumulative total covers a refund not yet on the ledger) sends a
+ * cancels tickets (a force refund whose echo landed first, or a recorded
+ * refund whose own ticket another refund had already cancelled) sends a
  * ticket-only email. Reruns that record nothing and cancel nothing (action
  * retries, webhook redeliveries) send nothing.
  *

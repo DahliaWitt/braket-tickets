@@ -52,7 +52,7 @@ import {
   markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
   applyExternalRefundHandler,
-  listRecordedRefundIdsHandler,
+  applyChargeRefundsHandler,
   cancelOpenOrdersForEventHandler,
   getHeldInventoryReconciliationHandler,
 } from './_impl/core_handlers';
@@ -380,11 +380,24 @@ export const recordFinancialEvent = internalMutation({
   handler: recordFinancialEventHandler,
 });
 
-/** Stripe refund ids that already have a ledger row on the order. */
-export const listRecordedRefundIds = internalQuery({
-  args: {orderId: v.id('ticket_orders')},
-  returns: v.array(v.string()),
-  handler: listRecordedRefundIdsHandler,
+/** Records every live Stripe refund on an order's charge, given oldest first. */
+export const applyChargeRefunds = internalMutation({
+  args: {
+    orderId: v.id('ticket_orders'),
+    refunds: v.array(
+      v.object({
+        stripeRefundId: v.string(),
+        amountCents: v.number(),
+        // Stripe metadata, which anyone with access to the refund can edit.
+        preferredTicketIds: v.array(v.string()),
+        processorFeeCents: v.number(),
+        platformFeeCents: v.number(),
+        connectedAccountNetCents: v.number(),
+      }),
+    ),
+  },
+  returns: v.null(),
+  handler: applyChargeRefundsHandler,
 });
 
 export const applyExternalRefund = internalMutation({
@@ -394,8 +407,6 @@ export const applyExternalRefund = internalMutation({
     stripeRefundId: v.optional(v.string()),
     ledgerRefundAmountCents: v.optional(v.number()),
     ticketIdsToRefund: v.optional(v.array(v.id('tickets'))),
-    // Stripe metadata, which anyone with access to the refund can edit.
-    preferredTicketIds: v.optional(v.array(v.string())),
     refundedBy: v.optional(v.id('users')),
     lostProcessingFeeCents: v.optional(v.number()),
     processorFeeCents: v.optional(v.number()),

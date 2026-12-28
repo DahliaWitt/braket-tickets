@@ -675,47 +675,26 @@ async function handleChargeRefunded(
       });
       return [];
     }
-    return [{refund, balanceTransaction}];
-  });
-
-  // Record every refund on the charge. The ledger keeps one row per refund id,
-  // so known refunds add nothing. Tickets are counted from these live refunds,
-  // because the ledger also keeps refunds that failed or were canceled later.
-  // Known refunds go first, then the oldest (Stripe lists the newest first), so
-  // the running total credits each new refund, and its email, with its own
-  // tickets.
-  const recordedRefundIds = new Set(
-    await ctx.runQuery(internal.orders.core.listRecordedRefundIds, {
-      orderId: order._id,
-    }),
-  );
-  const recordedThenOldestFirst = readyRefunds
-    .reverse()
-    .sort(
-      (a, b) =>
-        Number(recordedRefundIds.has(b.refund.id)) -
-        Number(recordedRefundIds.has(a.refund.id)),
-    );
-  let refundedAmountCents = 0;
-  const preferredTicketIds: string[] = [];
-  for (const {refund, balanceTransaction} of recordedThenOldestFirst) {
-    refundedAmountCents += refund.amount;
-    preferredTicketIds.push(
-      ...(refund.metadata?.[REFUND_TICKETS_METADATA_KEY]?.split(',') ?? []),
-    );
     const {processorFeeCents, platformFeeCents, connectedAccountNetCents} =
       extractBalanceTransactionLedgerFields(balanceTransaction);
-    await ctx.runMutation(internal.orders.core.applyExternalRefund, {
-      orderId: order._id,
-      refundedAmountCents,
-      preferredTicketIds,
-      stripeRefundId: refund.id,
-      ledgerRefundAmountCents: refund.amount,
-      processorFeeCents,
-      platformFeeCents,
-      connectedAccountNetCents,
-    });
-  }
+    return [
+      {
+        stripeRefundId: refund.id,
+        amountCents: refund.amount,
+        preferredTicketIds:
+          refund.metadata?.[REFUND_TICKETS_METADATA_KEY]?.split(',') ?? [],
+        processorFeeCents,
+        platformFeeCents,
+        connectedAccountNetCents,
+      },
+    ];
+  });
+
+  await ctx.runMutation(internal.orders.core.applyChargeRefunds, {
+    orderId: order._id,
+    // Stripe lists the newest refund first.
+    refunds: readyRefunds.reverse(),
+  });
 
   // Ask for a retry only after recording the refunds that are ready.
   if (readyRefunds.length < liveRefunds.length) {

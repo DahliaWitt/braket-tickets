@@ -520,6 +520,10 @@ describe('dispatchStripeEvent — dispute funds routing', () => {
 });
 
 describe('dispatchStripeEvent — refunded charge settlement', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   const ACCOUNT_ID = 'acct_refunds';
   const CHARGE_ID = 'ch_refunds';
   const PAYMENT_INTENT_ID = 'pi_refunds';
@@ -800,12 +804,13 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       ledgerRefundAmountCents: 2500,
       ticketIdsToRefund: [ticketIds[1]!],
     });
+    // $35 then $15 cancels one ticket each only if the older one counts first.
     setRefunds(
-      stripeRefund('re_3_dashboard', 2500),
+      stripeRefund('re_3_dashboard', 1500),
       stripeRefund('re_2_app', 2500, {
         metadata: {braketTicketIds: ticketIds[1]!},
       }),
-      stripeRefund('re_1_dashboard', 2500),
+      stripeRefund('re_1_dashboard', 3500),
     );
 
     await dispatchStripeEvent(
@@ -828,7 +833,6 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     expect(matching('Refund confirmed')).toHaveLength(3);
     expect(matching('No tickets were cancelled')).toEqual([]);
     expect(matching('any additional money')).toEqual([]);
-    vi.unstubAllEnvs();
   });
 
   it('records the other refunds when one has no balance transaction, then settles it on retry', async () => {
@@ -915,16 +919,16 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     const {t, ctx, ticketIds, ticketStatuses, refundRows} =
       await seedPaidOrder();
     const {stripe, setRefunds} = stripeWithRefunds();
-    const [checkedInId, , thirdTicketId] = ticketIds;
+    const [checkedInId, secondTicketId, thirdTicketId] = ticketIds;
     await t.run(async (testCtx) =>
       testCtx.db.patch('tickets', checkedInId!, {status: 'used'}),
     );
 
-    setRefunds(
-      stripeRefund('re_1_small', 100, {
-        metadata: {braketTicketIds: checkedInId},
-      }),
-    );
+    const small = stripeRefund('re_1_small', 100, {
+      metadata: {braketTicketIds: thirdTicketId},
+    });
+
+    setRefunds(small);
     await dispatchStripeEvent(
       ctx,
       chargeRefundedEvent('evt_small', 100),
@@ -936,11 +940,11 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     // The first event covers one ticket. The second only renames it.
     for (const [eventId, braketTicketIds] of [
       ['evt_full', 'not-a-ticket'],
-      ['evt_renamed', thirdTicketId],
+      ['evt_renamed', secondTicketId],
     ]) {
       setRefunds(
         stripeRefund('re_2_full', 2500, {metadata: {braketTicketIds}}),
-        stripeRefund('re_1_small', 100),
+        small,
       );
       await dispatchStripeEvent(
         ctx,
@@ -952,7 +956,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
         ['re_1_small', 100, -100],
         ['re_2_full', 2500, -2500],
       ]);
-      expect(await ticketStatuses()).toEqual(['used', 'refunded', 'valid']);
+      expect(await ticketStatuses()).toEqual(['used', 'valid', 'refunded']);
     }
   });
 });
