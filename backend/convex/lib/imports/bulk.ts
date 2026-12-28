@@ -2,27 +2,26 @@
  * Shared bulk-import machinery for both CSV import targets.
  *
  * Responsibilities that MUST stay identical across the guest and external
- * ticket-holder targets live here: the batch-size cap, the stable
+ * ticket-holder targets live here: the batch-size check, the stable
  * machine-readable error codes, idempotent-replay lookup by batch key, and the
- * name+email dedup key. Per-target field schemas and write logic diverge in the
- * respective `_impl` modules.
+ * name and email row checks. The limits and dedup keys the import page also
+ * needs are in `shared/domain/import-rules.ts`. Per-target field schemas and
+ * write logic diverge in the respective `_impl` modules.
  *
  * Audit and error payloads carry only counts, batch keys, and row indexes —
  * never raw row contents (names / emails are PII).
  */
 import {ConvexError} from 'convex/values';
+import {
+  MAX_GUEST_EMAIL_LENGTH,
+  MAX_GUEST_NAME_LENGTH,
+  MAX_IMPORT_BATCH_SIZE,
+  emailHasAtSign,
+} from '@shared/domain/import-rules';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {throwAppError} from '../errors';
-import {normalizeEmailOrNull} from '../validation';
 import type {ImportBatchResult, ImportTarget} from './validators';
-
-/**
- * Maximum rows per import batch. One file = one batch key = one transaction;
- * files over the cap are rejected at preview with a "split the file" message so
- * the client never silently chunks a file into multiple batches.
- */
-export const MAX_IMPORT_BATCH_SIZE = 500;
 
 /**
  * Per-event cumulative cap on imported ticket holders. Aligned with the
@@ -80,28 +79,32 @@ export function assertEventImportCapNotExceeded(
 }
 
 /**
- * Builds the case-insensitive name+email dedup key. Email is normalized (trim +
- * lowercase); name is trimmed, internal whitespace runs collapsed to a single
- * space, then lowercased — so "John  Doe" and "John Doe" key identically. A
- * missing email collapses to an empty segment so name-only rows still key
- * consistently.
+ * Reason for a field over its limit. `label` is the start of the message, for
+ * example 'barcode exceeds'. Reasons never echo the value (PII).
  */
-export function nameEmailDedupKey(name: string, email?: string): string {
-  const normalizedName = name.trim().replace(/\s+/g, ' ').toLowerCase();
-  const normalizedEmail = normalizeEmailOrNull(email) ?? '';
-  return `${normalizedName}\u0000${normalizedEmail}`;
+export function tooLongReason(
+  label: string,
+  value: string | undefined,
+  max: number,
+): string | undefined {
+  return value !== undefined && value.length > max
+    ? `${label} ${max} characters`
+    : undefined;
 }
 
-/**
- * Normalizes an external ticket reference (barcode) for dedup and scanner
- * matching: trim + lowercase. A barcode is an opaque identifier whose case is
- * not semantically meaningful, so `ABC123` and `abc123` must resolve to the
- * same admission record. The verbatim `externalRef` is kept separately for
- * display; this key backs the `by_event_external_ref_key` index. The frontend
- * import preview lowercases the same way for its strong duplicate key.
- */
-export function normalizeExternalRefKey(externalRef: string): string {
-  return externalRef.trim().toLowerCase();
+/** First broken name or email rule of a trimmed row, for both targets. */
+export function nameOrEmailReason(
+  name: string,
+  email: string | undefined,
+): string | undefined {
+  if (name.length === 0) return 'name is required';
+  const tooLong =
+    tooLongReason('name exceeds', name, MAX_GUEST_NAME_LENGTH) ??
+    tooLongReason('email exceeds', email, MAX_GUEST_EMAIL_LENGTH);
+  if (tooLong) return tooLong;
+  return email !== undefined && !emailHasAtSign(email)
+    ? 'email is invalid'
+    : undefined;
 }
 
 /**
