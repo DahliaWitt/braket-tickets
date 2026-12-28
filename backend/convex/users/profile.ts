@@ -17,10 +17,12 @@ import {adapterFindMany} from '../lib/better_auth_adapter';
 import {normalizeEmail, sanitizeName} from '../lib/validation';
 import {isPlatformAdmin, requireManageCommunity} from '../lib/access';
 import {
+  communityMemberListSourceValidator,
   connectedAccountValidator,
   currentUserValidator,
   internalUserValidator,
   userApplicationPageValidator,
+  userApplicationSearchResultValidator,
   userProfileValidator,
 } from '../lib/users/validators';
 import {
@@ -34,44 +36,16 @@ import {
 } from '../lib/users/membership';
 import {getUserCommunities} from '../lib/authz';
 import {
-  loadUserApplicationPageForOrganizerFromDirectory,
-  searchUserApplicationsInDirectory,
-} from '../lib/users/organizer_directory';
+  EMPTY_USER_APPLICATION_PAGE,
+  loadDirectCommunityMemberPage,
+  loadSharedCommunityMemberPage,
+  searchCommunityMembers,
+} from '../lib/users/community_members';
 
 const teamManagementUserLookupValidator = v.object({
   _id: v.id('users'),
   email: v.optional(v.string()),
 });
-
-type UserApplicationRow = {
-  user: ReturnType<typeof stripSensitiveUserFields>;
-  application: {
-    _id: Id<'applications'>;
-    _creationTime: number;
-    userId: Id<'users'>;
-    organizerId?: Id<'organizers'>;
-    status: Doc<'applications'>['status'];
-    processedBy?: Id<'users'>;
-    reason?: string;
-    answers: Doc<'applications'>['answers'];
-  } | null;
-  isCommunityAdmin?: boolean;
-  communityAccessSource?:
-    'approved_application' | 'magic_link' | 'direct_member' | 'shared';
-  trustedViaOrganizerName?: string;
-};
-
-type UserApplicationPage = {
-  page: UserApplicationRow[];
-  isDone: boolean;
-  continueCursor: string;
-};
-
-const EMPTY_USER_APPLICATION_PAGE: UserApplicationPage = {
-  page: [],
-  isDone: true,
-  continueCursor: '',
-};
 
 async function resolveCurrentUserDefaultCommunityAdminOrganizerId(
   ctx: QueryCtx,
@@ -259,21 +233,18 @@ export const findByExactEmailForAdmin = query({
 });
 
 /**
- * Lists all users and includes their latest application status. Admin only.
+ * Lists active community members with their latest application snapshot directly
+ * from authz via scoped cursor pagination. Admin only.
  *
- * Always community-scoped. Root admins can pass any organizerId through the
- * same access helper used for community admins; there is intentionally no
- * unscoped all-users application directory.
- *
- * @param paginationOpts - Pagination cursor and page size.
- * @param organizerId - Required organizer scope for the member directory.
- * @returns Array of objects containing `{ user, application }`.
+ * Supports direct members (`source: 'ours'`, default) and members of a specific
+ * trusted community (`source: 'shared'` + `trustedOrganizerId`).
  */
 export const listWithApplications = query({
   args: {
     paginationOpts: paginationOptsValidator,
     organizerId: v.id('organizers'),
-    search: v.optional(v.string()),
+    source: v.optional(communityMemberListSourceValidator),
+    trustedOrganizerId: v.optional(v.id('organizers')),
   },
   returns: userApplicationPageValidator,
   handler: async (ctx, args) => {
@@ -289,20 +260,70 @@ export const listWithApplications = query({
       return EMPTY_USER_APPLICATION_PAGE;
     }
 
-    const searchTerm = args.search?.trim();
-    if (searchTerm) {
-      return await searchUserApplicationsInDirectory(
+    if (args.source === 'shared') {
+      if (!args.trustedOrganizerId) {
+        return EMPTY_USER_APPLICATION_PAGE;
+      }
+      return await loadSharedCommunityMemberPage(
         ctx,
         organizerScope,
-        searchTerm,
+        args.trustedOrganizerId,
+        args.paginationOpts,
       );
     }
 
-    return await loadUserApplicationPageForOrganizerFromDirectory(
+    return await loadDirectCommunityMemberPage(
       ctx,
       organizerScope,
       args.paginationOpts,
     );
+  },
+});
+
+/**
+ * Searches active community members by exact email, email prefix, or name.
+ * Sets `searchCapped: true` whenever a broad global query cannot exhaustively
+ * check every candidate so the UI can prompt the admin to narrow the search.
+ */
+export const searchMembers = query({
+  args: {
+    organizerId: v.id('organizers'),
+    search: v.string(),
+    source: v.optional(communityMemberListSourceValidator),
+    trustedOrganizerId: v.optional(v.id('organizers')),
+  },
+  returns: userApplicationSearchResultValidator,
+  handler: async (ctx, args) => {
+    const user = await getAuthUser(ctx);
+    if (!user) return {results: [], searchCapped: false};
+
+    const organizerScope = await resolveNonRootOrganizerScope(
+      ctx,
+      user,
+      args.organizerId,
+    );
+    if (!organizerScope) {
+      return {results: [], searchCapped: false};
+    }
+
+    const searchTerm = args.search.trim();
+    if (!searchTerm) {
+      return {results: [], searchCapped: false};
+    }
+
+    if (args.source === 'shared') {
+      if (!args.trustedOrganizerId) {
+        return {results: [], searchCapped: false};
+      }
+      return await searchCommunityMembers(ctx, organizerScope, searchTerm, {
+        source: 'shared',
+        trustedOrganizerId: args.trustedOrganizerId,
+      });
+    }
+
+    return await searchCommunityMembers(ctx, organizerScope, searchTerm, {
+      source: 'ours',
+    });
   },
 });
 

@@ -247,16 +247,6 @@ describe('testing/users.makeUserVetted', () => {
         )
         .unique();
       expect(marketingPreference?.optedIn).toBe(true);
-
-      const directoryEntry = await ctx.db
-        .query('organizer_user_directory')
-        .withIndex('by_organizer_and_user', (q) =>
-          q.eq('organizerId', organizerId).eq('userId', userId),
-        )
-        .unique();
-      expect(directoryEntry?.communityAccessSource).toBe(
-        'approved_application',
-      );
     });
   });
 });
@@ -308,20 +298,23 @@ describe('testing function seed projections', () => {
       cherylId,
     });
 
+    const asSisterCityAdmin = t.withIdentity({subject: nomiId});
+    const sharedMembers = await asSisterCityAdmin.query(
+      api.users.profile.listWithApplications,
+      {
+        organizerId: result.communities.sisterCityId,
+        source: 'shared',
+        trustedOrganizerId: result.communities.lot45Id,
+        paginationOpts: {cursor: null, numItems: 20},
+      },
+    );
+    const sharedEntry = sharedMembers.page.find(
+      (row) => row.user._id === kimId,
+    );
+    expect(sharedEntry?.communityAccessSource).toBe('shared');
+    expect(sharedEntry?.trustedViaOrganizerName).toBe('Anfangszeit');
+
     await t.run(async (ctx) => {
-      const sharedEntry = await ctx.db
-        .query('organizer_user_directory')
-        .withIndex('by_organizer_and_user', (q) =>
-          q
-            .eq('organizerId', result.communities.sisterCityId)
-            .eq('userId', kimId),
-        )
-        .unique();
-
-      expect(sharedEntry?._id).toBeTruthy();
-      expect(sharedEntry?.communityAccessSource).toBe('shared');
-      expect(sharedEntry?.trustedViaOrganizerName).toBe('Anfangszeit');
-
       const lot45OutboundTrustLinks = await listDirectTrustedOrganizers(
         ctx,
         result.communities.lot45Id,

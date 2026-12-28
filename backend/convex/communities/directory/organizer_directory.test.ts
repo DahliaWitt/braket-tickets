@@ -1,24 +1,19 @@
 import {convexTest} from '../../setup.testing';
 import {describe, expect, it} from 'vitest';
-import {api, internal} from '../../_generated/api';
+import {api} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
 import {auditLog} from '../../lib/audit_log';
 import {addMember, addTrustLink} from '../../lib/authz';
 import {insertSeedApplicationsOnly} from '../../testing/applications';
 import {insertSeedOrganizer} from '../../testing/communities';
-import {
-  insertSeedDirectoryRow,
-  markSeedDirectoryRebuildRunning,
-  markSeedMembershipPropagationRunning,
-} from '../../testing/directory';
 import {insertSeedUsers} from '../../testing/users';
 import {
-  enqueueOrganizerDirectoryRebuild,
-  enqueueMembershipPropagation,
-  refreshOrganizerDirectoryForMembershipChange,
-  refreshOrganizerDirectoryForTrustedMembers,
-  searchUserApplicationsInDirectory,
-} from '../../lib/users/organizer_directory';
+  GLOBAL_SEARCH_CANDIDATE_LIMIT,
+  SMALL_COMMUNITY_EXACT_SCAN_LIMIT,
+  searchCommunityMembers,
+} from '../../lib/users/community_members';
+
+const LARGE_COMMUNITY_SEED_TIMEOUT_MS = 120000;
 
 async function seedRootAdmin(
   t: ReturnType<typeof convexTest>,
@@ -49,10 +44,6 @@ async function addOrganizerMember(
 ) {
   await t.run(async (ctx) => {
     await addMember(ctx, userId, organizerId);
-    await refreshOrganizerDirectoryForMembershipChange(ctx, {
-      organizerId,
-      userId,
-    });
   });
 }
 
@@ -63,14 +54,10 @@ async function seedTrustLink(
 ) {
   await t.run(async (ctx) => {
     await addTrustLink(ctx, trustingOrganizerId, trustedOrganizerId);
-    await refreshOrganizerDirectoryForTrustedMembers(ctx, {
-      organizerId: trustingOrganizerId,
-      trustedOrganizerId,
-    });
   });
 }
 
-describe('Users', () => {
+describe('Users and direct community member listing', () => {
   it('rejects unauthenticated user lookup', async () => {
     const t = convexTest();
 
@@ -146,31 +133,30 @@ describe('Users', () => {
     ).rejects.toThrow('Unauthorized');
   });
 
-  it('returns an organizer-directory member even when 1024+ unrelated global users share the email prefix and sort ahead of them', async () => {
+  it('finds a member in a small community even when unrelated global users exceed the candidate window', async () => {
     const t = convexTest();
-
     const organizerId = (await t.mutation(
       api.testing.communities.seedOrganizer,
       {
-        name: 'Bounded Directory Community',
+        name: 'Small Community Exact Search',
       },
     )) as Id<'organizers'>;
 
-    // 1025 out-of-scope global users that are never added to the organizer
-    // directory, with emails that share the prefix and sort before the scoped
-    // member. Their count exceeds the former global email-scan cap (1024), so a
-    // global email-index scan that stopped at the cap would miss the member.
+    // Seed more unrelated global users than GLOBAL_SEARCH_CANDIDATE_LIMIT sharing
+    // the prefix and sorting before the member.
     await t.run(async (ctx) => {
       await insertSeedUsers(
         ctx,
-        Array.from({length: 1025}, (_, index) => ({
-          name: `Outside Directory ${index}`,
-          email: `bound-org-${String(index).padStart(4, '0')}@example.com`,
-        })),
+        Array.from(
+          {length: GLOBAL_SEARCH_CANDIDATE_LIMIT + 25},
+          (_, index) => ({
+            name: `Outside Directory ${index}`,
+            email: `bound-org-${String(index).padStart(4, '0')}@example.com`,
+          }),
+        ),
       );
     });
 
-    // Scoped directory member whose email sorts after every out-of-scope user.
     const scopedMemberId = (await t.mutation(
       api.testing.users.createUserDirectly,
       {
@@ -184,16 +170,82 @@ describe('Users', () => {
       status: 'approved',
       answers: {},
     });
-    await addOrganizerMember(t, scopedMemberId, organizerId);
 
-    // The directory email search scopes to the organizer's membership first, so
-    // the in-scope member is surfaced regardless of how many unrelated global
-    // users share the prefix or sort ahead of them.
-    const page = await t.run((ctx) =>
-      searchUserApplicationsInDirectory(ctx, organizerId, 'bound-org-'),
+    const search = await t.run((ctx) =>
+      searchCommunityMembers(ctx, organizerId, 'bound-org-'),
     );
-    expect(page.page.map((row) => row.user._id)).toEqual([scopedMemberId]);
+    expect(search.results.map((row) => row.user._id)).toEqual([scopedMemberId]);
+    expect(search.searchCapped).toBe(false);
   });
+
+  it(
+    'flags searchCapped loudly on broad prefix searches in large communities while still resolving exact emails',
+    async () => {
+      const t = convexTest();
+      const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Large Search Admin',
+        email: 'large-search-admin@example.com',
+      })) as Id<'users'>;
+      const organizerId = (await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {
+          name: 'Large Community Search',
+        },
+      )) as Id<'organizers'>;
+      await seedCommunityAdmin(t, adminId, organizerId);
+
+      // Push the community above SMALL_COMMUNITY_EXACT_SCAN_LIMIT via synthetic
+      // members, and add >GLOBAL_SEARCH_CANDIDATE_LIMIT users sharing `cap-`.
+      await t.mutation(
+        api.testing.communities.seedOrganizerMemberRolesAtScale,
+        {
+          organizerId,
+          count: SMALL_COMMUNITY_EXACT_SCAN_LIMIT + 5,
+        },
+      );
+      await t.run(async (ctx) => {
+        await insertSeedUsers(
+          ctx,
+          Array.from(
+            {length: GLOBAL_SEARCH_CANDIDATE_LIMIT + 10},
+            (_, index) => ({
+              name: `Global Cap ${index}`,
+              email: `cap-${String(index).padStart(4, '0')}@example.com`,
+            }),
+          ),
+        );
+      });
+
+      const trailingMemberId = (await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
+          name: 'Trailing Cap Member',
+          email: 'cap-9999@example.com',
+        },
+      )) as Id<'users'>;
+      await addOrganizerMember(t, trailingMemberId, organizerId);
+
+      const asAdmin = t.withIdentity({subject: adminId});
+
+      // Broad prefix hits global window in a >500-member community -> loud flag.
+      const broad = await asAdmin.query(api.users.profile.searchMembers, {
+        organizerId,
+        search: 'cap-',
+      });
+      expect(broad.searchCapped).toBe(true);
+
+      // Exact email always resolves O(1) without capping.
+      const exact = await asAdmin.query(api.users.profile.searchMembers, {
+        organizerId,
+        search: 'cap-9999@example.com',
+      });
+      expect(exact.results.map((row) => row.user._id)).toEqual([
+        trailingMemberId,
+      ]);
+      expect(exact.searchCapped).toBe(false);
+    },
+    LARGE_COMMUNITY_SEED_TIMEOUT_MS,
+  );
 
   it('lists active members with their latest application snapshot', async () => {
     const t = convexTest();
@@ -235,7 +287,7 @@ describe('Users', () => {
     expect(applicantRow?.communityAccessSource).toBe('direct_member');
   });
 
-  it('excludes application-only pending, rejected, and revoked applicants from the member directory', async () => {
+  it('excludes application-only pending, rejected, and revoked applicants from the member list', async () => {
     const t = convexTest();
     const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
       name: 'Admin',
@@ -547,7 +599,6 @@ describe('Users', () => {
       email: 'applicant-latest@example.com',
     })) as Id<'users'>;
 
-    // Create OLD application
     await t.mutation(api.testing.applications.seedApplication, {
       userId,
       organizerId,
@@ -555,14 +606,12 @@ describe('Users', () => {
       answers: {whyJoin: 'Old'},
     });
 
-    // Create NEW application
     await t.mutation(api.testing.applications.seedApplication, {
       userId,
       organizerId,
       status: 'approved',
       answers: {whyJoin: 'New'},
     });
-    await addOrganizerMember(t, userId, organizerId);
 
     const admin = t.withIdentity({subject: adminId});
     const results = await admin.query(api.users.profile.listWithApplications, {
@@ -572,12 +621,11 @@ describe('Users', () => {
 
     const applicantRow = results.page.find((r) => r.user._id === userId);
     expect(applicantRow).toBeDefined();
-    // Should be the NEW one
     expect(applicantRow?.application?.status).toBe('approved');
     expect(applicantRow?.application?.answers.whyJoin).toBe('New');
   });
 
-  it('lists magic-link-only and shared-trust-only members with organizer access', async () => {
+  it('lists direct members under ours and trusted-community members under shared, refusing untrusted communities', async () => {
     const t = convexTest();
     const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
       name: 'Community Admin',
@@ -590,13 +638,18 @@ describe('Users', () => {
         name: 'Target Community',
       },
     )) as Id<'organizers'>;
-
     await seedCommunityAdmin(t, adminId, targetOrgId);
 
     const trustedOrgId = (await t.mutation(
       api.testing.communities.seedOrganizer,
       {
         name: 'Trusted Community',
+      },
+    )) as Id<'organizers'>;
+    const untrustedOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Untrusted Community',
       },
     )) as Id<'organizers'>;
 
@@ -619,6 +672,13 @@ describe('Users', () => {
       {
         name: 'Shared Only Member',
         email: 'shared-only-member@example.com',
+      },
+    )) as Id<'users'>;
+    const untrustedMemberId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
+        name: 'Untrusted Member',
+        email: 'untrusted-member@example.com',
       },
     )) as Id<'users'>;
 
@@ -648,301 +708,130 @@ describe('Users', () => {
       userId: sharedOnlyMemberId,
       organizerId: trustedOrgId,
       status: 'approved',
-      answers: {},
+      answers: {secret: 'private-to-trusted-org'},
     });
-
-    await addOrganizerMember(t, approvedMemberId, targetOrgId);
-    await addOrganizerMember(t, magicMemberId, targetOrgId);
-    await addOrganizerMember(t, sharedOnlyMemberId, trustedOrgId);
-    await seedTrustLink(t, targetOrgId, trustedOrgId);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(
-      api.users.profile.listWithApplications,
-      {
-        paginationOpts: {numItems: 10, cursor: null},
-        organizerId: targetOrgId,
-      },
-    );
-
-    const approvedRow = results.page.find(
-      (row) => row.user._id === approvedMemberId,
-    );
-    const magicRow = results.page.find((row) => row.user._id === magicMemberId);
-    const sharedRow = results.page.find(
-      (row) => row.user._id === sharedOnlyMemberId,
-    );
-
-    expect(approvedRow?.communityAccessSource).toBe('approved_application');
-    expect(magicRow?.communityAccessSource).toBe('magic_link');
-    expect(magicRow?.application).toBeNull();
-    expect(sharedRow?.communityAccessSource).toBe('shared');
-    expect(sharedRow?.trustedViaOrganizerName).toBe('Trusted Community');
-    expect(sharedRow?.application).toBeNull();
-  });
-
-  it('fails when shared-trust expansion exceeds the active trust link cap', async () => {
-    const t = convexTest();
-    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Community Admin Large Trust',
-      email: 'cadmin-largetrust@example.com',
-    })) as Id<'users'>;
-
-    const targetOrgId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Target Community Large Trust',
-      },
-    )) as Id<'organizers'>;
-
-    await seedCommunityAdmin(t, adminId, targetOrgId);
-
-    const {trustedOrganizerIds} = await t.run(async (ctx) => {
-      const sharedMemberIds: Id<'users'>[] = [];
-      const trustedOrganizerIds: Id<'organizers'>[] = [];
-      for (let index = 0; index < 26; index += 1) {
-        const trustedOrgId = await insertSeedOrganizer(ctx, {
-          name: `Trusted Community ${index}`,
-          isPublicDirectory: true,
-        });
-        trustedOrganizerIds.push(trustedOrgId);
-        const [memberId] = await insertSeedUsers(ctx, [
-          {name: `Shared Member ${index}`},
-        ]);
-        sharedMemberIds.push(memberId);
-        await addMember(ctx, memberId, trustedOrgId);
-
-        await insertSeedApplicationsOnly(ctx, [
-          {
-            userId: memberId,
-            organizerId: trustedOrgId,
-            status: 'approved',
-            answers: {},
-          },
-        ]);
-      }
-      return {sharedMemberIds, trustedOrganizerIds};
-    });
-    await Promise.all(
-      trustedOrganizerIds.map((trustedOrganizerId) =>
-        seedTrustLink(t, targetOrgId, trustedOrganizerId),
-      ),
-    );
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await expect(
-      asAdmin.query(api.users.profile.listWithApplications, {
-        paginationOpts: {numItems: 50, cursor: null},
-        organizerId: targetOrgId,
-      }),
-    ).rejects.toThrow('Too many active trust links (26). Max supported: 20.');
-  });
-
-  it('paginates active members without letting stale applicant rows consume the page', async () => {
-    const t = convexTest();
-    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Root Admin Active Page',
-      email: 'root-admin-active-page@example.com',
-    })) as Id<'users'>;
-    await seedRootAdmin(t, adminId);
-
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Active Page Community',
-      },
-    )) as Id<'organizers'>;
-
-    const activeMemberId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Visible Active Member',
-        email: 'visible-active-member@example.com',
-      },
-    )) as Id<'users'>;
-    const staleApplicantId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Stale Rejected Applicant',
-        email: 'stale-rejected-applicant@example.com',
-      },
-    )) as Id<'users'>;
-
     await t.mutation(api.testing.applications.seedApplication, {
-      userId: activeMemberId,
-      organizerId,
+      userId: untrustedMemberId,
+      organizerId: untrustedOrgId,
       status: 'approved',
       answers: {},
     });
-
-    const rejectedApplicationId = (await t.mutation(
-      api.testing.applications.seedApplication,
-      {
-        userId: staleApplicantId,
-        organizerId,
-        status: 'rejected',
-        answers: {},
-      },
-    )) as Id<'applications'>;
-
-    await t.run(async (ctx) => {
-      const staleSortTime = Date.now() + 10_000;
-      await insertSeedDirectoryRow(ctx, {
-        organizerId,
-        userId: staleApplicantId,
-        sortTime: staleSortTime,
-        applicationId: rejectedApplicationId,
-        applicationStatus: 'rejected',
-      });
-    });
+    await seedTrustLink(t, targetOrgId, trustedOrgId);
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const firstPage = await asAdmin.query(
-      api.users.profile.listWithApplications,
-      {
-        paginationOpts: {numItems: 1, cursor: null},
-        organizerId,
-      },
-    );
 
-    expect(firstPage.page).toHaveLength(1);
-    expect(firstPage.page[0]?.user._id).toBe(activeMemberId);
-    expect(firstPage.page[0]?.communityAccessSource).toBe(
-      'approved_application',
-    );
-    expect(firstPage.isDone).toBe(true);
-  });
+    const ours = await asAdmin.query(api.users.profile.listWithApplications, {
+      paginationOpts: {numItems: 10, cursor: null},
+      organizerId: targetOrgId,
+      source: 'ours',
+    });
+    expect(
+      ours.page.find((row) => row.user._id === approvedMemberId)
+        ?.communityAccessSource,
+    ).toBe('approved_application');
+    expect(
+      ours.page.find((row) => row.user._id === magicMemberId),
+    ).toMatchObject({
+      communityAccessSource: 'magic_link',
+      application: null,
+    });
+    expect(
+      ours.page.find((row) => row.user._id === sharedOnlyMemberId),
+    ).toBeUndefined();
 
-  it('keeps source-less legacy rows when authz still grants current access', async () => {
-    const t = convexTest();
-    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Root Admin Legacy Active',
-      email: 'root-admin-legacy-active@example.com',
-    })) as Id<'users'>;
-    await seedRootAdmin(t, adminId);
-
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Legacy Active Community',
-      },
-    )) as Id<'organizers'>;
-
-    const legacyMemberId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Legacy Active Member',
-        email: 'legacy-active-member@example.com',
-      },
-    )) as Id<'users'>;
-
-    const revokedApplicationId = (await t.mutation(
-      api.testing.applications.seedApplication,
-      {
-        userId: legacyMemberId,
-        organizerId,
-        status: 'revoked',
-        answers: {},
-      },
-    )) as Id<'applications'>;
-
-    await t.run(async (ctx) => {
-      await addMember(ctx, legacyMemberId, organizerId);
-      const now = Date.now();
-      await insertSeedDirectoryRow(ctx, {
-        organizerId,
-        userId: legacyMemberId,
-        sortTime: now,
-        applicationId: revokedApplicationId,
-        applicationStatus: 'revoked',
-      });
+    const shared = await asAdmin.query(api.users.profile.listWithApplications, {
+      paginationOpts: {numItems: 10, cursor: null},
+      organizerId: targetOrgId,
+      source: 'shared',
+      trustedOrganizerId: trustedOrgId,
+    });
+    expect(shared.page.map((row) => row.user._id)).toEqual([
+      sharedOnlyMemberId,
+    ]);
+    expect(shared.page[0]).toMatchObject({
+      communityAccessSource: 'shared',
+      trustedViaOrganizerName: 'Trusted Community',
+      // Must never leak the trusted community's private vetting answers.
+      application: null,
     });
 
-    const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(
+    // Requesting an untrusted organizer returns empty on both list and search.
+    const untrustedList = await asAdmin.query(
       api.users.profile.listWithApplications,
       {
         paginationOpts: {numItems: 10, cursor: null},
-        organizerId,
+        organizerId: targetOrgId,
+        source: 'shared',
+        trustedOrganizerId: untrustedOrgId,
       },
     );
+    expect(untrustedList.page).toEqual([]);
 
-    const legacyRow = results.page.find(
-      (row) => row.user._id === legacyMemberId,
+    const untrustedSearch = await asAdmin.query(
+      api.users.profile.searchMembers,
+      {
+        organizerId: targetOrgId,
+        search: 'Untrusted',
+        source: 'shared',
+        trustedOrganizerId: untrustedOrgId,
+      },
     );
-    expect(legacyRow?.application?.status).toBe('revoked');
-    expect(legacyRow?.communityAccessSource).toBe('direct_member');
+    expect(untrustedSearch).toEqual({results: [], searchCapped: false});
   });
 
-  it('paginates organizer users beyond 500 application rows without dropping later members', async () => {
+  it('paginates direct members cleanly across multiple cursor pages', async () => {
     const t = convexTest();
     const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Community Admin Large Organizer',
-      email: 'cadmin-large-org@example.com',
+      name: 'Root Admin Paged',
+      email: 'root-admin-paged@example.com',
     })) as Id<'users'>;
+    await seedRootAdmin(t, adminId);
+
     const organizerId = (await t.mutation(
       api.testing.communities.seedOrganizer,
       {
-        name: 'Large Organizer',
+        name: 'Paged Community',
       },
     )) as Id<'organizers'>;
 
-    await seedRootAdmin(t, adminId);
-
-    const memberIds = await t.run(async (ctx) => {
-      const ids = await insertSeedUsers(
-        ctx,
-        Array.from({length: 505}, (_, index) => ({
-          name: `Large Organizer Member ${index}`,
-          email: `large-organizer-${index}@example.com`,
-        })),
-      );
-      const applicationIds = await insertSeedApplicationsOnly(
-        ctx,
-        ids.map((userId) => ({userId, organizerId, status: 'approved'})),
-      );
-      const now = Date.now();
-      for (const [index, userId] of ids.entries()) {
-        await insertSeedDirectoryRow(ctx, {
-          organizerId,
-          userId,
-          applicationId: applicationIds[index]!,
-          applicationStatus: 'approved',
-          sortTime: now + index,
-          communityAccessSource: 'approved_application',
-        });
-      }
-      return ids;
-    });
+    const memberIds: Id<'users'>[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+        name: `Paged Member ${index}`,
+        email: `paged-member-${index}@example.com`,
+      })) as Id<'users'>;
+      memberIds.push(userId);
+      await addOrganizerMember(t, userId, organizerId);
+    }
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const pageSize = 250;
     const firstPage = await asAdmin.query(
       api.users.profile.listWithApplications,
       {
-        paginationOpts: {numItems: pageSize, cursor: null},
+        paginationOpts: {numItems: 2, cursor: null},
         organizerId,
       },
     );
     const secondPage = await asAdmin.query(
       api.users.profile.listWithApplications,
       {
-        paginationOpts: {numItems: pageSize, cursor: firstPage.continueCursor},
+        paginationOpts: {numItems: 2, cursor: firstPage.continueCursor},
         organizerId,
       },
     );
     const thirdPage = await asAdmin.query(
       api.users.profile.listWithApplications,
       {
-        paginationOpts: {numItems: pageSize, cursor: secondPage.continueCursor},
+        paginationOpts: {numItems: 2, cursor: secondPage.continueCursor},
         organizerId,
       },
     );
 
-    expect(firstPage.page).toHaveLength(pageSize);
+    expect(firstPage.page).toHaveLength(2);
     expect(firstPage.isDone).toBe(false);
-    expect(secondPage.page).toHaveLength(pageSize);
-    expect(thirdPage.page).toHaveLength(5);
+    expect(secondPage.page).toHaveLength(2);
+    expect(secondPage.isDone).toBe(false);
+    expect(thirdPage.page).toHaveLength(1);
     expect(thirdPage.isDone).toBe(true);
     expect(
       new Set(
@@ -953,7 +842,7 @@ describe('Users', () => {
     ).toEqual(new Set(memberIds));
   });
 
-  it('lists a revoked-application user after they regain current access', async () => {
+  it('lists a revoked-application user after they regain direct access via magic link', async () => {
     const t = convexTest();
     const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
       name: 'Community Admin 2',
@@ -966,15 +855,7 @@ describe('Users', () => {
         name: 'Target Community Revoked',
       },
     )) as Id<'organizers'>;
-
     await seedCommunityAdmin(t, adminId, targetOrgId);
-
-    const trustedOrgId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Trusted Community Revoked',
-      },
-    )) as Id<'organizers'>;
 
     const revokedMemberId = (await t.mutation(
       api.testing.users.createUserDirectly,
@@ -1007,21 +888,10 @@ describe('Users', () => {
       status: 'revoked',
       answers: {},
     });
-
     await t.mutation(api.testing.magic_links.seedMagicLinkRedemption, {
       magicLinkId,
       userId: revokedMemberId,
     });
-
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: revokedMemberId,
-      organizerId: trustedOrgId,
-      status: 'approved',
-      answers: {},
-    });
-
-    await addOrganizerMember(t, revokedMemberId, trustedOrgId);
-    await seedTrustLink(t, targetOrgId, trustedOrgId);
 
     const asAdmin = t.withIdentity({subject: adminId});
     const results = await asAdmin.query(
@@ -1038,264 +908,6 @@ describe('Users', () => {
     expect(revokedRow?.application?.status).toBe('revoked');
     expect(revokedRow?.communityAccessSource).toBe('magic_link');
     expect(revokedRow?.trustedViaOrganizerName).toBeUndefined();
-  });
-
-  it('coalesces duplicate organizer rebuild requests', async () => {
-    const t = convexTest();
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Coalesced Rebuild Community',
-      },
-    )) as Id<'organizers'>;
-
-    await t.run(async (ctx) => {
-      await enqueueOrganizerDirectoryRebuild(ctx, organizerId);
-      await enqueueOrganizerDirectoryRebuild(ctx, organizerId);
-
-      const rebuild = await ctx.db
-        .query('organizer_user_directory_rebuilds')
-        .withIndex('by_organizer', (q) => q.eq('organizerId', organizerId))
-        .unique();
-
-      expect(rebuild?._id).toBeTruthy();
-      expect(rebuild?.status).toBe('queued');
-      expect(rebuild?.restartRequested).toBeUndefined();
-    });
-  });
-
-  it('marks a running organizer rebuild for restart instead of queueing a duplicate', async () => {
-    const t = convexTest();
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Restarted Rebuild Community',
-      },
-    )) as Id<'organizers'>;
-
-    await t.run(async (ctx) => {
-      await enqueueOrganizerDirectoryRebuild(ctx, organizerId);
-      const rebuild = await ctx.db
-        .query('organizer_user_directory_rebuilds')
-        .withIndex('by_organizer', (q) => q.eq('organizerId', organizerId))
-        .unique();
-
-      expect(rebuild?._id).toBeTruthy();
-      // A request during a run must ask for a restart, not add a second row.
-      await markSeedDirectoryRebuildRunning(ctx, rebuild!._id);
-
-      await enqueueOrganizerDirectoryRebuild(ctx, organizerId);
-
-      const updatedRebuild = await ctx.db
-        .query('organizer_user_directory_rebuilds')
-        .withIndex('by_organizer', (q) => q.eq('organizerId', organizerId))
-        .unique();
-
-      expect(updatedRebuild?._id).toBe(rebuild?._id);
-      expect(updatedRebuild?.status).toBe('running');
-      expect(updatedRebuild?.restartRequested).toBe(true);
-    });
-  });
-
-  it('coalesces duplicate membership propagation requests', async () => {
-    const t = convexTest();
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Propagation Source Community',
-      },
-    )) as Id<'organizers'>;
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Propagation User',
-      email: 'propagation-user@example.com',
-    })) as Id<'users'>;
-
-    await t.run(async (ctx) => {
-      await enqueueMembershipPropagation(ctx, {organizerId, userId});
-      await enqueueMembershipPropagation(ctx, {organizerId, userId});
-
-      const propagation = await ctx.db
-        .query('organizer_user_directory_membership_propagations')
-        .withIndex('by_organizer_and_user', (q) =>
-          q.eq('organizerId', organizerId).eq('userId', userId),
-        )
-        .unique();
-
-      expect(propagation?._id).toBeTruthy();
-      expect(propagation?.status).toBe('queued');
-      expect(propagation?.restartRequested).toBeUndefined();
-    });
-  });
-
-  it('marks a running membership propagation for restart instead of queueing a duplicate', async () => {
-    const t = convexTest();
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Propagation Restart Community',
-      },
-    )) as Id<'organizers'>;
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Propagation Restart User',
-      email: 'propagation-restart-user@example.com',
-    })) as Id<'users'>;
-
-    await t.run(async (ctx) => {
-      await enqueueMembershipPropagation(ctx, {organizerId, userId});
-      const propagation = await ctx.db
-        .query('organizer_user_directory_membership_propagations')
-        .withIndex('by_organizer_and_user', (q) =>
-          q.eq('organizerId', organizerId).eq('userId', userId),
-        )
-        .unique();
-
-      expect(propagation?._id).toBeTruthy();
-      // A request during a run must ask for a restart, not add a second row.
-      await markSeedMembershipPropagationRunning(ctx, propagation!._id);
-
-      await enqueueMembershipPropagation(ctx, {organizerId, userId});
-
-      const updatedPropagation = await ctx.db
-        .query('organizer_user_directory_membership_propagations')
-        .withIndex('by_organizer_and_user', (q) =>
-          q.eq('organizerId', organizerId).eq('userId', userId),
-        )
-        .unique();
-
-      expect(updatedPropagation?._id).toBe(propagation?._id);
-      expect(updatedPropagation?.status).toBe('running');
-      expect(updatedPropagation?.restartRequested).toBe(true);
-    });
-  });
-
-  it('propagates shared membership changes through the background worker', async () => {
-    const t = convexTest();
-    const trustingOrganizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Trusting Shared Worker Org',
-      },
-    )) as Id<'organizers'>;
-    const trustedOrganizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Trusted Shared Worker Org',
-      },
-    )) as Id<'organizers'>;
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Shared Worker Member',
-      email: 'shared-worker-member@example.com',
-    })) as Id<'users'>;
-
-    await t.run(async (ctx) => {
-      await addTrustLink(ctx, trustingOrganizerId, trustedOrganizerId);
-      await addMember(ctx, userId, trustedOrganizerId);
-      await refreshOrganizerDirectoryForMembershipChange(ctx, {
-        organizerId: trustedOrganizerId,
-        userId,
-      });
-      await ctx.runMutation(
-        internal.communities.directory.users
-          .propagateMembershipChangeToTrustingOrganizersInternal,
-        {
-          organizerId: trustedOrganizerId,
-          userId,
-        },
-      );
-
-      const sharedEntry = await ctx.db
-        .query('organizer_user_directory')
-        .withIndex('by_organizer_and_user', (q) =>
-          q.eq('organizerId', trustingOrganizerId).eq('userId', userId),
-        )
-        .unique();
-
-      expect(sharedEntry?.communityAccessSource).toBe('shared');
-      expect(sharedEntry?.trustedViaOrganizerName).toBe(
-        'Trusted Shared Worker Org',
-      );
-    });
-  });
-
-  it('batches shared membership propagation across many trusting organizers', async () => {
-    const t = convexTest();
-    const trustedOrganizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Trusted Batch Worker Org',
-      },
-    )) as Id<'organizers'>;
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Batched Shared Worker Member',
-      email: 'batched-shared-worker-member@example.com',
-    })) as Id<'users'>;
-    const trustingOrganizerIds = await Promise.all(
-      Array.from(
-        {length: 21},
-        (_, index) =>
-          t.mutation(api.testing.communities.seedOrganizer, {
-            name: `Trusting Batch Worker Org ${index}`,
-          }) as Promise<Id<'organizers'>>,
-      ),
-    );
-
-    await t.run(async (ctx) => {
-      for (const trustingOrganizerId of trustingOrganizerIds) {
-        await addTrustLink(ctx, trustingOrganizerId, trustedOrganizerId);
-      }
-      await addMember(ctx, userId, trustedOrganizerId);
-
-      const firstPage = await ctx.runMutation(
-        internal.communities.directory.users
-          .propagateMembershipChangeToTrustingOrganizersInternal,
-        {
-          organizerId: trustedOrganizerId,
-          userId,
-          paginationOpts: {cursor: null, numItems: 10},
-        },
-      );
-      const secondPage = await ctx.runMutation(
-        internal.communities.directory.users
-          .propagateMembershipChangeToTrustingOrganizersInternal,
-        {
-          organizerId: trustedOrganizerId,
-          userId,
-          paginationOpts: {cursor: firstPage.continueCursor, numItems: 10},
-        },
-      );
-      const thirdPage = await ctx.runMutation(
-        internal.communities.directory.users
-          .propagateMembershipChangeToTrustingOrganizersInternal,
-        {
-          organizerId: trustedOrganizerId,
-          userId,
-          paginationOpts: {cursor: secondPage.continueCursor, numItems: 10},
-        },
-      );
-
-      expect(firstPage.processedOrganizers).toBe(10);
-      expect(firstPage.isDone).toBe(false);
-      expect(firstPage.continueCursor).not.toBe('');
-      expect(secondPage.processedOrganizers).toBe(10);
-      expect(secondPage.isDone).toBe(false);
-      expect(secondPage.continueCursor).not.toBe('');
-      expect(thirdPage.processedOrganizers).toBe(1);
-      expect(thirdPage.isDone).toBe(true);
-
-      for (const trustingOrganizerId of trustingOrganizerIds) {
-        const sharedEntry = await ctx.db
-          .query('organizer_user_directory')
-          .withIndex('by_organizer_and_user', (q) =>
-            q.eq('organizerId', trustingOrganizerId).eq('userId', userId),
-          )
-          .unique();
-
-        expect(sharedEntry?.communityAccessSource).toBe('shared');
-        expect(sharedEntry?.trustedViaOrganizerName).toBe(
-          'Trusted Batch Worker Org',
-        );
-      }
-    });
   });
 
   it('current does not expose emailChangeToken', async () => {

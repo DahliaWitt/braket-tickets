@@ -18,7 +18,6 @@ import {
 import {throwAppError} from '../../lib/errors';
 import {getImageUrls} from '../../lib/images';
 import {assertTrustLinkLimit} from '../../lib/trust_links';
-import {enqueueOrganizerDirectoryRebuild} from '../../lib/users/organizer_directory';
 
 type AuthCtx = QueryCtx | MutationCtx;
 
@@ -71,7 +70,6 @@ export async function createTrustLinkHandler(
   await addTrustLink(ctx, args.trustingOrganizerId, args.trustedOrganizerId, {
     actorId: userId,
   });
-  await enqueueOrganizerDirectoryRebuild(ctx, args.trustingOrganizerId);
   await recordAuditLog(ctx, {
     organizerId: args.trustingOrganizerId,
     actorId: userId,
@@ -112,7 +110,6 @@ export async function removeTrustLinkHandler(
       actorId: userId,
     },
   );
-  await enqueueOrganizerDirectoryRebuild(ctx, args.trustingOrganizerId);
   const trustedOrganizer = await ctx.db.get(
     'organizers',
     args.trustedOrganizerId,

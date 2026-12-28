@@ -288,6 +288,7 @@ These legacy mechanisms are gone and should not appear in new code:
 - `vettingTrustLinks` table
 - `organizer_trust_links` table
 - `organizer_member_directory` table
+- `organizer_user_directory`, `organizer_user_directory_rebuilds`, and `organizer_user_directory_membership_propagations` tables
 - using `magic_link_redemption_log` as an authorization gate
 
 ## 13. Developer Checklist

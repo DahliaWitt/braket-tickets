@@ -8,7 +8,6 @@ import {countOrganizerMembersExactFromAuthz} from './lib/authz';
 import {reconcileOrganizerMemberCount} from './lib/communities/member_counter';
 import {reconcileShardedMarketingEmailStats} from './lib/marketing_emails/stats_counter';
 import {summarizeMarketingDeliveryStats} from './lib/marketing_emails/tracking';
-import {hasOrganizerMagicLinkRedemption} from './lib/users/organizer_directory';
 import {resolveEventTicketTiers} from './lib/events/ticket_tiers';
 import {validateTicketTiers} from '@shared/domain/ticket-tier';
 import {calculateTicketTierCounts} from './lib/orders/inventory_reconciliation';
@@ -300,27 +299,6 @@ export const backfillMagicLinkRedemptionOrganizers = migrations.define({
 });
 
 /**
- * Corrects member-list rows saved as `direct_member` for people who redeemed
- * one of the community's magic links. Saved labels are not recomputed on read.
- * Run after `backfillMagicLinkRedemptionOrganizers` so each check is a single
- * indexed lookup.
- */
-export const repairMagicLinkDirectoryLabels = migrations.define({
-  table: 'organizer_user_directory',
-  migrateOne: async (ctx, entry) => {
-    if (entry.communityAccessSource !== 'direct_member') return {};
-    const redeemedMagicLink = await hasOrganizerMagicLinkRedemption(
-      ctx,
-      entry.organizerId,
-      entry.userId,
-    );
-    return redeemedMagicLink
-      ? {communityAccessSource: 'magic_link' as const}
-      : {};
-  },
-});
-
-/**
  * Reconciles each community's sharded direct-member counter against exact
  * `effectiveRoles` membership in authz. One organizer per transaction;
  * idempotent and safe to re-run with `{reset: true}` as a drift repair task.
@@ -339,6 +317,46 @@ export const backfillOrganizerMemberCounts = migrations.define({
 });
 
 /**
+ * Deletes legacy `organizer_user_directory` projection rows (including copied
+ * vetting `applicationAnswers`) after member listing moved directly onto authz.
+ * Idempotent: once drained, subsequent runs are no-ops. Remove this migration
+ * and the table definition in a Phase 2 PR after `lib:getStatus` reports
+ * completion on both dev and production.
+ */
+export const clearOrganizerUserDirectory = migrations.define({
+  table: 'organizer_user_directory',
+  migrateOne: async (ctx, row) => {
+    await ctx.db.delete('organizer_user_directory', row._id);
+  },
+});
+
+/**
+ * Deletes legacy `organizer_user_directory_rebuilds` job rows after the
+ * directory projection was retired. Remove with the table in Phase 2.
+ */
+export const clearOrganizerUserDirectoryRebuilds = migrations.define({
+  table: 'organizer_user_directory_rebuilds',
+  migrateOne: async (ctx, row) => {
+    await ctx.db.delete('organizer_user_directory_rebuilds', row._id);
+  },
+});
+
+/**
+ * Deletes legacy `organizer_user_directory_membership_propagations` job rows
+ * after the directory projection was retired. Remove with the table in Phase 2.
+ */
+export const clearOrganizerUserDirectoryMembershipPropagations =
+  migrations.define({
+    table: 'organizer_user_directory_membership_propagations',
+    migrateOne: async (ctx, row) => {
+      await ctx.db.delete(
+        'organizer_user_directory_membership_propagations',
+        row._id,
+      );
+    },
+  });
+
+/**
  * Safe, idempotent migrations run automatically after `pnpm convex deploy`
  * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
  * tracks completion per migration, so subsequent deploys skip finished entries.
@@ -347,8 +365,10 @@ export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillEventCheckedInCount,
   internal.migrations.backfillMarketingEmailShardedStats,
   internal.migrations.backfillMagicLinkRedemptionOrganizers,
-  internal.migrations.repairMagicLinkDirectoryLabels,
   internal.migrations.backfillOrganizerMemberCounts,
+  internal.migrations.clearOrganizerUserDirectory,
+  internal.migrations.clearOrganizerUserDirectoryRebuilds,
+  internal.migrations.clearOrganizerUserDirectoryMembershipPropagations,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */

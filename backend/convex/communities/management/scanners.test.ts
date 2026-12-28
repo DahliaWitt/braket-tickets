@@ -452,10 +452,8 @@ describe('community_scanners', () => {
         name: args.name,
         email: args.email,
       });
-      // Approved application is the production path that populates
-      // organizer_user_directory (see testing/applications.ts
-      // insertSeedApplication: approved + organizerId -> addMember +
-      // refreshOrganizerDirectoryForMembershipChange).
+      // Approved application is the production path that grants community
+      // membership in authz (see testing/applications.ts insertSeedApplication).
       await t.mutation(api.testing.applications.seedApplication, {
         userId,
         organizerId: args.organizerId,

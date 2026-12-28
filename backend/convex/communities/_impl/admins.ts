@@ -23,10 +23,6 @@ import {auditUserName, recordAuditLog} from '../../lib/audit_log';
 import {cancelPendingInvitesCreatedBy} from '../../lib/admin_invites';
 import {ensureApprovedMarketingPreference} from '../../lib/marketing_emails/preferences';
 import {collectAllQueryUnsafe} from '../../lib/query_scan';
-import {
-  recomputeOrganizerDirectoryRow,
-  refreshOrganizerDirectoryForMembershipChange,
-} from '../../lib/users/organizer_directory';
 import {throwAppError} from '../../lib/errors';
 import {
   buildCommunityUserRows,
@@ -102,10 +98,6 @@ export async function grantCommunityAdmin(
       userId: args.userId,
       organizerId,
     });
-    await refreshOrganizerDirectoryForMembershipChange(ctx, {
-      organizerId,
-      userId: args.userId,
-    });
   }
 
   if (roleAdded) {
@@ -167,11 +159,6 @@ export async function revokeCommunityAdmin(
       }),
     ]);
   }
-
-  await recomputeOrganizerDirectoryRow(ctx, {
-    organizerId,
-    userId: args.userId,
-  });
 
   const notifPref = await ctx.db
     .query('adminNotificationPreferences')

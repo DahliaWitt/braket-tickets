@@ -392,10 +392,12 @@ const schemaTables = {
     .index('by_organizer_and_creation', ['organizerId']),
 
   /**
-   * Derived admin-directory rows for organizer-scoped membership review.
+   * @deprecated No longer read or written by runtime code.
    *
-   * Read model only. Never use this table for authorization or event/ticket
-   * gating; membership remains sourced from authz tuples.
+   * Retained in schema during Phase 1 so `migrations:clearOrganizerUserDirectory`
+   * (invoked via `migrations:runPostDeployMigrations`) deletes all legacy rows
+   * — including copied `applicationAnswers` — on every deployment before a
+   * Phase 2 PR drops the empty table definition.
    */
   organizer_user_directory: defineTable({
     organizerId: v.id('organizers'),
@@ -410,33 +412,28 @@ const schemaTables = {
     isCommunityAdmin: v.optional(v.boolean()),
     communityAccessSource: v.optional(communityAccessSourceValidator),
     trustedViaOrganizerName: v.optional(v.string()),
-  })
-    .index('by_organizer_and_user', ['organizerId', 'userId'])
-    .index('by_organizer_and_sortTime_and_user', [
-      'organizerId',
-      'sortTime',
-      'userId',
-    ]),
+  }),
 
   /**
-   * Coalesced rebuild state for organizer admin-directory projections.
+   * @deprecated No longer read or written by runtime code.
    *
-   * At most one row should exist per organizer. Used to avoid queueing duplicate
-   * full rebuild jobs when several writes request the same projection refresh.
+   * Retained in schema during Phase 1 while
+   * `migrations:clearOrganizerUserDirectoryRebuilds` drains existing rows
+   * before a Phase 2 PR drops the empty table definition.
    */
   organizer_user_directory_rebuilds: defineTable({
     organizerId: v.id('organizers'),
     status: organizerDirectoryJobStatusValidator,
     continueCursor: v.optional(v.string()),
     restartRequested: v.optional(v.boolean()),
-  }).index('by_organizer', ['organizerId']),
+  }),
 
   /**
-   * Coalesced propagation state for shared-access directory updates triggered
-   * by direct membership changes in a trusted organizer.
+   * @deprecated No longer read or written by runtime code.
    *
-   * At most one row should exist per (organizer, user) pair. Used to avoid
-   * queueing duplicate scans across trusting organizers for the same member.
+   * Retained in schema during Phase 1 while
+   * `migrations:clearOrganizerUserDirectoryMembershipPropagations` drains
+   * existing rows before a Phase 2 PR drops the empty table definition.
    */
   organizer_user_directory_membership_propagations: defineTable({
     organizerId: v.id('organizers'),
@@ -444,7 +441,7 @@ const schemaTables = {
     status: organizerDirectoryJobStatusValidator,
     continueCursor: v.optional(v.string()),
     restartRequested: v.optional(v.boolean()),
-  }).index('by_organizer_and_user', ['organizerId', 'userId']),
+  }),
 
   /**
    * Admin notification preferences for community admins.
