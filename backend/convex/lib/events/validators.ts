@@ -41,7 +41,6 @@ export const eventDocFields = {
   inventoryId: v.optional(v.id('event_inventory')),
   checkedInCount: v.optional(v.number()),
   lastCheckInAt: v.optional(v.union(v.number(), v.null())),
-  paidOutAt: v.optional(v.number()),
 };
 
 export const eventDocValidator = v.object(eventDocFields);
@@ -226,7 +225,10 @@ export const tierPricingStatsValidator = v.array(
 );
 
 export const managementSummaryValidator = v.object({
-  event: canonicalEventDocValidator,
+  event: v.object({
+    ...canonicalEventFields,
+    paidOutAt: v.optional(v.number()),
+  }),
   soldCount: v.number(),
   heldCount: v.number(),
   remainingCount: v.number(),
