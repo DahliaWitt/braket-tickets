@@ -14,9 +14,6 @@ echo "📦 Fresh worktree detected — installing dependencies..."
 echo ""
 
 pnpm install
-if [ -d "frontend" ]; then
-  (cd frontend && pnpm install)
-fi
 
 # Copy .env files from the main worktree (they're gitignored, so worktrees don't get them)
 MAIN_ROOT="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"

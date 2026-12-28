@@ -16,14 +16,14 @@ export type SeedSandboxPurchaseFixtureArgs = Omit<
 export type SeedSandboxPurchaseFixtureResult = FunctionReturnType<
   typeof api.seed.ops.seedSandboxPurchaseFixture
 >;
-export type SeedUserAndGetTokensArgs = Omit<
-  FunctionArgs<typeof api.seed.actions.seedUserAndGetTokens>,
+export type SeedUserViaSignUpArgs = Omit<
+  FunctionArgs<typeof api.seed.actions.seedUserViaSignUp>,
   'seedToken'
 >;
-export type SeedUserAndGetTokensResult = FunctionReturnType<
-  typeof api.seed.actions.seedUserAndGetTokens
+export type SeedUserViaSignUpResult = FunctionReturnType<
+  typeof api.seed.actions.seedUserViaSignUp
 >;
-export type SeedUserId = SeedUserAndGetTokensResult['userId'];
+export type SeedUserId = SeedUserViaSignUpResult['userId'];
 
 export function getSeedErrorText(error: unknown): string {
   if (error instanceof Error) {
@@ -118,13 +118,13 @@ export async function seedClearBetterAuthUsers(
   );
 }
 
-export async function seedUserAndGetTokens(
+export async function seedUserViaSignUp(
   client: SeedClient,
   seedToken: string,
-  args: SeedUserAndGetTokensArgs,
-): Promise<SeedUserAndGetTokensResult> {
+  args: SeedUserViaSignUpArgs,
+): Promise<SeedUserViaSignUpResult> {
   return await runSeedCall(() =>
-    client.action(api.seed.actions.seedUserAndGetTokens, {
+    client.action(api.seed.actions.seedUserViaSignUp, {
       ...args,
       seedToken,
     }),

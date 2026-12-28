@@ -16,7 +16,8 @@ import {
 import {isNonRetryableReadError, retryWithDelays} from '@/utils/async-control';
 import {ConfirmationStateComponent} from '@ui/components/composites/confirmation-state/confirmation-state.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
-import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
+import {AuthConfirmShellComponent} from './auth-confirm-shell.component';
+import {injectAuthReadyRedirect} from './auth-ready-redirect';
 
 type ConfirmState = 'loading' | 'success' | 'error';
 
@@ -63,71 +64,62 @@ const LINK_CONFIRM_RETRY_DELAYS_MS = [0, 500, 1000, 2000, 4000] as const;
   imports: [
     RouterLink,
     ZardButtonComponent,
-    ZardCardComponent,
+    AuthConfirmShellComponent,
     ConfirmationStateComponent,
   ],
   template: `
-    <div
-      class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
-    >
-      <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border"
-      >
-        <div class="space-y-6 p-6 text-center">
-          @switch (state()) {
-            @case ('loading') {
-              <app-confirmation-state
-                icon="loader-circle"
-                title="Connecting provider..."
-                description="Just a moment while we finish linking this login method."
-                variant="loading"
-                [loading]="true"
-              />
-            }
-            @case ('success') {
-              <app-confirmation-state
-                icon="check"
-                title="Provider connected"
-                description="Your account can now use this login method."
-                variant="success"
-              >
-                <a
-                  routerLink="/account"
-                  z-button
-                  class="w-full font-display tracking-wider uppercase"
-                >
-                  Back to Account
-                </a>
-              </app-confirmation-state>
-            }
-            @case ('error') {
-              <app-confirmation-state
-                icon="x"
-                title="Provider unavailable"
-                [description]="error() ?? ''"
-                variant="error"
-              >
-                <a
-                  routerLink="/account"
-                  z-button
-                  zType="ghost"
-                  class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
-                >
-                  Back to Account
-                </a>
-              </app-confirmation-state>
-            }
-          }
-        </div>
-      </z-card>
-    </div>
+    <app-auth-confirm-shell>
+      @switch (state()) {
+        @case ('loading') {
+          <app-confirmation-state
+            icon="loader-circle"
+            title="Connecting provider..."
+            description="Just a moment while we finish linking this login method."
+            variant="loading"
+            [loading]="true"
+          />
+        }
+        @case ('success') {
+          <app-confirmation-state
+            icon="check"
+            title="Provider connected"
+            description="Your account can now use this login method."
+            variant="success"
+          >
+            <a
+              routerLink="/account"
+              z-button
+              class="w-full font-display tracking-wider uppercase"
+            >
+              Back to Account
+            </a>
+          </app-confirmation-state>
+        }
+        @case ('error') {
+          <app-confirmation-state
+            icon="x"
+            title="Provider unavailable"
+            [description]="error() ?? ''"
+            variant="error"
+          >
+            <a
+              routerLink="/account"
+              z-button
+              zType="ghost"
+              class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            >
+              Back to Account
+            </a>
+          </app-confirmation-state>
+        }
+      }
+    </app-auth-confirm-shell>
   `,
 })
 export class ConfirmSocialLinkComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
-  private readonly redirectHandled = signal(false);
   private readonly initialized = signal(false);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
@@ -168,32 +160,10 @@ export class ConfirmSocialLinkComponent {
       void this.initialize(provider);
     });
 
-    effect(() => {
-      const state = this.state();
-      const initialized = this.auth.authInitialized();
-      const authenticated = this.auth.isAuthenticated();
-      const user = this.auth.user();
-      const alreadyHandled = untracked(() => this.redirectHandled());
-
-      if (alreadyHandled || state !== 'success') {
-        return;
-      }
-
-      if (!initialized || !authenticated || !user) {
-        return;
-      }
-
-      void this.navigateToAccount();
+    injectAuthReadyRedirect({
+      when: () => this.state() === 'success',
+      navigate: () => this.router.navigate(['/account']),
     });
-  }
-
-  private async navigateToAccount(): Promise<void> {
-    if (untracked(() => this.redirectHandled())) {
-      return;
-    }
-
-    this.redirectHandled.set(true);
-    await this.router.navigate(['/account']);
   }
 
   private async initialize(provider: SocialProvider): Promise<void> {

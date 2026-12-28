@@ -6,10 +6,10 @@ import {requireSeedAuthorization} from '../lib/environment';
 import {clearBetterAuthSeedUsers} from '../testing/utilities';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. Same pattern as stripe/actions.ts.
 import {
-  seedUserAndGetTokensArgsValidator,
-  seedUserAndGetTokensImpl,
+  seedUserViaSignUpArgsValidator,
+  seedUserViaSignUpImpl,
 } from '../testing/users_node';
-import {seedUserAndGetTokensResultValidator} from '../testing/wrappers';
+import {seedUserViaSignUpResultValidator} from '../testing/wrappers';
 
 const seedTokenArgs = {
   seedToken: v.string(),
@@ -27,14 +27,14 @@ export const clearBetterAuthUsers = action({
   },
 });
 
-export const seedUserAndGetTokens = action({
+export const seedUserViaSignUp = action({
   args: {
     ...seedTokenArgs,
-    ...seedUserAndGetTokensArgsValidator,
+    ...seedUserViaSignUpArgsValidator,
   },
-  returns: seedUserAndGetTokensResultValidator,
+  returns: seedUserViaSignUpResultValidator,
   handler: async (ctx, {seedToken, ...args}) => {
     requireSeedAuthorization(seedToken);
-    return await seedUserAndGetTokensImpl(ctx, args);
+    return await seedUserViaSignUpImpl(ctx, args);
   },
 });

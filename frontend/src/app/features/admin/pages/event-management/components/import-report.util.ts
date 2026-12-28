@@ -3,7 +3,7 @@ import {type ImportBatchResult} from '@/features/admin/models/event-management.m
 import {
   type ImportReport,
   type ImportReportOutcome,
-} from '@/features/admin/import';
+} from '@/features/admin/import/import-surface.types';
 
 /**
  * Maps the server-authoritative bulk-import result (`ImportBatchResult`, shared

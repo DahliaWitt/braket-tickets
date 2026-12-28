@@ -1,6 +1,7 @@
 import {
   afterNextRender,
   Component,
+  DestroyRef,
   inject,
   signal,
   computed,
@@ -26,19 +27,18 @@ import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
-import type {FunctionArgs} from 'convex/server';
-import {injectQuery, injectQueries, skipToken} from 'convex-angular';
+import {injectQuery, skipToken} from 'convex-angular';
 
 import {type Ticket} from '../../models/ticket.model';
-import {type BatchAvailability} from '@/features/admin/services/events.service';
+import {injectBatchAvailability} from '@/core/utils/batch-availability';
 import {isEventEnded} from '@/features/admin/utils/event-date.utils';
 import type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
+import {copyWithToast} from '@/utils/clipboard';
 import {formatUsdCents} from '@shared/pricing/pricing-summary';
 import {getTicketTierName} from '@shared/domain/ticket-tier';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
-import {MAX_EVENT_IDS_PER_BATCH} from '@/core/models/event.types';
 
 /** Resale listing data mapped to a ticket */
 interface TicketResaleInfo {
@@ -75,7 +75,7 @@ interface TicketResaleInfo {
             MY TICKETS
             @if (isLoading() && tickets().length > 0) {
               <span
-                class="animate-in fade-in zoom-in ml-4 inline-flex items-center gap-1.5 rounded-full border border-secondary/20 bg-secondary/10 px-2 py-0.5 duration-300"
+                class="ml-4 inline-flex animate-in items-center gap-1.5 rounded-full border border-secondary/20 bg-secondary/10 px-2 py-0.5 duration-300 fade-in"
               >
                 <span
                   class="h-1.5 w-1.5 animate-pulse rounded-full bg-secondary"
@@ -91,7 +91,7 @@ interface TicketResaleInfo {
 
         @if (hasLoadError()) {
           <div
-            class="animate-in fade-in zoom-in mx-auto flex w-full max-w-xl flex-col items-center justify-center py-16 text-center duration-500"
+            class="mx-auto flex w-full max-w-xl animate-in flex-col items-center justify-center py-16 text-center duration-300 zoom-in-95 fade-in"
             data-testid="tickets-error-state"
             role="alert"
             aria-live="assertive"
@@ -130,19 +130,12 @@ interface TicketResaleInfo {
             </a>
           </div>
         } @else {
-          <div class="grid gap-6 md:grid-cols-2">
-            @for (ticket of tickets(); track ticket._id; let i = $index) {
+          <div
+            class="grid animate-in gap-6 duration-300 ease-out fade-in slide-in-from-bottom-2 md:grid-cols-2"
+          >
+            @for (ticket of tickets(); track ticket._id) {
               <z-card
-                [class]="
-                  'ph-no-capture group animate-in fade-in slide-in-from-bottom-8 overflow-hidden border-border bg-card/80 transition-transform duration-300 motion-safe:hover:scale-[1.01] ' +
-                  (i === 0
-                    ? 'delay-75'
-                    : i === 1
-                      ? 'delay-150'
-                      : i === 2
-                        ? 'delay-225'
-                        : 'delay-300')
-                "
+                class="ph-no-capture group overflow-hidden border-border bg-card/80 transition-transform duration-300 motion-safe:hover:scale-[1.01]"
                 [zTitle]="ticketTitle"
                 role="article"
                 data-testid="ticket-card"
@@ -397,8 +390,9 @@ interface TicketResaleInfo {
                       <!-- State B: Eligible to list for resale (the backend refuses once the event is over) -->
                       @if (resaleConfirmationTicketId() === ticket._id) {
                         <div
-                          class="animate-in fade-in slide-in-from-bottom-2 mt-4 w-full rounded-lg border border-primary/30 bg-primary/10 p-4 text-left duration-200"
+                          class="mt-4 w-full animate-in rounded-lg border border-primary/30 bg-primary/10 p-4 text-left duration-200 fade-in slide-in-from-bottom-2"
                           data-testid="resale-confirmation-panel"
+                          data-state="open"
                           role="region"
                           aria-label="Confirm resale listing"
                           aria-live="polite"
@@ -575,6 +569,14 @@ export class TicketsComponent {
   private resaleService = inject(ResaleService);
   private browser = inject(BrowserPlatformService);
   private injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
+  private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.clearCopyResetTimer();
+    });
+  }
 
   // Consume the service-based resource. `ticketsResource.value` is a plain
   // computed signal (not an Angular resource), so it never throws on error —
@@ -610,44 +612,12 @@ export class TicketsComponent {
     return [...ids];
   });
 
-  /**
-   * Live availability subscriptions, one per chunk of event ids. `now` is
-   * frozen at subscribe time (Date.now() is not a signal), mirroring
-   * event-details' availabilityQuery: the callback re-runs only when
-   * uniqueEventIds() changes, so there is no minute-timer resubscribe.
-   */
-  private readonly availabilityQueries = injectQueries(() => {
-    const eventIds = this.uniqueEventIds();
-    if (eventIds.length === 0) return {};
-    const now = Math.floor(Date.now() / 60000) * 60000;
-    const defs: Record<
-      string,
-      {
-        query: typeof api.events.public.getBatchAvailability;
-        args: FunctionArgs<typeof api.events.public.getBatchAvailability>;
-      }
-    > = {};
-    for (let i = 0; i < eventIds.length; i += MAX_EVENT_IDS_PER_BATCH) {
-      const chunk = eventIds.slice(
-        i,
-        i + MAX_EVENT_IDS_PER_BATCH,
-      ) as Id<'events'>[];
-      defs[`chunk_${i / MAX_EVENT_IDS_PER_BATCH}`] = {
-        query: api.events.public.getBatchAvailability,
-        args: {eventIds: chunk, now},
-      };
-    }
-    return defs;
-  });
+  private readonly batchAvailability = injectBatchAvailability(
+    this.uniqueEventIds,
+  );
 
   /** Merged availability map across all chunk subscriptions. */
-  private readonly availabilityMap = computed<BatchAvailability>(() => {
-    const merged: BatchAvailability = {};
-    for (const chunk of Object.values(this.availabilityQueries.results())) {
-      if (chunk) Object.assign(merged, chunk);
-    }
-    return merged;
-  });
+  private readonly availabilityMap = this.batchAvailability.availability;
 
   /** Only the tickets query counts: availability is just for the resale banners. */
   readonly hasLoadError = computed(
@@ -866,21 +836,29 @@ export class TicketsComponent {
     }
   }
 
-  copyId(id: string) {
-    this.browser.writeClipboardText(id).then(
-      () => {
-        this.copiedId.set(id);
-        toast.success('Ticket ID copied.');
-        setTimeout(() => {
-          if (this.copiedId() === id) {
-            this.copiedId.set(null);
-          }
-        }, 2000);
-      },
-      (err) => {
-        logger.error('Failed to copy ticket ID', err);
-        toast.error('Failed to copy ticket ID.');
-      },
-    );
+  copyId(id: string): void {
+    void copyWithToast(this.browser, id, {
+      successMessage: 'Ticket ID copied.',
+      errorMessage: 'Failed to copy ticket ID.',
+      logMessage: 'Failed to copy ticket ID',
+    }).then((copied) => {
+      if (!copied) return;
+
+      this.clearCopyResetTimer();
+      this.copiedId.set(id);
+      this.copyResetTimer = setTimeout(() => {
+        this.copyResetTimer = null;
+        if (this.copiedId() === id) {
+          this.copiedId.set(null);
+        }
+      }, 2000);
+    });
+  }
+
+  private clearCopyResetTimer(): void {
+    if (this.copyResetTimer !== null) {
+      clearTimeout(this.copyResetTimer);
+      this.copyResetTimer = null;
+    }
   }
 }

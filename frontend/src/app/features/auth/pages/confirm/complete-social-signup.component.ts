@@ -12,7 +12,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {sanitizeInternalReturnUrl} from '@/core/services/auth-navigation';
 import {ConfirmationStateComponent} from '@ui/components/composites/confirmation-state/confirmation-state.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
-import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
+import {AuthConfirmShellComponent} from './auth-confirm-shell.component';
 
 type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
 
@@ -22,101 +22,93 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
   imports: [
     RouterLink,
     ZardButtonComponent,
-    ZardCardComponent,
+    AuthConfirmShellComponent,
     ConfirmationStateComponent,
   ],
   template: `
-    <div
-      class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
-    >
-      <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border"
-      >
-        <div class="space-y-6 p-6">
-          @if (state() === 'error') {
-            <app-confirmation-state
-              icon="x"
-              title="Account setup unavailable"
-              [description]="error() ?? ''"
-              variant="error"
-            >
-              <a
-                routerLink="/login"
-                z-button
-                zType="ghost"
-                class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
-              >
-                Back to Login
-              </a>
-            </app-confirmation-state>
-          } @else {
-            <app-confirmation-state
-              class="block text-center"
-              icon="badge-check"
-              title="Terms"
-              [titleHidden]="true"
-              description="Agree to the terms to finish creating your account."
-              [variant]="
-                state() === 'loading' || state() === 'submitting'
-                  ? 'loading'
-                  : 'success'
-              "
-              [loading]="state() === 'loading' || state() === 'submitting'"
-            />
+    <app-auth-confirm-shell [centered]="false">
+      @if (state() === 'error') {
+        <app-confirmation-state
+          icon="x"
+          title="Account setup unavailable"
+          [description]="error() ?? ''"
+          variant="error"
+        >
+          <a
+            routerLink="/login"
+            z-button
+            zType="ghost"
+            class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          >
+            Back to Login
+          </a>
+        </app-confirmation-state>
+      } @else {
+        <app-confirmation-state
+          class="block text-center"
+          icon="badge-check"
+          title="Terms"
+          [titleHidden]="true"
+          description="Agree to the terms to finish creating your account."
+          [variant]="
+            state() === 'loading' || state() === 'submitting'
+              ? 'loading'
+              : 'success'
+          "
+          [loading]="state() === 'loading' || state() === 'submitting'"
+        />
 
-            <label
-              class="flex items-start gap-3 font-sans text-sm leading-relaxed text-muted-foreground"
+        <label
+          class="flex items-start gap-3 font-sans text-sm leading-relaxed text-muted-foreground"
+        >
+          <input
+            type="checkbox"
+            [checked]="acceptedTerms()"
+            [disabled]="state() !== 'ready'"
+            (change)="acceptedTerms.set(!acceptedTerms())"
+            class="mt-0.5 h-6 w-6 rounded border-border bg-background text-primary focus:ring-primary focus:ring-offset-background"
+          />
+          <span>
+            I agree to the
+            <a
+              routerLink="/terms"
+              class="text-primary hover:underline"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Terms of Service</a
             >
-              <input
-                type="checkbox"
-                [checked]="acceptedTerms()"
-                [disabled]="state() !== 'ready'"
-                (change)="acceptedTerms.set(!acceptedTerms())"
-                class="mt-0.5 h-6 w-6 rounded border-border bg-background text-primary focus:ring-primary focus:ring-offset-background"
-              />
-              <span>
-                I agree to the
-                <a
-                  routerLink="/terms"
-                  class="text-primary hover:underline"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Terms of Service</a
-                >
-                and
-                <a
-                  routerLink="/privacy"
-                  class="text-primary hover:underline"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Privacy Policy</a
-                >.
-              </span>
-            </label>
+            and
+            <a
+              routerLink="/privacy"
+              class="text-primary hover:underline"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Privacy Policy</a
+            >.
+          </span>
+        </label>
 
-            @if (inlineError()) {
-              <p
-                data-testid="social-signup-inline-error"
-                class="mono-label text-2xs text-destructive-text"
-              >
-                {{ inlineError() }}
-              </p>
-            }
+        @if (inlineError()) {
+          <p
+            data-testid="social-signup-inline-error"
+            class="mono-label text-2xs text-destructive-text"
+          >
+            {{ inlineError() }}
+          </p>
+        }
 
-            <button
-              z-button
-              type="button"
-              class="w-full font-display tracking-wider uppercase"
-              [zLoading]="state() === 'submitting'"
-              [zDisabled]="continueDisabled()"
-              (click)="complete()"
-            >
-              Create account
-            </button>
-          }
-        </div>
-      </z-card>
-    </div>
+        <button
+          z-button
+          type="button"
+          class="w-full font-display tracking-wider uppercase"
+          [zLoading]="state() === 'submitting'"
+          [zDisabled]="continueDisabled()"
+          (click)="complete()"
+        >
+          Create account
+        </button>
+      }
+    </app-auth-confirm-shell>
   `,
 })
 export class CompleteSocialSignupComponent {

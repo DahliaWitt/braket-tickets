@@ -104,33 +104,7 @@
   <!-- CREATE LINK button moved inline with info alert inside the magic-links tab -->
 
   @if (showLoading()) {
-    <!-- Loading State -->
-    <div
-      data-testid="loading-state"
-      class="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-3"
-    >
-      @for (i of [1, 2, 3]; track i) {
-        <div class="rounded-lg border border-border bg-card/80 p-6">
-          <z-skeleton class="mb-3 h-3 w-20" />
-          <z-skeleton class="h-8 w-16" />
-        </div>
-      }
-    </div>
-    <div class="space-y-4">
-      @for (i of [1, 2, 3]; track i) {
-        <div class="space-y-3 rounded-lg border border-border bg-card/80 p-6">
-          <div class="flex items-center justify-between">
-            <z-skeleton class="h-5 w-32" />
-            <z-skeleton class="h-5 w-16" />
-          </div>
-          <z-skeleton class="h-4 w-48" />
-          <div class="flex gap-2">
-            <z-skeleton class="h-8 w-20" />
-            <z-skeleton class="h-8 w-20" />
-          </div>
-        </div>
-      }
-    </div>
+    <app-card-list-skeleton data-testid="loading-state" />
   } @else if (hasLoadError()) {
     <!-- Failed to load managed communities or resolve ?community= -->
     <div
@@ -286,32 +260,7 @@
           }
         </div>
         @if (isLoading()) {
-          <!-- Magic Links Loading State -->
-          <div class="ph-no-capture mb-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
-            @for (i of [1, 2, 3]; track i) {
-              <div class="rounded-lg border border-border bg-card/80 p-6">
-                <z-skeleton class="mb-3 h-3 w-20" />
-                <z-skeleton class="h-8 w-16" />
-              </div>
-            }
-          </div>
-          <div class="ph-no-capture space-y-4">
-            @for (i of [1, 2, 3]; track i) {
-              <div
-                class="space-y-3 rounded-lg border border-border bg-card/80 p-6"
-              >
-                <div class="flex items-center justify-between">
-                  <z-skeleton class="h-5 w-32" />
-                  <z-skeleton class="h-5 w-16" />
-                </div>
-                <z-skeleton class="h-4 w-48" />
-                <div class="flex gap-2">
-                  <z-skeleton class="h-8 w-20" />
-                  <z-skeleton class="h-8 w-20" />
-                </div>
-              </div>
-            }
-          </div>
+          <app-card-list-skeleton class="ph-no-capture" />
         } @else if (links().length === 0 && pastLinksCount() === 0) {
           <!-- Empty State: both lists empty -->
           <div
@@ -380,11 +329,13 @@
 
           @if (clipboardStatus(); as status) {
             <p
-              class="mb-4 font-mono text-xs text-success"
+              class="mb-4 font-mono text-xs"
+              [class.text-success]="status.copied"
+              [class.text-destructive-text]="!status.copied"
               aria-live="polite"
               data-testid="magic-link-copy-status"
             >
-              {{ status }}
+              {{ status.message }}
             </p>
           }
 

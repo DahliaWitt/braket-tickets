@@ -16,7 +16,7 @@ import {
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {AuthService} from '@/core/services/auth.service';
 import {injectPaginatedQuery, skipToken} from 'convex-angular';
-import {ConvexError} from 'convex/values';
+import {getConvexErrorData} from '@/core/utils/error-message.utils';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -310,13 +310,7 @@ export class AdminMembersTableComponent {
     try {
       if (this.shouldRevokeViaApplication(member) && member.application) {
         // applications.revoke is the canonical direct-approval revocation path.
-        const processorId = this.auth.currentUser()?._id;
-        if (!processorId) throw new Error('No user');
-        await this.appsService.revoke(
-          member.application._id,
-          processorId,
-          reason,
-        );
+        await this.appsService.revoke(member.application._id, reason);
       } else {
         // Shared and magic-link access are revoked with an organizer-scoped record.
         const organizerId = this.organizerId();
@@ -331,12 +325,7 @@ export class AdminMembersTableComponent {
       this.refreshData();
     } catch (e: unknown) {
       logger.error('Operation failed', e);
-      if (
-        e instanceof ConvexError &&
-        typeof e.data === 'object' &&
-        e.data !== null &&
-        (e.data as Record<string, unknown>)['code'] === 'LAST_ADMIN'
-      ) {
+      if (getConvexErrorData(e)?.['code'] === 'LAST_ADMIN') {
         toast.error(
           'cannot revoke the last community admin. assign another admin first.',
         );
@@ -393,20 +382,10 @@ export class AdminMembersTableComponent {
     this.setRowPending(member, status);
 
     try {
-      const processorId = this.auth.currentUser()?._id;
-      if (!processorId) throw new Error('No user');
       if (status === 'approved') {
-        await this.appsService.approve(
-          member.application._id,
-          member.user._id,
-          processorId,
-        );
+        await this.appsService.approve(member.application._id);
       } else {
-        await this.appsService.reject(
-          member.application._id,
-          processorId,
-          denyReason,
-        );
+        await this.appsService.reject(member.application._id, denyReason);
       }
       toast.success(`membership application ${status}`);
       this.refreshData();

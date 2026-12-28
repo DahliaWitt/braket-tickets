@@ -13,6 +13,7 @@ import {
 } from '../../lib/authz';
 import {
   canManageCommunity,
+  hasDirectCommunityMembership,
   isPlatformAdmin,
   requirePlatformAdmin,
   requireManageCommunity,
@@ -257,5 +258,5 @@ export async function isCommunityMemberOf(
   args: {organizerId: Id<'organizers'>},
 ): Promise<boolean> {
   const {_id: callerId} = await requireUser(ctx);
-  return await isCommunityMember(ctx, callerId, args.organizerId);
+  return await hasDirectCommunityMembership(ctx, callerId, args.organizerId);
 }

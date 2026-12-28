@@ -1,7 +1,11 @@
 import {v, type Infer} from 'convex/values';
 import type {Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
-import {authz} from '../lib/authz';
+import {
+  authz,
+  grantCommunityAdminMembership,
+  grantCommunityScannerRole,
+} from '../lib/authz';
 import {recordImageUpload} from '../lib/images';
 import {ADMIN_AUDIT_ACTIONS} from '../lib/admin_audit_actions';
 import {seedDemoDataValidator, testingMutation} from './wrappers';
@@ -283,32 +287,26 @@ export async function insertSeedDemoData(
   });
 
   // ── 3. Community roles ──
-  await authz.assignRole(ctx, kimId, 'community_admin', {
-    type: 'organizer',
-    id: lot45Id as string,
+  await grantCommunityAdminMembership(ctx, kimId, lot45Id, {
+    actorId: cooperId,
   });
   await addSeedMembership(ctx, kimId, lot45Id);
 
-  await authz.assignRole(ctx, nomiId, 'community_admin', {
-    type: 'organizer',
-    id: sisterCityId as string,
+  await grantCommunityAdminMembership(ctx, nomiId, sisterCityId, {
+    actorId: cooperId,
   });
   await addSeedMembership(ctx, nomiId, sisterCityId);
-  await authz.assignRole(ctx, nomiId, 'community_scanner', {
-    type: 'organizer',
-    id: sisterCityId as string,
+  await grantCommunityScannerRole(ctx, nomiId, sisterCityId, {
+    actorId: cooperId,
   });
-  await addSeedMembership(ctx, nomiId, sisterCityId);
 
-  await authz.assignRole(ctx, barneyId, 'community_scanner', {
-    type: 'organizer',
-    id: lot45Id as string,
+  await grantCommunityScannerRole(ctx, barneyId, lot45Id, {
+    actorId: cooperId,
   });
   await addSeedMembership(ctx, barneyId, lot45Id);
 
-  await authz.assignRole(ctx, cherylId, 'community_admin', {
-    type: 'organizer',
-    id: deepEndId as string,
+  await grantCommunityAdminMembership(ctx, cherylId, deepEndId, {
+    actorId: cooperId,
   });
   await addSeedMembership(ctx, cherylId, deepEndId);
 

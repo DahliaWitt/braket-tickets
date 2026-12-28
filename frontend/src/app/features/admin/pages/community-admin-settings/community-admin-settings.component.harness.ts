@@ -1,5 +1,7 @@
 import {ComponentHarness, HarnessPredicate} from '@angular/cdk/testing';
 import {ZardSelectComponentHarness} from '@/ui/components/primitives/select/select.component.harness';
+import {ZardSwitchHarness} from '@ui/components/primitives/switch/switch.harness';
+import {VettingQuestionsEditorComponentHarness} from '@/features/admin/components/vetting-questions-editor/vetting-questions-editor.component.harness';
 
 export class CommunityAdminSettingsHarness extends ComponentHarness {
   static hostSelector = 'app-community-admin-settings';
@@ -181,9 +183,24 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   private _publishBlockedWarning = this.locatorForOptional(
     '[data-testid="publish-blocked-warning"]',
   );
+  private _publishPaymentBlockedWarning = this.locatorForOptional(
+    '[data-testid="publish-payment-blocked-warning"]',
+  );
+  private _slugError = this.locatorForOptional(
+    '[data-testid="community-slug-error"]',
+  );
 
   async isPublishBlockedWarningVisible(): Promise<boolean> {
     return (await this._publishBlockedWarning()) !== null;
+  }
+
+  async isPublishPaymentBlockedWarningVisible(): Promise<boolean> {
+    return (await this._publishPaymentBlockedWarning()) !== null;
+  }
+
+  async getSlugErrorText(): Promise<string | null> {
+    const el = await this._slugError();
+    return el ? (await el.text()).trim() : null;
   }
 
   // ─── Char counters and validation errors ───────────
@@ -262,6 +279,20 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   private _stripeUserStepsState = this.locatorForOptional(
     '[data-testid="stripe-status-user-steps-state"]',
   );
+  private _platformOrganizerSection = this.locatorForOptional(
+    '[data-testid="platform-organizer-section"]',
+  );
+  private _platformOrganizerToggle = this.locatorFor(
+    new HarnessPredicate(ZardSwitchHarness, {
+      selector: '[data-testid="platform-organizer-toggle"]',
+    }),
+  );
+  private _platformOrganizerBadge = this.locatorForOptional(
+    '[data-testid="platform-organizer-badge"]',
+  );
+  private _platformOrganizerError = this.locatorForOptional(
+    '[data-testid="platform-organizer-error"]',
+  );
 
   async isStripeConnected(): Promise<boolean> {
     const el = await this._stripeConnectedStatus();
@@ -315,7 +346,38 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     return el ? (await el.text()).trim() : null;
   }
 
+  async isPlatformOrganizerSectionVisible(): Promise<boolean> {
+    return (await this._platformOrganizerSection()) !== null;
+  }
+
+  async isPlatformOrganizerEnabled(): Promise<boolean> {
+    const toggle = await this._platformOrganizerToggle();
+    return toggle.isChecked();
+  }
+
+  async isPlatformOrganizerToggleDisabled(): Promise<boolean> {
+    const toggle = await this._platformOrganizerToggle();
+    return toggle.isDisabled();
+  }
+
+  async clickPlatformOrganizerToggle(): Promise<void> {
+    const toggle = await this._platformOrganizerToggle();
+    await toggle.toggle();
+  }
+
+  async isPlatformOrganizerBadgeVisible(): Promise<boolean> {
+    return (await this._platformOrganizerBadge()) !== null;
+  }
+
+  async getPlatformOrganizerErrorText(): Promise<string | null> {
+    const el = await this._platformOrganizerError();
+    return el ? (await el.text()).trim() : null;
+  }
+
   // ─── Vetting Questions ─────────────────────────────
+  private _vettingEditor = this.locatorFor(
+    VettingQuestionsEditorComponentHarness,
+  );
   private _addQuestion = this.locatorFor('[data-testid="add-question"]');
   private _vettingQuestions = this.locatorForAll(
     '[data-testid="vetting-question"]',
@@ -326,6 +388,43 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   private _saveVetting = this.locatorForOptional(
     '[data-testid="save-vetting"]',
   );
+
+  async getVettingEditor(): Promise<VettingQuestionsEditorComponentHarness> {
+    return this._vettingEditor();
+  }
+
+  async getQuestionText(index: number): Promise<string> {
+    return (await this._vettingEditor()).getQuestionText(index);
+  }
+
+  async setQuestionText(index: number, value: string): Promise<void> {
+    await (await this._vettingEditor()).setQuestionText(index, value);
+  }
+
+  async getQuestionOptionsText(index: number): Promise<string> {
+    return (await this._vettingEditor()).getOptionsText(index);
+  }
+
+  async setQuestionOptionsText(index: number, value: string): Promise<void> {
+    await (await this._vettingEditor()).setOptionsText(index, value);
+  }
+
+  async getQuestionTypeText(index: number): Promise<string> {
+    return (await this._vettingEditor()).getQuestionTypeText(index);
+  }
+
+  async selectQuestionType(index: number, label: string): Promise<void> {
+    await (await this._vettingEditor()).selectQuestionType(index, label);
+  }
+
+  async toggleQuestionRequired(index: number): Promise<void> {
+    const checkbox = await this.locatorFor(`#settings-req-${index}`)();
+    await checkbox.click();
+  }
+
+  async clickRemoveQuestion(index: number): Promise<void> {
+    await (await this._vettingEditor()).clickRemoveQuestion(index);
+  }
 
   async getQuestionProblems(): Promise<string[]> {
     const problems = await this.locatorForAll(
@@ -573,12 +672,21 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   }
 
   async getNotificationModeSelect(): Promise<ZardSelectComponentHarness> {
-    return this.locatorFor(ZardSelectComponentHarness)();
+    return this.locatorFor(
+      ZardSelectComponentHarness.with({
+        selector: '[data-testid="notif-mode-select"]',
+      }),
+    )();
   }
 
   async selectNotifMode(mode: 'off' | 'all' | 'digest'): Promise<void> {
     const select = await this.getNotificationModeSelect();
-    await select.selectOptionByValue(mode);
+    const labels = {
+      off: 'Off',
+      all: 'All (immediate)',
+      digest: 'Daily digest',
+    };
+    await select.selectOption(labels[mode]);
   }
 
   async getSelectedNotifMode(): Promise<string> {
@@ -598,15 +706,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   async isSaveNotificationsDisabled(): Promise<boolean> {
     const btn = await this._saveNotificationsBtn();
     return (await btn.getAttribute('disabled')) !== null;
-  }
-
-  async saveNotificationsUsesHighContrastTokens(): Promise<boolean> {
-    const btn = await this._saveNotificationsBtn();
-    return (
-      (await btn.hasClass('bg-foreground')) &&
-      (await btn.hasClass('text-background')) &&
-      (await btn.hasClass('dark:bg-foreground'))
-    );
   }
 
   // ─── Aliases for test compatibility ───────────────────

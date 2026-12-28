@@ -11,8 +11,9 @@ import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
 import {sanitizeInternalReturnUrl} from '@/core/services/auth-navigation';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
-import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ConfirmationStateComponent} from '@ui/components/composites/confirmation-state/confirmation-state.component';
+import {AuthConfirmShellComponent} from './auth-confirm-shell.component';
+import {injectAuthReadyRedirect} from './auth-ready-redirect';
 import {resolveConfirmOAuthCallback} from './confirm-oauth-callback';
 
 type ConfirmState = 'loading' | 'success' | 'error';
@@ -23,78 +24,69 @@ type ConfirmState = 'loading' | 'success' | 'error';
   imports: [
     RouterLink,
     ZardButtonComponent,
-    ZardCardComponent,
+    AuthConfirmShellComponent,
     ConfirmationStateComponent,
   ],
   template: `
-    <div
-      class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
-    >
-      <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border"
-      >
-        <div class="space-y-6 p-6 text-center">
-          @switch (state()) {
-            @case ('loading') {
-              <app-confirmation-state
-                icon="loader-circle"
-                title="Verifying your email..."
-                description="Just a moment while we confirm your email address."
-                variant="loading"
-                [loading]="true"
-              />
-            }
-            @case ('success') {
-              <app-confirmation-state
-                iconId="success-icon"
-                icon="check"
-                title="Email Verified!"
-                description="Your email has been verified. You are being logged in and redirected..."
-                variant="success"
+    <app-auth-confirm-shell>
+      @switch (state()) {
+        @case ('loading') {
+          <app-confirmation-state
+            icon="loader-circle"
+            title="Verifying your email..."
+            description="Just a moment while we confirm your email address."
+            variant="loading"
+            [loading]="true"
+          />
+        }
+        @case ('success') {
+          <app-confirmation-state
+            iconId="success-icon"
+            icon="check"
+            title="Email Verified!"
+            description="Your email has been verified. You are being logged in and redirected..."
+            variant="success"
+          >
+            <a
+              id="login-link"
+              routerLink="/login"
+              z-button
+              zType="default"
+              class="w-full font-display tracking-wider uppercase"
+            >
+              Go to Login
+            </a>
+          </app-confirmation-state>
+        }
+        @case ('error') {
+          <app-confirmation-state
+            iconId="error-icon"
+            descriptionId="error-message"
+            icon="x"
+            title="Verification Failed"
+            [description]="error() ?? ''"
+            variant="error"
+          >
+            <div class="flex gap-3">
+              <a
+                routerLink="/login"
+                z-button
+                zType="ghost"
+                class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
               >
-                <a
-                  id="login-link"
-                  routerLink="/login"
-                  z-button
-                  zType="default"
-                  class="w-full font-display tracking-wider uppercase"
-                >
-                  Go to Login
-                </a>
-              </app-confirmation-state>
-            }
-            @case ('error') {
-              <app-confirmation-state
-                iconId="error-icon"
-                descriptionId="error-message"
-                icon="x"
-                title="Verification Failed"
-                [description]="error() ?? ''"
-                variant="error"
-              >
-                <div class="flex gap-3">
-                  <a
-                    routerLink="/login"
-                    z-button
-                    zType="ghost"
-                    class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
-                  >
-                    Back to Login
-                  </a>
-                </div>
-              </app-confirmation-state>
-            }
-          }
-        </div>
-      </z-card>
-    </div>
+                Back to Login
+              </a>
+            </div>
+          </app-confirmation-state>
+        }
+      }
+    </app-auth-confirm-shell>
   `,
 })
 export class ConfirmVerificationComponent {
   private auth = inject(AuthService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
-  private readonly redirectHandled = signal(false);
   private readonly initialized = signal(false);
   private readonly paramMap = toSignal(this.route.paramMap, {
     requireSync: true,
@@ -105,6 +97,15 @@ export class ConfirmVerificationComponent {
 
   readonly state = signal<ConfirmState>('loading');
   readonly error = signal<string | null>(null);
+
+  private readonly redirect = injectAuthReadyRedirect({
+    when: () => this.state() === 'success',
+    navigate: () => this.router.navigateByUrl(this.returnUrl()),
+    onUnauthenticated: () => {
+      this.error.set("we couldn't sign you in from this link. try logging in.");
+      this.state.set('error');
+    },
+  });
 
   constructor() {
     effect(() => {
@@ -125,37 +126,6 @@ export class ConfirmVerificationComponent {
       this.initialized.set(true);
       void this.confirmEmailVerification(ott, token, callbackError);
     });
-
-    effect(() => {
-      const state = this.state();
-      const initialized = this.auth.authInitialized();
-      const authenticated = this.auth.isAuthenticated();
-      const user = this.auth.user();
-      const alreadyHandled = untracked(() => this.redirectHandled());
-
-      if (alreadyHandled || state !== 'success') {
-        return;
-      }
-
-      if (!initialized) {
-        return;
-      }
-
-      if (!authenticated) {
-        this.error.set(
-          "we couldn't sign you in from this link. try logging in.",
-        );
-        this.state.set('error');
-        return;
-      }
-
-      if (!user) {
-        return;
-      }
-
-      this.redirectHandled.set(true);
-      void this.router.navigateByUrl(this.returnUrl());
-    });
   }
 
   private returnUrl(): string {
@@ -163,21 +133,7 @@ export class ConfirmVerificationComponent {
   }
 
   private async tryRedirectImmediately(): Promise<void> {
-    if (
-      this.redirectHandled() ||
-      !this.auth.authInitialized() ||
-      !this.auth.isAuthenticated()
-    ) {
-      return;
-    }
-
-    const user = this.auth.user();
-    if (!user) {
-      return;
-    }
-
-    this.redirectHandled.set(true);
-    await this.router.navigateByUrl(this.returnUrl());
+    await this.redirect.tryRedirectIfReady();
   }
 
   /**

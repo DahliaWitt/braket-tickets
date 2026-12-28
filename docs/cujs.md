@@ -421,7 +421,7 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Code anchors**
 
 - Route: [tickets.component.ts](frontend/src/app/features/tickets/pages/tickets/tickets.component.ts)
-- Backend: [tickets/public.ts](backend/convex/tickets/public.ts) (`getMyTickets`, `get`), [tickets/actions.ts](backend/convex/tickets/actions.ts) (`generateTicketPdf`, `getMyTicketPdf`)
+- Backend: [tickets/public.ts](backend/convex/tickets/public.ts) (`getMyTickets`), [tickets/actions.ts](backend/convex/tickets/actions.ts) (`generateTicketPdf`, `getMyTicketPdf`)
 
 ### 3.6 Subscribe to resale availability for a sold-out event
 
@@ -623,15 +623,15 @@ This is the organizer's full arc, from connecting Stripe to receiving the payout
 
 **Who**: community admins for non-platform organizers.
 **Criticality**: revenue. Without this, the community cannot publish paid events. The platform organizer is a special case that does not need this.
-**Entry points**: `/community-admin/settings`, `/admin/communities/:id/edit`.
+**Entry points**: `/community-admin/settings` (with `?community=<slug-or-id>` for platform admins; `/admin/communities/:id/edit` redirects here).
 **Successful outcome**: the community has a connected Stripe account with completed onboarding and verified payout settings.
 
 **Path**
 
-1. Admin opens the community editor or settings page.
+1. Admin opens the community settings page (`/community-admin/settings`).
 2. The Stripe Connect section shows current status (none, in progress, or connected).
-3. Admin clicks to begin onboarding. The page mounts Stripe's embedded Connect onboarding component (using `@stripe/connect-js`), not a redirect to a Stripe-hosted page.
-4. Admin completes Stripe's identity, business, and bank-account steps inside the embedded component.
+3. Admin clicks to begin onboarding. The page mounts Stripe's embedded Connect onboarding component (using `@stripe/connect-js`), and also provides a "Continue Setup on Stripe" hosted fallback for V2 accounts that require Stripe-hosted KYC.
+4. Admin completes Stripe's identity, business, and bank-account steps inside the embedded component or on the Stripe-hosted onboarding page (which returns to `/community-admin/settings?community=<id>&stripeOnboardingReturn=1`).
 5. Stripe pings back via webhooks as fields complete. The page reflects status changes.
 6. Once the account is fully onboarded with payouts capability, the community can be published and start selling.
 
@@ -643,7 +643,7 @@ This is the organizer's full arc, from connecting Stripe to receiving the payout
 **Code anchors**
 
 - Component: [stripe-connect-embed.component.ts](frontend/src/app/features/admin/components/stripe-connect/stripe-connect-embed.component.ts)
-- Routes: [community-editor.component.html:492](frontend/src/app/features/admin/pages/communities/community-editor/community-editor.component.html:492), [community-admin-settings.component.html:464](frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.html:464)
+- Route: [community-admin-settings.component.html](frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.html)
 - Backend: [stripe/connect.ts](backend/convex/stripe/connect.ts), [stripe/\_impl/connect.ts](backend/convex/stripe/_impl/connect.ts)
 
 ### 6.2 Create and publish an event
@@ -929,7 +929,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 
 **Who**: community admins (and root admin).
 **Criticality**: safety. Vetting questions and the code of conduct are the inputs to who joins. Description and contact info are the public face of the community.
-**Entry points**: `/community-admin/settings`, `/admin/communities/:id/edit`.
+**Entry points**: `/community-admin/settings` (with `?community=<slug-or-id>` for platform admins; `/admin/communities/:id/edit` redirects here).
 **Successful outcome**: the community's public profile and vetting form match what the admin intends.
 
 **Path**
@@ -946,7 +946,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 
 **Code anchors**
 
-- Route: [community-admin-settings.component.ts](frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.ts), [community-editor.component.ts](frontend/src/app/features/admin/pages/communities/community-editor/community-editor.component.ts)
+- Route: [community-admin-settings.component.ts](frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.ts)
 - Backend: [communities/profile.ts](backend/convex/communities/profile.ts) (`getAdmin`, `update`)
 
 ### 7.3 Review pending applications
@@ -1129,7 +1129,7 @@ Root admins set up new communities and resolve cross-community concerns. Most pr
 
 **Path**
 
-1. Direct creation: root admin fills the form (name, slug, description, vetting questions, status), saves.
+1. Direct creation: root admin fills the form (name, slug, description, contact info, public directory visibility, vetting questions) and saves; new communities always start in draft.
 2. Invite flow: root admin enters invitee email and community name in the Invite Admin dialog; the system creates the community and sends an admin invite atomically.
 3. After the invitee redeems (see 7.1), they become the first community admin.
 4. Root admin can later invite additional admins.
@@ -1141,7 +1141,7 @@ Root admins set up new communities and resolve cross-community concerns. Most pr
 
 **Code anchors**
 
-- Route: [community-editor.component.ts](frontend/src/app/features/admin/pages/communities/community-editor/community-editor.component.ts)
+- Route: [create-community.component.ts](frontend/src/app/features/admin/pages/communities/create-community/create-community.component.ts)
 - Backend: [communities/profile.ts](backend/convex/communities/profile.ts), [communities/admins.ts](backend/convex/communities/admins.ts)
 
 ---

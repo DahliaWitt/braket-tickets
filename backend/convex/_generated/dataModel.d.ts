@@ -258,6 +258,7 @@ export type DataModel = {
       by_organizer_and_creation: ["organizerId", "_creationTime"];
       by_organizer_status: ["organizerId", "status", "_creationTime"];
       by_status: ["status", "_creationTime"];
+      by_user: ["userId", "_creationTime"];
       by_user_and_organizer: ["userId", "organizerId", "_creationTime"];
       by_user_and_organizer_and_status: [
         "userId",
@@ -525,10 +526,6 @@ export type DataModel = {
       schedulerJobId?: Id<"_scheduled_functions">;
       sentAt?: number;
       status: "scheduled" | "sent" | "cancelled";
-      totalClickCount?: number;
-      totalOpenCount?: number;
-      uniqueClickCount?: number;
-      uniqueOpenCount?: number;
       _id: Id<"eventMarketingEmails">;
       _creationTime: number;
     };
@@ -542,11 +539,7 @@ export type DataModel = {
       | "scheduledFor"
       | "schedulerJobId"
       | "sentAt"
-      | "status"
-      | "totalClickCount"
-      | "totalOpenCount"
-      | "uniqueClickCount"
-      | "uniqueOpenCount";
+      | "status";
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
@@ -835,6 +828,7 @@ export type DataModel = {
       guestEmailLower?: string;
       guestSessionId?: Id<"guest_sessions">;
       magicLinkId: Id<"magic_links">;
+      organizerId?: Id<"organizers">;
       redeemedAt: number;
       userId?: Id<"users">;
       _id: Id<"magic_link_redemption_log">;
@@ -846,6 +840,7 @@ export type DataModel = {
       | "guestEmailLower"
       | "guestSessionId"
       | "magicLinkId"
+      | "organizerId"
       | "redeemedAt"
       | "userId";
     indexes: {
@@ -860,7 +855,7 @@ export type DataModel = {
         "_creationTime",
       ];
       by_magicLink_user: ["magicLinkId", "userId", "_creationTime"];
-      by_user: ["userId", "_creationTime"];
+      by_user_and_organizer: ["userId", "organizerId", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -1110,32 +1105,6 @@ export type DataModel = {
         "orderId",
         "kind",
         "stripeRefundId",
-        "_creationTime",
-      ];
-    };
-    searchIndexes: {};
-    vectorIndexes: {};
-  };
-  organizer_trust_links: {
-    document: {
-      trustedOrganizerId: Id<"organizers">;
-      trustingOrganizerId: Id<"organizers">;
-      _id: Id<"organizer_trust_links">;
-      _creationTime: number;
-    };
-    fieldPaths:
-      "_creationTime" | "_id" | "trustedOrganizerId" | "trustingOrganizerId";
-    indexes: {
-      by_id: ["_id"];
-      by_creation_time: ["_creationTime"];
-      by_trustedOrganizerId_and_trustingOrganizerId: [
-        "trustedOrganizerId",
-        "trustingOrganizerId",
-        "_creationTime",
-      ];
-      by_trustingOrganizerId_and_trustedOrganizerId: [
-        "trustingOrganizerId",
-        "trustedOrganizerId",
         "_creationTime",
       ];
     };

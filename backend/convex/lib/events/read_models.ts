@@ -153,7 +153,6 @@ export function toEventDetail(
     posterUrl: string | null;
     organizer: OrganizerDoc | null | undefined;
     organizerLogoUrl?: string | undefined;
-    guestCount: number;
   },
 ) {
   const eventData = toEventDocShape(event);
@@ -163,7 +162,6 @@ export function toEventDetail(
     posterUrl: args.posterUrl,
     organizer: toEventOrganizerSummary(args.organizer, args.organizerLogoUrl),
     ...buildOrganizerPaymentState(args.organizer),
-    guestCount: args.guestCount,
   };
 }
 

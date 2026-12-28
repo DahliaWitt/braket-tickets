@@ -30,6 +30,7 @@ import {mergeClasses} from '@ui/utils/merge-classes';
   template: `
     @if (zLoading()) {
       <z-icon
+        data-slot="button-spinner"
         zType="loader-circle"
         class="animate-spin duration-2000"
         aria-hidden="true"
@@ -43,7 +44,6 @@ import {mergeClasses} from '@ui/utils/merge-classes';
     '[class]': 'classes()',
     '[attr.aria-busy]': 'zLoading()',
     '[attr.data-type]': 'zType()',
-    '[attr.data-glow]': 'zGlow() || null',
     '[attr.data-icon-only]': 'iconOnly() || null',
     '[attr.data-disabled]': 'resolvedDisabled() ? "" : null',
     '[attr.aria-disabled]': 'ariaDisabledAttr()',
@@ -65,7 +65,6 @@ export class ZardButtonComponent {
   readonly zFull = input(false, {transform: booleanAttribute});
   readonly zLoading = input(false, {transform: booleanAttribute});
   readonly zDisabled = input(false, {transform: booleanAttribute});
-  readonly zGlow = input(false, {transform: booleanAttribute});
   readonly disabled = input(
     this.elementRef.nativeElement.hasAttribute('disabled'),
     {
@@ -152,7 +151,6 @@ export class ZardButtonComponent {
         zFull: this.zFull(),
         zLoading: this.zLoading(),
         zDisabled: this.resolvedDisabled(),
-        zGlow: this.zGlow(),
       }),
       this.class(),
     ),

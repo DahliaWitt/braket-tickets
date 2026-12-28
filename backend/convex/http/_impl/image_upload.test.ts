@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, onTestFinished, vi} from 'vitest';
 import {MAX_IMAGE_BYTES} from '@shared/images';
 import {api} from '../../_generated/api';
 import type {ActionCtx} from '../../_generated/server';
@@ -138,6 +138,13 @@ describe('POST /api/images', () => {
   });
 
   it('stops a user after 10 uploads in a minute', async () => {
+    // The limiter starts its window up to a minute back, at random. Zero
+    // starts it at the first call, so it cannot end halfway through the test.
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    onTestFinished(() => {
+      random.mockRestore();
+    });
+
     const {asUser} = await setupSignedInUser();
     for (let i = 0; i < 10; i += 1) {
       expect((await upload(asUser, PNG)).status).toBe(200);

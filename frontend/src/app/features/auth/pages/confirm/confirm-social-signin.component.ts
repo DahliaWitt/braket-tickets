@@ -12,7 +12,8 @@ import {AuthService} from '@/core/services/auth.service';
 import {sanitizeInternalReturnUrl} from '@/core/services/auth-navigation';
 import {ConfirmationStateComponent} from '@ui/components/composites/confirmation-state/confirmation-state.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
-import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
+import {AuthConfirmShellComponent} from './auth-confirm-shell.component';
+import {injectAuthReadyRedirect} from './auth-ready-redirect';
 import {resolveConfirmOAuthCallback} from './confirm-oauth-callback';
 
 type ConfirmState = 'loading' | 'success' | 'error';
@@ -23,71 +24,62 @@ type ConfirmState = 'loading' | 'success' | 'error';
   imports: [
     RouterLink,
     ZardButtonComponent,
-    ZardCardComponent,
+    AuthConfirmShellComponent,
     ConfirmationStateComponent,
   ],
   template: `
-    <div
-      class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
-    >
-      <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border"
-      >
-        <div class="space-y-6 p-6 text-center">
-          @switch (state()) {
-            @case ('loading') {
-              <app-confirmation-state
-                icon="loader-circle"
-                title="Signing you in..."
-                description="This should only take a second."
-                variant="loading"
-                [loading]="true"
-              />
-            }
-            @case ('success') {
-              <app-confirmation-state
-                icon="check"
-                title="You're signed in"
-                variant="success"
-              >
-                <button
-                  z-button
-                  type="button"
-                  class="w-full font-display tracking-wider uppercase"
-                  (click)="continueToApp()"
-                >
-                  Continue
-                </button>
-              </app-confirmation-state>
-            }
-            @case ('error') {
-              <app-confirmation-state
-                icon="x"
-                title="Authentication unavailable"
-                [description]="error() ?? ''"
-                variant="error"
-              >
-                <a
-                  routerLink="/login"
-                  z-button
-                  zType="ghost"
-                  class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
-                >
-                  Back to Auth
-                </a>
-              </app-confirmation-state>
-            }
-          }
-        </div>
-      </z-card>
-    </div>
+    <app-auth-confirm-shell>
+      @switch (state()) {
+        @case ('loading') {
+          <app-confirmation-state
+            icon="loader-circle"
+            title="Signing you in..."
+            description="This should only take a second."
+            variant="loading"
+            [loading]="true"
+          />
+        }
+        @case ('success') {
+          <app-confirmation-state
+            icon="check"
+            title="You're signed in"
+            variant="success"
+          >
+            <button
+              z-button
+              type="button"
+              class="w-full font-display tracking-wider uppercase"
+              (click)="continueToApp()"
+            >
+              Continue
+            </button>
+          </app-confirmation-state>
+        }
+        @case ('error') {
+          <app-confirmation-state
+            icon="x"
+            title="Authentication unavailable"
+            [description]="error() ?? ''"
+            variant="error"
+          >
+            <a
+              routerLink="/login"
+              z-button
+              zType="ghost"
+              class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            >
+              Back to Auth
+            </a>
+          </app-confirmation-state>
+        }
+      }
+    </app-auth-confirm-shell>
   `,
 })
 export class ConfirmSocialSigninComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
-  private readonly redirectHandled = signal(false);
   private readonly initialized = signal(false);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
@@ -95,6 +87,11 @@ export class ConfirmSocialSigninComponent {
 
   readonly state = signal<ConfirmState>('loading');
   readonly error = signal<string | null>(null);
+
+  private readonly redirect = injectAuthReadyRedirect({
+    when: () => this.state() === 'success',
+    navigate: () => this.router.navigateByUrl(this.resolveReturnUrl()),
+  });
 
   constructor() {
     effect(() => {
@@ -109,48 +106,10 @@ export class ConfirmSocialSigninComponent {
       this.initialized.set(true);
       void this.initialize(callbackError, ott);
     });
-
-    effect(() => {
-      const state = this.state();
-      const initialized = this.auth.authInitialized();
-      const authenticated = this.auth.isAuthenticated();
-      const user = this.auth.user();
-
-      if (state !== 'success') {
-        return;
-      }
-
-      if (!initialized || !authenticated || !user) {
-        return;
-      }
-
-      void this.navigateToReturnUrl();
-    });
   }
 
   async continueToApp(): Promise<void> {
-    await this.navigateToReturnUrl();
-  }
-
-  private async navigateToReturnUrl(): Promise<void> {
-    if (untracked(() => this.redirectHandled())) {
-      return;
-    }
-
-    this.redirectHandled.set(true);
-    await this.router.navigateByUrl(this.resolveReturnUrl());
-  }
-
-  private async navigateToReturnUrlIfReady(): Promise<void> {
-    if (
-      !this.auth.authInitialized() ||
-      !this.auth.isAuthenticated() ||
-      !this.auth.user()
-    ) {
-      return;
-    }
-
-    await this.navigateToReturnUrl();
+    await this.redirect.redirectNow();
   }
 
   private async initialize(
@@ -184,7 +143,7 @@ export class ConfirmSocialSigninComponent {
     }
 
     this.state.set('success');
-    await this.navigateToReturnUrlIfReady();
+    await this.redirect.tryRedirectIfReady();
   }
 
   private resolveReturnUrl(): string {

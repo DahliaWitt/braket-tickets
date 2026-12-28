@@ -3,6 +3,7 @@ import {mutation, query} from '../_generated/server';
 import {
   createTrustLinkHandler,
   getUserApprovalsHandler,
+  hasOutgoingTrustLinksHandler,
   listTrustLinksHandler,
   removeTrustLinkHandler,
   checkUserTrustHandler,
@@ -62,6 +63,14 @@ export const list = query({
   },
   returns: v.array(trustLinkRowValidator),
   handler: listTrustLinksHandler,
+});
+
+export const hasOutgoing = query({
+  args: {
+    organizerId: v.id('organizers'),
+  },
+  returns: v.boolean(),
+  handler: hasOutgoingTrustLinksHandler,
 });
 
 export const checkUserTrust = query({

@@ -9,9 +9,9 @@ import {
 import {toSignal} from '@angular/core/rxjs-interop';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
-import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ConfirmationStateComponent} from '@ui/components/composites/confirmation-state/confirmation-state.component';
 import {AuthService} from '@/core/services/auth.service';
+import {AuthConfirmShellComponent} from './auth-confirm-shell.component';
 
 type ConfirmState = 'loading' | 'pending' | 'success' | 'error';
 
@@ -21,90 +21,82 @@ type ConfirmState = 'loading' | 'pending' | 'success' | 'error';
   imports: [
     RouterLink,
     ZardButtonComponent,
-    ZardCardComponent,
+    AuthConfirmShellComponent,
     ConfirmationStateComponent,
   ],
   template: `
-    <div
-      class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
-    >
-      <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border"
-      >
-        <div class="space-y-6 p-6 text-center">
-          @switch (state()) {
-            @case ('loading') {
-              <app-confirmation-state
-                icon="loader-circle"
-                title="Updating your email..."
-                description="Just a moment while we process your request."
-                variant="loading"
-                [loading]="true"
-              />
-            }
-            @case ('success') {
-              <app-confirmation-state
-                iconId="success-icon"
-                icon="check"
-                title="email changed"
-                description="Your email has been updated."
-                variant="success"
+    <app-auth-confirm-shell>
+      @switch (state()) {
+        @case ('loading') {
+          <app-confirmation-state
+            icon="loader-circle"
+            title="Updating your email..."
+            description="Just a moment while we process your request."
+            variant="loading"
+            [loading]="true"
+          />
+        }
+        @case ('success') {
+          <app-confirmation-state
+            iconId="success-icon"
+            icon="check"
+            title="email changed"
+            description="Your email has been updated."
+            variant="success"
+          >
+            <a
+              id="account-link"
+              routerLink="/account"
+              z-button
+              zType="default"
+              class="w-full font-display tracking-wider uppercase"
+            >
+              Go to Account Settings
+            </a>
+          </app-confirmation-state>
+        }
+        @case ('pending') {
+          <app-confirmation-state
+            iconId="pending-icon"
+            descriptionId="pending-message"
+            icon="mail"
+            title="Almost Done"
+            [description]="pendingDescription()"
+            variant="warning"
+          >
+            <a
+              routerLink="/account"
+              z-button
+              zType="ghost"
+              class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            >
+              Back to Account
+            </a>
+          </app-confirmation-state>
+        }
+        @case ('error') {
+          <app-confirmation-state
+            iconId="error-icon"
+            descriptionId="error-message"
+            icon="x"
+            title="Update Failed"
+            [description]="error() ?? ''"
+            variant="error"
+          >
+            <div class="flex gap-3">
+              <a
+                routerLink="/account"
+                z-button
+                zType="ghost"
+                class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
               >
-                <a
-                  id="account-link"
-                  routerLink="/account"
-                  z-button
-                  zType="default"
-                  class="w-full font-display tracking-wider uppercase"
-                >
-                  Go to Account Settings
-                </a>
-              </app-confirmation-state>
-            }
-            @case ('pending') {
-              <app-confirmation-state
-                iconId="pending-icon"
-                descriptionId="pending-message"
-                icon="mail"
-                title="Almost Done"
-                [description]="pendingDescription()"
-                variant="warning"
-              >
-                <a
-                  routerLink="/account"
-                  z-button
-                  zType="ghost"
-                  class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
-                >
-                  Back to Account
-                </a>
-              </app-confirmation-state>
-            }
-            @case ('error') {
-              <app-confirmation-state
-                iconId="error-icon"
-                descriptionId="error-message"
-                icon="x"
-                title="Update Failed"
-                [description]="error() ?? ''"
-                variant="error"
-              >
-                <div class="flex gap-3">
-                  <a
-                    routerLink="/account"
-                    z-button
-                    zType="ghost"
-                    class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
-                  >
-                    Back to Account
-                  </a>
-                </div>
-              </app-confirmation-state>
-            }
-          }
-        </div>
-      </z-card>
-    </div>
+                Back to Account
+              </a>
+            </div>
+          </app-confirmation-state>
+        }
+      }
+    </app-auth-confirm-shell>
   `,
 })
 export class ConfirmEmailChangeComponent {

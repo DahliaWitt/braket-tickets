@@ -207,6 +207,7 @@ async function setup(options: {
   queryParamMap$?: BehaviorSubject<ParamMap>;
   routeParamMap$?: BehaviorSubject<ParamMap>;
   getAdminBySlugOrId?: Mock<(slugOrId: string) => Promise<unknown>>;
+  getAdminById?: Mock<(id: string) => Promise<unknown>>;
   communityBySlug?: {
     _id: Id<'organizers'>;
     name: string;
@@ -244,6 +245,8 @@ async function setup(options: {
   const getAdminBySlugOrId: Mock<(slugOrId: string) => Promise<unknown>> =
     options.getAdminBySlugOrId ??
     vi.fn().mockResolvedValue(options.communityBySlug ?? null);
+  const getAdminById: Mock<(id: string) => Promise<unknown>> =
+    options.getAdminById ?? vi.fn().mockResolvedValue(null);
   const onUpdate = vi
     .fn()
     .mockImplementation(
@@ -260,6 +263,31 @@ async function setup(options: {
             onData,
             onError,
           );
+        }
+
+        if (
+          functionReferenceMatches(_query, api.communities.profile.getAdmin)
+        ) {
+          const id =
+            typeof args === 'object' && args !== null && 'id' in args
+              ? String(args.id)
+              : '';
+          let active = true;
+          Promise.resolve(getAdminById(id)).then(
+            (community) => {
+              if (active) onData(community);
+            },
+            (error: unknown) => {
+              if (active) {
+                onError?.(
+                  error instanceof Error ? error : new Error(String(error)),
+                );
+              }
+            },
+          );
+          return () => {
+            active = false;
+          };
         }
 
         if (
@@ -438,6 +466,7 @@ async function setup(options: {
     authMock,
     convexMock,
     getAdminBySlugOrId,
+    getAdminById,
     activatedRouteMock,
     navigateSpy,
   };
@@ -1149,7 +1178,14 @@ describe('CommunityAdminComponent', () => {
       const successSpy = vi
         .spyOn(toast, 'success')
         .mockImplementation(() => 'toast-id');
-      const writeTextSpy = vi.fn().mockResolvedValue(undefined);
+      const errorSpy = vi
+        .spyOn(toast, 'error')
+        .mockImplementation(() => 'toast-id');
+      // The browser blocks the automatic copy, then allows the row's button.
+      const writeTextSpy = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Document is not focused'))
+        .mockResolvedValue(undefined);
       Object.assign(navigator, {clipboard: {writeText: writeTextSpy}});
 
       convexMock.mutation.mockImplementation(
@@ -1237,6 +1273,12 @@ describe('CommunityAdminComponent', () => {
       expect(successSpy).toHaveBeenCalledWith('Magic link created');
       expect(writeTextSpy).toHaveBeenCalledWith(
         `${window.location.origin}/invite/created-token`,
+      );
+      await expect
+        .poll(() => harness.getMagicLinkCopyStatus())
+        .toMatch(/not copied/i);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/not copied/i),
       );
       expect(await harness.getMagicLinkActionAriaLabels()).toContain(
         'Copy link QA Negative Redemption',
@@ -1921,6 +1963,49 @@ describe('CommunityAdminComponent', () => {
       expect(getAdminBySlugOrId).toHaveBeenCalledWith(orgA);
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgB);
     });
+
+    it('resolves ?communityId= via exact-ID getAdmin so a colliding slug cannot hijack it', async () => {
+      const orgA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' as Id<'organizers'>;
+      const orgB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' as Id<'organizers'>;
+      const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+      const {fixture, ctxMock, getAdminBySlugOrId, getAdminById} = await setup({
+        queryParamMap$,
+        selectedId: orgB,
+        communities: [orgA, orgB],
+        resolvedSlugs: {[orgB]: orgA},
+        spyOnNavigate: false,
+      });
+
+      const accessible = signal([orgA, orgB]);
+      ctxMock.communities.mockImplementation(accessible);
+
+      // Slug-first lookup would return orgB (whose slug collides with orgA's ID),
+      // while exact-ID lookup returns orgA.
+      getAdminBySlugOrId.mockResolvedValue({
+        _id: orgB,
+        name: 'Colliding Slug Org',
+        slug: orgA,
+      });
+      getAdminById.mockResolvedValueOnce({
+        _id: orgA,
+        name: 'Target Org',
+        slug: 'target-org',
+      });
+
+      queryParamMap$.next(convertToParamMap({communityId: orgA}));
+      await fixture.whenStable();
+
+      expect(getAdminById).toHaveBeenCalledWith(orgA);
+      expect(getAdminBySlugOrId).not.toHaveBeenCalled();
+      expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgA);
+
+      accessible.set([orgB]);
+      await fixture.whenStable();
+      expect(fixture.componentInstance.unresolvedCommunitySlug()).toBe(orgA);
+      expect(fixture.componentInstance.tabQueryParams()).toEqual({
+        communityId: orgA,
+      });
+    });
   });
 
   describe('real CommunityContextService integration (async race & live revocation)', () => {
@@ -2206,14 +2291,28 @@ describe('CommunityAdminComponent', () => {
 });
 
 describe('CommunityAdminComponent Convex auth gate (real CommunityContextService)', () => {
-  async function setupAuthGate(tab = 'pending') {
+  async function setupAuthGate(
+    tab = 'pending',
+    opts?: {
+      initialCommunity?: string;
+      initialLookup?: {_id: Id<'organizers'>; slug?: string} | null;
+      deferPublicDoc?: boolean;
+    },
+  ) {
     let communityId = FAKE_ORG_ID;
     let adminUserId = 'admin-1';
     let failAccess = false;
     let hasAccess = true;
     let heldContext: (() => void)[] | null = null;
-    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
-    const getAdminBySlugOrId = vi.fn().mockResolvedValue(null);
+    let emitCommunity: (data: unknown) => void = () => void 0;
+    const queryParamMap$ = new BehaviorSubject(
+      convertToParamMap(
+        opts?.initialCommunity ? {community: opts.initialCommunity} : {},
+      ),
+    );
+    const getAdminBySlugOrId = vi
+      .fn()
+      .mockResolvedValue(opts?.initialLookup ?? null);
     const sessionUserId = signal<string | null>('user-1');
     const authFailed = signal(false);
     const retryConvexAuth = vi.fn(() => authFailed.set(false));
@@ -2282,9 +2381,16 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
             return track('profile.getAdmin');
           }
           if (functionReferenceMatches(query, api.communities.public.get)) {
-            emitAsync(() =>
-              onData({_id: communityId, name: 'Test Community', slug: 'test'}),
-            );
+            emitCommunity = onData;
+            if (!opts?.deferPublicDoc) {
+              emitAsync(() =>
+                onData({
+                  _id: communityId,
+                  name: 'Test Community',
+                  slug: 'test',
+                }),
+              );
+            }
             return track('public.get');
           }
           emitAsync(() => onData([]));
@@ -2384,6 +2490,8 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
       setCommunity: (id: Id<'organizers'>) => {
         communityId = id;
       },
+      rename: (slug: string) =>
+        emitCommunity({_id: communityId, name: 'Test Community', slug}),
     };
   }
 
@@ -2454,6 +2562,77 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     expect(await fresh.isLogoVisible()).toBe(true);
     expect(await fresh.getVettingQuestionCount()).toBe(0);
     expect(fixture.componentInstance.isDirty()).toBe(false);
+  });
+
+  it('keeps a draft through a reconnection after the community slug changes', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      settings,
+      rename,
+    } = await setupAuthGate('settings');
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockImplementation(
+      (_commands, extras) => {
+        pin(String(extras?.queryParams?.['community']));
+        return Promise.resolve(true);
+      },
+    );
+    pin('test');
+    await fixture.whenStable();
+    getAdminBySlugOrId.mockImplementation((slug: string) =>
+      Promise.resolve(slug === 'new-name' ? {_id: FAKE_ORG_ID} : null),
+    );
+    rename('new-name');
+    await fixture.whenStable();
+    await (await settings()).setProfileName('Private draft');
+
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+
+    expect(await (await settings()).getProfileName()).toBe('Private draft');
+  });
+
+  it('rewrites the pinned slug when the first public doc already has the new slug', async () => {
+    const {fixture, rename} = await setupAuthGate('settings', {
+      initialCommunity: 'test',
+      initialLookup: {_id: FAKE_ORG_ID, slug: 'test'},
+      deferPublicDoc: true,
+    });
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+
+    rename('new-name');
+    await fixture.whenStable();
+
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: {community: 'new-name'},
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      }),
+    );
+  });
+
+  it('keeps an ID community param when the first public doc has a new slug', async () => {
+    const {fixture, rename} = await setupAuthGate('settings', {
+      initialCommunity: FAKE_ORG_ID,
+      initialLookup: {_id: FAKE_ORG_ID, slug: 'test'},
+      deferPublicDoc: true,
+    });
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+
+    rename('new-name');
+    await fixture.whenStable();
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('resolves only the latest pinned slug after auth returns', async () => {

@@ -9,10 +9,12 @@ import {DOCUMENT, IMAGE_CONFIG, IMAGE_LOADER} from '@angular/common';
 import {provideHttpClient} from '@angular/common/http';
 import {braketImageLoaderFactory} from './core/image-loader/braket-image-loader';
 import {
+  isActive,
   provideRouter,
   Router,
   withComponentInputBinding,
   withInMemoryScrolling,
+  withPreloading,
   withRouterConfig,
   withViewTransitions,
 } from '@angular/router';
@@ -26,6 +28,7 @@ import {withChunkErrorRecovery} from './core/error-handling/chunk-error-recovery
 import {AppErrorHandler} from './core/error-handling/app-error-handler';
 import {AuthService} from './core/services/auth.service';
 import {BrowserPlatformService} from './core/services/browser-platform.service';
+import {RolePreloadingStrategy} from './core/services/role-preloading-strategy';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -35,6 +38,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(
       routes,
       withComponentInputBinding(),
+      withPreloading(RolePreloadingStrategy),
       withInMemoryScrolling({
         anchorScrolling: 'enabled',
         scrollPositionRestoration: 'enabled',
@@ -43,6 +47,8 @@ export const appConfig: ApplicationConfig = {
         onSameUrlNavigation: 'reload',
       }),
       withViewTransitions({
+        // The first page plays its own entrance animations instead.
+        skipInitialTransition: true,
         onViewTransitionCreated: ({transition}) => {
           const router = inject(Router);
           const doc = inject(DOCUMENT);
@@ -54,9 +60,20 @@ export const appConfig: ApplicationConfig = {
           // Set once, never remove: removing re-triggers CSS animations.
           doc.documentElement.setAttribute('data-nav-transition', '');
 
+          // Same page, only the query changed (a tab, a filter): the
+          // crossfade would swallow clicks until it ends.
+          const isSamePage =
+            !!nav?.finalUrl &&
+            isActive(nav.finalUrl, router, {
+              paths: 'exact',
+              matrixParams: 'exact',
+              queryParams: 'ignored',
+              fragment: 'ignored',
+            })();
+
           // Back/forward: skip the crossfade entirely — returning to
           // a known page should feel instant.
-          if (isBack) {
+          if (isBack || isSamePage) {
             transition.skipTransition();
           }
         },

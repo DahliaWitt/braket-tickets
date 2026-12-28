@@ -15,9 +15,6 @@ const EVENT_READ_RETRY_DELAYS_MS = [0, 250, 750, 1500, 3000] as const;
 export type EventAvailability = FunctionReturnType<
   typeof api.events.public.getAvailability
 >;
-export type BatchAvailability = FunctionReturnType<
-  typeof api.events.public.getBatchAvailability
->;
 
 /**
  * Service for managing events in the ticket platform.

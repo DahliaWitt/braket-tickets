@@ -168,17 +168,6 @@ export class CommunityAdminHarness extends ComponentHarness {
     return (await this.getMagicLinksInfoEl()) !== null;
   }
 
-  private getMagicLinkDesktopLabelEl = this.locatorForOptional(
-    '[data-testid="magic-link-label"]',
-  );
-
-  /** Returns the CSS class string of the first desktop label span, or null if not present. */
-  async getMagicLinkDesktopLabelClass(): Promise<string | null> {
-    const el = await this.getMagicLinkDesktopLabelEl();
-    if (!el) return null;
-    return el.getAttribute('class');
-  }
-
   private getMagicLinkActionButtonsAll = this.locatorForAll(
     '[data-testid="magic-link-actions"] button',
   );

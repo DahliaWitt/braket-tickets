@@ -8,16 +8,13 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import {form, FormField, maxLength, required} from '@angular/forms/signals';
-import {
-  RichTextEditorComponent,
-  type RichTextImageUploadFn,
-} from '../rich-text-editor/rich-text-editor.component';
+import {FormField} from '@angular/forms/signals';
+import {RichTextEditorComponent} from '../rich-text-editor/rich-text-editor.component';
 import {toast} from 'ngx-sonner';
 import {injectQuery, skipToken} from 'convex-angular';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
-import {ImageUploadService} from '@/features/admin/services/image-upload.service';
+import {injectEmailComposeState} from '@/features/admin/utils/email-compose-state';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
 import {
@@ -48,50 +45,28 @@ import {logger} from '@/utils/logger';
 export class TicketReminderTabComponent {
   private adminEventsService = inject(AdminEventsService);
   private dialogService = inject(BraDialogService);
-  private readonly imageUploads = inject(ImageUploadService);
+  private readonly compose = injectEmailComposeState();
 
-  /** Lets the rich-text editor upload the images people add to the message. */
-  readonly imageUpload: RichTextImageUploadFn = async (file, onProgress) => {
-    const {storageId, url} = await this.imageUploads.upload(file, {onProgress});
-    return {storageId, previewUrl: url};
-  };
+  readonly imageUpload = this.compose.imageUpload;
 
   readonly eventId = input.required<string>();
   readonly communityId = input.required<string>();
   readonly eventTitle = input<string>('');
   readonly dataChanged = output();
 
-  /**
-   * Compose state. `subject` is bound to the subject input; `message` mirrors the
-   * rich-text editor's best-effort plaintext (drives required + length checks and
-   * is sent as the fallback text part); `bodyJson` is the serialized ProseMirror
-   * document the backend renders and re-derives its canonical plaintext from.
-   */
-  readonly reminderFormModel = signal({subject: '', message: '', bodyJson: ''});
+  readonly reminderFormModel = this.compose.model;
   readonly maxTicketReminderSubjectLength = MAX_TICKET_REMINDER_SUBJECT_LENGTH;
   readonly maxTicketReminderMessageLength = MAX_TICKET_REMINDER_MESSAGE_LENGTH;
 
   private readonly bodyEditor = viewChild(RichTextEditorComponent);
+  readonly reminderForm = this.compose.form;
 
-  readonly reminderForm = form(this.reminderFormModel, (f) => {
-    required(f.subject);
-    required(f.message);
-    maxLength(f.subject, MAX_TICKET_REMINDER_SUBJECT_LENGTH, {
-      message: `Subject cannot exceed ${MAX_TICKET_REMINDER_SUBJECT_LENGTH} characters`,
-    });
-    maxLength(f.message, MAX_TICKET_REMINDER_MESSAGE_LENGTH, {
-      message: `Message cannot exceed ${MAX_TICKET_REMINDER_MESSAGE_LENGTH} characters`,
-    });
-  });
-
-  /** Mirrors the editor's serialized ProseMirror JSON into the compose state. */
   onBodyJsonChange(bodyJson: string): void {
-    this.reminderFormModel.update((model) => ({...model, bodyJson}));
+    this.compose.onBodyJsonChange(bodyJson);
   }
 
-  /** Mirrors the editor's best-effort plaintext into the compose state. */
   onBodyTextChange(message: string): void {
-    this.reminderFormModel.update((model) => ({...model, message}));
+    this.compose.onBodyTextChange(message);
   }
 
   private readonly convexAuthSettled = injectConvexAuthSettled();
@@ -112,18 +87,10 @@ export class TicketReminderTabComponent {
     () => !this.convexAuthSettled() || this.reminderAudienceQuery.isLoading(),
   );
 
-  readonly reminderSubjectLength = computed(
-    () => this.reminderFormModel().subject.length,
-  );
-  readonly reminderMessageLength = computed(
-    () => this.reminderFormModel().message.length,
-  );
-  readonly reminderSubjectTrimmed = computed(() =>
-    this.reminderFormModel().subject.trim(),
-  );
-  readonly reminderMessageTrimmed = computed(() =>
-    this.reminderFormModel().message.trim(),
-  );
+  readonly reminderSubjectLength = this.compose.subjectLength;
+  readonly reminderMessageLength = this.compose.messageLength;
+  readonly reminderSubjectTrimmed = this.compose.subjectTrimmed;
+  readonly reminderMessageTrimmed = this.compose.messageTrimmed;
 
   readonly reminderRecipientCount = computed(
     () => this.reminderAudience()?.recipientCount ?? 0,
@@ -136,11 +103,7 @@ export class TicketReminderTabComponent {
   readonly reminderMissingCommunity = computed(
     () => this.reminderAudience()?.missingOrganizer ?? false,
   );
-  readonly hasReminderLengthErrors = computed(
-    () =>
-      this.reminderSubjectLength() > this.maxTicketReminderSubjectLength ||
-      this.reminderMessageLength() > this.maxTicketReminderMessageLength,
-  );
+  readonly hasReminderLengthErrors = this.compose.hasLengthErrors;
   readonly isSendReminderDisabled = computed(
     () =>
       !this.eventId() ||
@@ -152,10 +115,7 @@ export class TicketReminderTabComponent {
       !!this.reminderAudienceError() ||
       this.reminderMissingCommunity() ||
       this.reminderRecipientCount() === 0 ||
-      this.hasReminderLengthErrors() ||
-      this.reminderForm().invalid() ||
-      !this.reminderSubjectTrimmed() ||
-      !this.reminderMessageTrimmed(),
+      this.compose.isComposeInvalid(),
   );
 
   readonly isSendingTicketReminder = signal(false);
@@ -216,9 +176,6 @@ export class TicketReminderTabComponent {
 
   /** Clears the editor document and compose fields after a successful send. */
   private resetComposeState(): void {
-    // reset() also invalidates any in-flight image upload so a late insert
-    // cannot land in the cleared draft.
-    this.bodyEditor()?.reset();
-    this.reminderFormModel.set({subject: '', message: '', bodyJson: ''});
+    this.compose.reset(this.bodyEditor());
   }
 }

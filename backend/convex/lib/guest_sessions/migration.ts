@@ -10,6 +10,7 @@ import {
   loadAllTicketsByGuestSession,
   magicLinkRedemptionsByGuestSessionQuery,
 } from '../../lib/indexed_loaders';
+import {batchGetDocuments} from '../batch_utils';
 import {carryOverAddressMarketingPreferenceToUser} from '../marketing_emails/preferences';
 
 type SessionMigrationArgs = {
@@ -75,6 +76,33 @@ export async function migrateOneGuestSessionToUser(
         userId: args.userId,
       }),
     ),
+  );
+
+  // The user now owns these redemptions, so a `direct_member` label in those
+  // communities becomes `magic_link`. Conversion grants no membership, so no
+  // other label can change and the row needs no full rebuild.
+  const redeemedLinks = await batchGetDocuments(
+    ctx,
+    'magic_links',
+    unmigratedRedemptions.map((redemption) => redemption.magicLinkId),
+  );
+  const redeemedOrganizerIds = new Set(
+    [...redeemedLinks.values()].map((link) => link.organizerId),
+  );
+  await Promise.all(
+    [...redeemedOrganizerIds].map(async (organizerId) => {
+      const directoryRow = await ctx.db
+        .query('organizer_user_directory')
+        .withIndex('by_organizer_and_user', (q) =>
+          q.eq('organizerId', organizerId).eq('userId', args.userId),
+        )
+        .unique();
+      if (directoryRow?.communityAccessSource === 'direct_member') {
+        await ctx.db.patch('organizer_user_directory', directoryRow._id, {
+          communityAccessSource: 'magic_link',
+        });
+      }
+    }),
   );
 
   // Carry over address-level marketing signals without ever re-subscribing a

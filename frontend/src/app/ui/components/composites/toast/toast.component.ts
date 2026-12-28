@@ -17,7 +17,7 @@ import {DOCUMENT, isPlatformBrowser} from '@angular/common';
 import type {ClassValue} from 'clsx';
 import {NgxSonnerToaster, toast} from 'ngx-sonner';
 
-import {BraDialogDocumentInertManager} from '../dialog-core/dialog-document-inert-manager';
+import {TOP_DIALOG_PANE} from '../dialog/top-dialog-pane';
 import {toastVariants, type BraToastVariants} from './toast.variants';
 
 @Component({
@@ -70,7 +70,7 @@ export class BraToastComponent {
     NgxSonnerToaster,
     ElementRef<HTMLElement>
   >(NgxSonnerToaster, {read: ElementRef});
-  private readonly dialogs = inject(BraDialogDocumentInertManager);
+  private readonly topDialogPane = inject(TOP_DIALOG_PANE);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
@@ -88,12 +88,13 @@ export class BraToastComponent {
   };
 
   constructor() {
-    // CDK dialogs sit in the browser's top layer and make the app inert.
+    // CDK dialogs sit in the browser's top layer and hide the app from
+    // assistive technology.
     // Move the same live region with the top dialog so pending toasts survive.
     afterRenderEffect({
       write: () => {
         const toaster = this.toaster()?.nativeElement;
-        const target = this.dialogs.activePane() ?? this.host.nativeElement;
+        const target = this.topDialogPane() ?? this.host.nativeElement;
         if (toaster && toaster.parentElement !== target) {
           target.appendChild(toaster);
         }

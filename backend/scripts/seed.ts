@@ -51,7 +51,7 @@ import {
   seedDemoData,
   seedGenerateUploadUrl,
   seedSandboxPurchaseFixture,
-  seedUserAndGetTokens,
+  seedUserViaSignUp,
   type SeedClient,
   type SeedLogoIds,
   type SeedPosterIds,
@@ -616,7 +616,7 @@ async function runDemoSeed(
   for (const user of USERS) {
     const password = crypto.randomBytes(16).toString('base64url');
     console.log(`  ${user.email}...`);
-    const result = await seedUserAndGetTokens(seedClient, seedToken, {
+    const result = await seedUserViaSignUp(seedClient, seedToken, {
       email: user.email,
       password,
       name: user.name,

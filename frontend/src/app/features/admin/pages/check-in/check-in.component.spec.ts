@@ -1,5 +1,3 @@
-import {TestKey} from '@angular/cdk/testing';
-import {ZardTabListHarness} from '@ui/components/primitives/tabs/tabs.harness';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {signal, computed} from '@angular/core';
@@ -931,24 +929,6 @@ describe('CheckInComponent', () => {
     }
   });
 
-  it('allows the attendee roster to own vertical scrolling inside the fixed-height scanner card', async () => {
-    fixture.componentInstance.checkInModel.update((m) => ({
-      ...m,
-      eventId: 'event-1',
-    }));
-    await fixture.whenStable();
-
-    expect(await harness.getManualListCardContentClasses()).toContain(
-      'min-h-0',
-    );
-    expect(await harness.getAttendeeListScrollContainerClasses()).toContain(
-      'min-h-0',
-    );
-    expect(await harness.getAttendeeListScrollContainerClasses()).toContain(
-      'overflow-y-auto',
-    );
-  });
-
   describe('roster stale-data guard (Option b)', () => {
     it('clears the ticket roster to [] during event switch until the new event responds', async () => {
       // Phase 1: event-A is selected and seeded — scanner shows event-A's roster.
@@ -1019,13 +999,7 @@ describe('CheckInComponent', () => {
 
       expect(fixture.componentInstance.tickets()).toHaveLength(1);
 
-      const tabs =
-        await TestbedHarnessEnvironment.loader(fixture).getHarness(
-          ZardTabListHarness,
-        );
-      expect(await tabs.getTabStopCount()).toBe(1);
-      await tabs.pressKey(TestKey.RIGHT_ARROW);
-      expect(await tabs.getFocusedTabIndex()).toBe(1);
+      await harness.switchTab('Guestlist');
       expect(fixture.componentInstance.activeTab()).toBe('guests');
       await harness.switchTab('Tickets');
       expect(fixture.componentInstance.activeTab()).toBe('tickets');

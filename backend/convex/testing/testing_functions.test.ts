@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {convexTest as baseConvexTest} from '../setup.testing';
 import {api} from '../_generated/api';
-import {authz, authzUserId} from '../lib/authz';
+import {authz, authzUserId, listDirectTrustedOrganizers} from '../lib/authz';
 
 const adapterFindOneMock = vi.hoisted(() => vi.fn());
 const adapterUpdateOneMock = vi.hoisted(() => vi.fn());
@@ -40,7 +40,7 @@ afterEach(async () => {
   }
 });
 
-describe('testing/users_node.seedUserAndGetTokens', () => {
+describe('testing/users_node.seedUserViaSignUp', () => {
   beforeEach(() => {
     process.env['IS_TEST'] = 'true';
     vi.restoreAllMocks();
@@ -61,7 +61,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
 
   it('returns the app user linked to the Better Auth identity', async () => {
     const t = convexTest();
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests the seeding helpers themselves; raw insert sets up pre-existing user to verify seedUserAndGetTokens linking */
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests the seeding helpers themselves; raw insert sets up pre-existing user to verify seedUserViaSignUp linking */
     const existingUserId = await t.run(async (ctx) =>
       ctx.db.insert('users', {
         email: 'seeded@example.com',
@@ -70,7 +70,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
     );
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+    const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'seeded@example.com',
       password: 'Password123!',
       name: 'Seeded User',
@@ -98,7 +98,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
 
   it('retries Better Auth user lookup before falling back to an email-only app user', async () => {
     const t = convexTest();
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests seeding helpers; raw insert verifies retry/lookup behavior of seedUserAndGetTokens */
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- tests seeding helpers; raw insert verifies retry/lookup behavior of seedUserViaSignUp */
     const existingUserId = await t.run(async (ctx) =>
       ctx.db.insert('users', {
         email: 'delayed@example.com',
@@ -115,7 +115,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
         emailVerified: false,
       });
 
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+    const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'delayed@example.com',
       password: 'Password123!',
       name: 'Delayed User',
@@ -129,78 +129,6 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
       expect(user?.betterAuthUserId).toBe('ba-user-delayed');
       expect(user?.authEmailVerified).toBe(true);
     });
-  });
-
-  it('exchanges sign-in session cookies at /api/auth/convex/token when includeAuthArtifacts is true', async () => {
-    const t = convexTest();
-    const signInHeaders = new Headers({'content-type': 'application/json'});
-    signInHeaders.append(
-      'set-cookie',
-      'better-auth.session_token=sess-tok-123; Path=/; HttpOnly; SameSite=Lax',
-    );
-    // @convex-dev/better-auth 0.13 expires convex_jwt on /sign-in/email.
-    signInHeaders.append(
-      'set-cookie',
-      'better-auth.convex_jwt=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax',
-    );
-
-    const tokenHeaders = new Headers({'content-type': 'application/json'});
-    tokenHeaders.append(
-      'set-cookie',
-      'better-auth.convex_jwt=fresh-jwt-abc; Max-Age=900; Path=/; HttpOnly; SameSite=Lax',
-    );
-
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({user: {id: 'ba-user-1'}}), {
-          status: 200,
-          headers: {'content-type': 'application/json'},
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({token: 'sess-tok-123'}), {
-          status: 200,
-          headers: signInHeaders,
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({token: 'fresh-jwt-abc'}), {
-          status: 200,
-          headers: tokenHeaders,
-        }),
-      );
-
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: 'artifacts@example.com',
-      password: 'Password123!',
-      name: 'Artifacts User',
-      includeAuthArtifacts: true,
-    });
-
-    expect(result.token).toBe('fresh-jwt-abc');
-    expect(result.cookies).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          name: 'better-auth.session_token',
-          value: 'sess-tok-123',
-        }),
-        expect.objectContaining({
-          name: 'better-auth.convex_jwt',
-          value: 'fresh-jwt-abc',
-        }),
-      ]),
-    );
-    expect(fetchSpy).toHaveBeenNthCalledWith(
-      3,
-      expect.stringContaining('/api/auth/convex/token'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: expect.objectContaining({
-          Cookie: 'better-auth.session_token=sess-tok-123',
-        }),
-      }),
-    );
   });
 
   it('prefers the real Better Auth adapter user id over a synthetic signup response id when verifyBetterAuth is false', async () => {
@@ -221,7 +149,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
       ),
     );
 
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+    const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'existing-verified@example.com',
       password: 'Password123!',
       name: 'Existing Verified',
@@ -254,7 +182,7 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
       ),
     );
 
-    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+    const result = await t.action(api.testing.users_node.seedUserViaSignUp, {
       email: 'brand-new-unverified@example.com',
       password: 'Password123!',
       name: 'New Unverified',
@@ -399,16 +327,17 @@ describe('testing function seed projections', () => {
       expect(sharedEntry?.communityAccessSource).toBe('shared');
       expect(sharedEntry?.trustedViaOrganizerName).toBe('Anfangszeit');
 
-      const lot45OutboundTrustLink = await ctx.db
-        .query('organizer_trust_links')
-        .withIndex('by_trustingOrganizerId_and_trustedOrganizerId', (q) =>
-          q
-            .eq('trustingOrganizerId', result.communities.lot45Id)
-            .eq('trustedOrganizerId', result.communities.sisterCityId),
-        )
-        .unique();
+      const lot45OutboundTrustLinks = await listDirectTrustedOrganizers(
+        ctx,
+        result.communities.lot45Id,
+      );
 
-      expect(lot45OutboundTrustLink?._id).toBeTruthy();
+      expect(
+        lot45OutboundTrustLinks.some(
+          (relation) =>
+            relation.objectId === (result.communities.sisterCityId as string),
+        ),
+      ).toBe(true);
 
       const rooftopListening = await ctx.db.get(
         result.events.rooftopListeningId,

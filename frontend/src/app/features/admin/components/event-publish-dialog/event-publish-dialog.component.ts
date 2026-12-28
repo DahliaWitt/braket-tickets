@@ -1,9 +1,11 @@
 import {
   Component,
   ChangeDetectionStrategy,
+  type ElementRef,
   signal,
   computed,
   inject,
+  viewChild,
   DestroyRef,
 } from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
@@ -21,6 +23,11 @@ import {
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {announcementSentText} from '@/features/admin/utils/announcement-sent-text';
+import {
+  buildLocalScheduledForMs,
+  formatLocalDateInput,
+  parseLocalDateInput,
+} from '@/features/admin/utils/marketing-schedule.utils';
 import {isRecord} from '@shared/type-guards';
 
 interface EventPublishDialogData {
@@ -39,34 +46,6 @@ function isPublishedEvent(value: unknown): value is PublishedEvent {
     mode === 'now' ||
     (mode === 'scheduled' && Number.isFinite(value['scheduledFor']))
   );
-}
-
-function formatLocalDateInput(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function parseLocalDateInput(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const parsed = new Date(year, month - 1, day);
-
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.getFullYear() !== year ||
-    parsed.getMonth() !== month - 1 ||
-    parsed.getDate() !== day
-  ) {
-    return null;
-  }
-
-  return parsed;
 }
 
 @Component({
@@ -160,10 +139,11 @@ function parseLocalDateInput(value: string): Date | null {
               data-testid="schedule-date"
             />
             <input
+              #scheduleTimeInput
               type="time"
               aria-label="Announcement time"
               [value]="scheduledTime()"
-              (input)="onScheduledTimeChange($event)"
+              (blur)="onScheduledTimeChange($event)"
               class="w-full rounded border border-border px-3 py-2 font-mono text-sm text-foreground"
               data-testid="schedule-time"
             />
@@ -249,6 +229,8 @@ export class EventPublishDialogComponent {
     if (this.announcementStatus.error()) return picked;
     return picked ?? (this.lastSent() ? 'skip' : 'now');
   });
+  private readonly scheduleTimeInput =
+    viewChild<ElementRef<HTMLInputElement>>('scheduleTimeInput');
   readonly scheduledDate = signal<Date | null>(null);
   readonly scheduledTime = signal<string>('12:00');
 
@@ -281,6 +263,10 @@ export class EventPublishDialogComponent {
     const choice = this.announcementChoice();
     if (!choice) return;
     if (choice === 'scheduled') {
+      const timeInput = this.scheduleTimeInput()?.nativeElement;
+      if (timeInput) {
+        this.scheduledTime.set(timeInput.value);
+      }
       const scheduledFor = this.buildScheduledForMs();
       if (!scheduledFor) {
         toast.error('Choose a valid send time before publishing.');
@@ -307,13 +293,7 @@ export class EventPublishDialogComponent {
   }
 
   buildScheduledForMs(): number | null {
-    const date = this.scheduledDate();
-    const time = this.scheduledTime();
-    if (!date || !time) return null;
-    const [hours, minutes] = time.split(':').map(Number);
-    const d = new Date(date);
-    d.setHours(hours, minutes, 0, 0);
-    return d.getTime();
+    return buildLocalScheduledForMs(this.scheduledDate(), this.scheduledTime());
   }
 }
 

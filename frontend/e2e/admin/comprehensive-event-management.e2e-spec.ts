@@ -301,9 +301,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         month: 'long',
         day: 'numeric',
       });
-      await adminPage
-        .getByRole('button', {name: dateName, exact: false})
-        .click();
+      await adminPage.getByRole('gridcell', {name: dateName}).click();
 
       // Save as draft. Under heavy load the create mutation can fail once with a
       // transient server error, so retry the submit/redirect sequence before failing.
@@ -494,32 +492,32 @@ test.describe('Comprehensive Admin Event Management', () => {
         {
           name: 'Guest One',
           email: `guest1-${Date.now()}@test.com`,
-          type: 'guest',
+          typeLabel: 'Guest',
           notes: 'Regular guest',
         },
         {
           name: 'Guest Two',
           email: `guest2-${Date.now()}@test.com`,
-          type: 'artist guest',
+          typeLabel: 'Artist Guest',
           notes: 'Performing artist',
         },
         {
           name: 'Guest Three',
           email: `guest3-${Date.now()}@test.com`,
-          type: 'staff',
+          typeLabel: 'Staff',
           notes: 'Security team',
         },
       ];
 
       // Determine which guest-row container is visible for this viewport.
-      // Desktop uses <tr> inside "hidden md:block", mobile uses <z-card> inside "md:hidden".
+      // Desktop renders <tr> and mobile renders <z-card> for guest-row.
       // Playwright's CSS :visible pseudo-selector doesn't reliably filter responsive layouts,
-      // so we detect the viewport width and pick the correct container selector.
+      // so we detect the viewport width and pick the matching row element.
       const viewport = adminPage.viewportSize();
       const isMobile = (viewport?.width ?? 0) < 768;
       const guestRowSelector = isMobile
-        ? 'div.md\\:hidden z-card[data-testid="guest-row"]'
-        : 'div.hidden.md\\:block tr[data-testid="guest-row"]';
+        ? 'z-card[data-testid="guest-row"]'
+        : 'tr[data-testid="guest-row"]';
 
       for (const guest of guests) {
         await adminPage.click('[data-testid="add-guest-button"]');
@@ -542,14 +540,10 @@ test.describe('Comprehensive Admin Event Management', () => {
         await expect(emailInput).toHaveValue(guest.email);
         await notesInput.fill(guest.notes);
 
-        // Open the select dropdown and wait for the overlay item to appear.
-        // Use [value="..."] for exact matching — :has-text("guest") also matches "artist guest".
-        await dialog.locator('z-select').click();
-        const selectItem = adminPage.locator(
-          `z-select-item[value="${guest.type}"]`,
+        const typeSelect = await createEnvironment(adminPage).getHarness(
+          ZardSelectComponentHarness,
         );
-        await expect(selectItem).toBeVisible({timeout: 3000});
-        await selectItem.click();
+        await typeSelect.selectOption(guest.typeLabel);
 
         // Verify the Add Guest button is enabled (name is required for isValid())
         const addGuestBtn = dialog.getByRole('button', {name: 'Add Guest'});
@@ -649,8 +643,8 @@ test.describe('Comprehensive Admin Event Management', () => {
       const viewport = adminPage.viewportSize();
       const isMobile = (viewport?.width ?? 0) < 768;
       const guestRowSelector = isMobile
-        ? 'div.md\\:hidden z-card[data-testid="guest-row"]'
-        : 'div.hidden.md\\:block tr[data-testid="guest-row"]';
+        ? 'z-card[data-testid="guest-row"]'
+        : 'tr[data-testid="guest-row"]';
       const guestRow = adminPage
         .locator(guestRowSelector)
         .filter({hasText: 'Blob Download Guest'})

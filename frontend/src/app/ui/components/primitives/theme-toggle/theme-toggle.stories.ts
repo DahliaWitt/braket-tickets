@@ -22,7 +22,7 @@ import {ThemeToggleComponent} from './theme-toggle.component';
           Open menu state
         </p>
         <h3 class="text-lg font-semibold">
-          Theme toggle with the dropdown expanded
+          Theme toggle with the menu expanded
         </h3>
         <p class="text-sm text-muted-foreground">
           The component reads the current theme from BraDarkMode and exposes
@@ -40,7 +40,9 @@ class ThemeToggleOpenStoryComponent implements AfterViewInit {
 
   ngAfterViewInit(): void {
     queueMicrotask(() => {
-      this.themeToggleHost?.nativeElement.querySelector('button')?.click();
+      this.themeToggleHost?.nativeElement
+        .querySelector<HTMLButtonElement>('[data-testid="theme-chevron-btn"]')
+        ?.click();
     });
   }
 }
@@ -81,7 +83,7 @@ export const OpenMenu: Story = {
     docs: {
       description: {
         story:
-          'Documents the expanded dropdown so consumers can see the actual menu layout and selection affordance.',
+          'Documents the expanded menu so consumers can see the actual menu layout and selection affordance.',
       },
     },
   },

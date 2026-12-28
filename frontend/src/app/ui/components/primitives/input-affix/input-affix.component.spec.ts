@@ -34,14 +34,12 @@ async function setup() {
 }
 
 describe('BraInputAffixComponent', () => {
-  it('shows a leading text affix and reserves input padding for it', async () => {
+  it('shows a leading text affix', async () => {
     const {get} = await setup();
     const price = await get('.price');
 
     expect(await price.getLeadingText()).toBe('$');
     expect(await price.getTrailingIcon()).toBeNull();
-    expect(await price.reservesSpace('leading')).toBe(true);
-    expect(await price.reservesSpace('trailing')).toBe(false);
   });
 
   it('shows a trailing icon affix', async () => {
@@ -50,7 +48,6 @@ describe('BraInputAffixComponent', () => {
 
     expect(await date.getTrailingIcon()).toBe('calendar');
     expect(await date.getLeadingText()).toBeNull();
-    expect(await date.reservesSpace('trailing')).toBe(true);
   });
 
   it('hides affixes from assistive tech', async () => {
@@ -65,6 +62,7 @@ describe('BraInputAffixComponent', () => {
 
     expect(await plain.getLeadingText()).toBeNull();
     expect(await plain.getTrailingText()).toBeNull();
-    expect(await plain.reservesSpace('leading')).toBe(false);
+    expect(await plain.getLeadingIcon()).toBeNull();
+    expect(await plain.getTrailingIcon()).toBeNull();
   });
 });

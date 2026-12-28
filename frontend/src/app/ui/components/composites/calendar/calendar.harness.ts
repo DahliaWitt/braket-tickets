@@ -1,71 +1,63 @@
-import { ComponentHarness } from '@angular/cdk/testing';
-
-import { BraCalendarGridComponentHarness } from './calendar-grid.harness';
-import { BraCalendarNavigationComponentHarness } from './calendar-navigation.component.harness';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class BraCalendarComponentHarness extends ComponentHarness {
-  static hostSelector = 'bra-calendar, [bra-calendar]';
+  static hostSelector = 'bra-calendar';
 
-  private getGrid = this.locatorFor(BraCalendarGridComponentHarness);
-  private getNavigation = this.locatorFor(BraCalendarNavigationComponentHarness);
+  private readonly grid = this.locatorFor('[role="grid"]');
+  private readonly previousButton = this.locatorFor(
+    'button[aria-label="Previous month"]',
+  );
+  private readonly nextButton = this.locatorFor(
+    'button[aria-label="Next month"]',
+  );
+  private readonly selectedDay = this.locatorForOptional(
+    '[role="gridcell"][aria-selected="true"]',
+  );
 
-  async getNavigationHarness(): Promise<BraCalendarNavigationComponentHarness> {
-    return this.getNavigation();
+  /** The month on screen, e.g. "Feb 2026". */
+  async getMonth(): Promise<string | null> {
+    return (await this.grid()).getAttribute('aria-label');
   }
 
-  async getGridHarness(): Promise<BraCalendarGridComponentHarness> {
-    return this.getGrid();
-  }
-
-  /** Click the previous month button. */
   async clickPreviousMonth(): Promise<void> {
-    const nav = await this.getNavigation();
-    await nav.clickPreviousMonth();
+    await (await this.previousButton()).click();
   }
 
-  /** Click the next month button. */
   async clickNextMonth(): Promise<void> {
-    const nav = await this.getNavigation();
-    await nav.clickNextMonth();
+    await (await this.nextButton()).click();
   }
 
-  /** Returns the currently displayed month label (e.g. "Jan"). */
-  async getCurrentMonthLabel(): Promise<string> {
-    const nav = await this.getNavigation();
-    return nav.getCurrentMonthLabel();
+  async isPreviousMonthDisabled(): Promise<boolean> {
+    return (await this.previousButton()).getProperty<boolean>('disabled');
   }
 
-  /** Returns the currently displayed year label (e.g. "2025"). */
-  async getCurrentYearLabel(): Promise<string> {
-    const nav = await this.getNavigation();
-    return nav.getCurrentYearLabel();
+  async isNextMonthDisabled(): Promise<boolean> {
+    return (await this.nextButton()).getProperty<boolean>('disabled');
   }
 
-  /** Returns the text of all enabled day buttons in the grid. */
-  async getEnabledDayLabels(): Promise<string[]> {
-    const grid = await this.getGrid();
-    return grid.getEnabledDayLabels();
+  async focusNextMonthButton(): Promise<void> {
+    await (await this.nextButton()).focus();
   }
 
-  /**
-   * Returns the month/year the grid is actually rendering (e.g. "February 2026"),
-   * derived from the in-month day cells. Use this to assert the rendered grid
-   * agrees with the navigation header — not just the header dropdown value.
-   */
-  async getRenderedGridMonthYear(): Promise<string | null> {
-    const grid = await this.getGrid();
-    return grid.getRenderedMonthYear();
+  async isNextMonthButtonFocused(): Promise<boolean> {
+    return (await this.nextButton()).isFocused();
   }
 
-  /** Clicks a day button by its visible label (e.g. "15"). */
-  async clickDay(label: string): Promise<void> {
-    const grid = await this.getGrid();
-    await grid.clickDay(label);
+  /** Clicks a day by its full name, e.g. "Friday, February 13, 2026". */
+  async clickDay(name: string): Promise<void> {
+    await (await this.locatorFor(`button[aria-label="${name}"]`)()).click();
   }
 
-  /** Returns true if the host element is disabled (aria-disabled). */
-  async isDisabled(): Promise<boolean> {
-    const host = await this.host();
-    return (await host.getAttribute('disabled')) !== null;
+  /** Full name of the selected day, or null. */
+  async getSelectedDay(): Promise<string | null> {
+    return (await this.selectedDay())?.getAttribute('aria-label') ?? null;
+  }
+
+  /** Day numbers that can be picked, in grid order. */
+  async getEnabledDays(): Promise<string[]> {
+    const days = await this.locatorForAll(
+      '[role="gridcell"]:not([aria-disabled="true"])',
+    )();
+    return Promise.all(days.map((day) => day.text()));
   }
 }
