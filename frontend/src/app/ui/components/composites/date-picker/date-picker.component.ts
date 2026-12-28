@@ -4,7 +4,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  forwardRef,
   inject,
   input,
   model,
@@ -13,17 +12,11 @@ import {
   ViewEncapsulation,
   ElementRef,
 } from '@angular/core';
-import {NG_VALUE_ACCESSOR, type ControlValueAccessor} from '@angular/forms';
+import type {FormValueControl} from '@angular/forms/signals';
 
 import {BrnPopover, BrnPopoverImports} from '@spartan-ng/brain/popover';
 import type {ClassValue} from 'clsx';
 
-import {ControlValueAccessorBase} from '@ui/utils/control-value-accessor.base';
-
-import {
-  datePickerVariants,
-  type BraDatePickerVariants,
-} from './date-picker.variants';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {BraCalendarComponent} from '@ui/components/composites/calendar/calendar.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -31,14 +24,11 @@ import {ZardPopoverComponent} from '@ui/components/primitives/popover/popover.co
 
 import {mergeClasses} from '@ui/utils/merge-classes';
 
-const HEIGHT_BY_SIZE: Record<
-  NonNullable<BraDatePickerVariants['zSize']>,
-  string
-> = {
+const HEIGHT_BY_SIZE = {
   sm: 'py-2 text-sm',
   default: 'py-4 text-xl md:text-2xl',
   lg: 'py-5 text-2xl md:text-3xl',
-};
+} as const;
 
 @Component({
   selector: 'bra-date-picker, [bra-date-picker]',
@@ -59,14 +49,15 @@ const HEIGHT_BY_SIZE: Record<
       brnPopover
       align="start"
       sideOffset="8"
+      autoFocus="false"
       [role]="null"
     >
       <button
         z-button
         type="button"
         #triggerButton
-        [zType]="zType() ?? 'outline'"
-        [zSize]="zSize() ?? 'default'"
+        zType="outline"
+        [zSize]="zSize()"
         [disabled]="disabled()"
         [class]="buttonClasses()"
         brnPopoverTrigger
@@ -106,7 +97,7 @@ const HEIGHT_BY_SIZE: Record<
         [attr.aria-label]="label() ?? placeholder()"
       >
         <bra-calendar
-          class="border-0"
+          autoFocus
           [value]="value()"
           [minDate]="minDate()"
           [maxDate]="maxDate()"
@@ -116,14 +107,7 @@ const HEIGHT_BY_SIZE: Record<
       </z-popover>
     </span>
   `,
-  providers: [
-    DatePipe,
-    {
-      provide: NG_VALUE_ACCESSOR,
-      useExisting: forwardRef(() => BraDatePickerComponent),
-      multi: true,
-    },
-  ],
+  providers: [DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   host: {
@@ -131,10 +115,7 @@ const HEIGHT_BY_SIZE: Record<
   },
   exportAs: 'zDatePicker',
 })
-export class BraDatePickerComponent
-  extends ControlValueAccessorBase<Date | null>
-  implements ControlValueAccessor
-{
+export class BraDatePickerComponent implements FormValueControl<Date | null> {
   private readonly datePipe = inject(DatePipe);
   private readonly popover = viewChild.required(BrnPopover);
   private readonly triggerButton = viewChild.required<
@@ -151,9 +132,11 @@ export class BraDatePickerComponent
   readonly class = input<ClassValue>('');
   /** Visual classes for the trigger button, merged after the defaults. */
   readonly triggerClass = input<ClassValue>('');
-  readonly zType = input<BraDatePickerVariants['zType']>('outline');
-  readonly zSize = input<BraDatePickerVariants['zSize']>('default');
+  readonly zSize = input<keyof typeof HEIGHT_BY_SIZE>('default');
   readonly value = model<Date | null>(null);
+  readonly disabled = input(false, {transform: booleanAttribute});
+  /** Tells `[formField]` that the user has visited the field. */
+  readonly touch = output<void>();
   readonly placeholder = input<string>('pick a date');
   /**
    * The field's name, such as "end date". The trigger's accessible name
@@ -181,13 +164,7 @@ export class BraDatePickerComponent
   readonly dateChange = output<Date | null>();
 
   protected readonly classes = computed(() =>
-    mergeClasses(
-      'block w-full',
-      datePickerVariants({
-        zSize: this.zSize(),
-      }),
-      this.class(),
-    ),
+    mergeClasses('block w-full', this.class()),
   );
 
   protected readonly showClearButton = computed(
@@ -196,9 +173,6 @@ export class BraDatePickerComponent
 
   protected readonly buttonClasses = computed(() => {
     const hasValue = !!this.value();
-    const size: NonNullable<BraDatePickerVariants['zSize']> =
-      this.zSize() ?? 'default';
-    const height = HEIGHT_BY_SIZE[size];
     return mergeClasses(
       'w-full justify-start border-b-2 bg-transparent text-left font-mono transition-colors',
       'border-input text-foreground hover:border-ring focus-visible:border-ring focus-visible:outline-none',
@@ -206,7 +180,7 @@ export class BraDatePickerComponent
       // no press-to-shrink.
       'shadow-none active:scale-100',
       !hasValue && 'text-muted-foreground',
-      height,
+      HEIGHT_BY_SIZE[this.zSize()],
       this.triggerClass(),
     );
   });
@@ -242,32 +216,25 @@ export class BraDatePickerComponent
     this.triggerButton().nativeElement.focus(options);
   }
 
-  protected onDateChange(date: Date | Date[]): void {
-    // Date picker always uses single mode, so we can safely cast
-    const singleDate = Array.isArray(date) ? (date[0] ?? null) : date;
-    this.value.set(singleDate);
-    this.onChange(singleDate);
-    this.onTouched();
-    this.dateChange.emit(singleDate);
-
+  protected onDateChange(date: Date): void {
+    this.pick(date);
     this.popover().close();
   }
 
   protected onClearClick(): void {
-    this.value.set(null);
-    this.onChange(null);
-    this.onTouched();
-    this.dateChange.emit(null);
+    this.pick(null);
     // The clear button removes itself from the DOM; without an explicit
     // handoff, keyboard/screen-reader focus falls back to <body>.
-    this.triggerButton().nativeElement.focus();
+    this.focus();
+  }
+
+  private pick(date: Date | null): void {
+    this.value.set(date);
+    this.touch.emit();
+    this.dateChange.emit(date);
   }
 
   private formatDate(date: Date, format: string): string {
     return this.datePipe.transform(date, format) ?? '';
-  }
-
-  writeValue(value: Date | null): void {
-    this.value.set(value);
   }
 }

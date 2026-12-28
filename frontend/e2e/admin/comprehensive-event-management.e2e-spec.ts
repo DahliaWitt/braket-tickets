@@ -301,9 +301,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         month: 'long',
         day: 'numeric',
       });
-      await adminPage
-        .getByRole('button', {name: dateName, exact: false})
-        .click();
+      await adminPage.getByRole('gridcell', {name: dateName}).click();
 
       // Save as draft. Under heavy load the create mutation can fail once with a
       // transient server error, so retry the submit/redirect sequence before failing.
