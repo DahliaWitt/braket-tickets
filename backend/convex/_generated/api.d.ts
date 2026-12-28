@@ -2577,6 +2577,36 @@ export declare const api: {
         }
       >;
     };
+    stats: {
+      getPlatformStats: FunctionReference<
+        "query",
+        "public",
+        { weeksEndAt: number },
+        {
+          activeTickets: number;
+          draftCommunities: number;
+          total: {
+            communities: number;
+            events: number;
+            grossCents: number;
+            people: number;
+            platformFeeCents: number;
+            refundedCents: number;
+            ticketsSold: number;
+          };
+          upcomingEvents: number;
+          weeks: Array<{
+            communities: number;
+            events: number;
+            grossCents: number;
+            people: number;
+            platformFeeCents: number;
+            refundedCents: number;
+            ticketsSold: number;
+          }>;
+        }
+      >;
+    };
   };
   seed: {
     actions: {
