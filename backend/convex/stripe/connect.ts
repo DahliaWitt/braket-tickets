@@ -1,9 +1,7 @@
 import {internalMutation, internalQuery} from '../_generated/server';
 import {v} from 'convex/values';
-import {
-  communityAdminStripeFields,
-  communityViewerFields,
-} from '../lib/communities/validators';
+import {literals} from 'convex-helpers/validators';
+import {organizerDocValidator} from '../lib/communities/validators';
 import {onboardingStatusValidator} from '../lib/validators/stripe_connect';
 import {
   confirmPayoutImpl,
@@ -27,15 +25,7 @@ import {
 
 export const getOrganizerInternal = internalQuery({
   args: {organizerId: v.id('organizers')},
-  returns: v.union(
-    v.object({
-      _id: v.id('organizers'),
-      _creationTime: v.number(),
-      ...communityViewerFields,
-      ...communityAdminStripeFields,
-    }),
-    v.null(),
-  ),
+  returns: v.nullable(organizerDocValidator),
   handler: async (ctx, args) => {
     return await getOrganizerInternalImpl(ctx, args);
   },
@@ -157,12 +147,7 @@ export const createPayoutIntent = internalMutation({
     idempotencyKey: v.string(),
     amountCents: v.number(),
     currency: v.literal('usd'),
-    status: v.union(
-      v.literal('pending'),
-      v.literal('submitted'),
-      v.literal('paid'),
-      v.literal('failed'),
-    ),
+    status: literals('pending', 'submitted', 'paid', 'failed'),
     createdAt: v.number(),
     stripePayoutId: v.optional(v.string()),
     reused: v.boolean(),

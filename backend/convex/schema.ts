@@ -89,12 +89,8 @@ import {
   ticketSalesStatusValidator,
 } from './lib/validators/events';
 import {guestTypeValidator} from './lib/validators/guests';
+import {organizerDirectoryJobStatusValidator} from './lib/validators/communities';
 import {
-  communityPublicationStatusValidator,
-  organizerDirectoryJobStatusValidator,
-} from './lib/validators/communities';
-import {
-  onboardingStatusValidator,
   payoutAllocationStatusValidator,
   payoutBatchOriginValidator,
   payoutBatchStatusValidator,
@@ -103,7 +99,7 @@ import {
   webhookClaimStatusValidator,
   webhookFailureReasonValidator,
 } from './lib/validators/stripe_webhooks';
-import {vettingQuestionValidator} from './lib/communities/validators';
+import {organizerFields} from './lib/communities/validators';
 import {guestSessionFields} from './lib/guest_sessions/validators';
 import {
   communityAccessSourceValidator,
@@ -147,59 +143,7 @@ const schemaTables = {
    * Organizers are entities (individuals or groups) that can host events.
    * They can define vetting questions for applications.
    */
-  organizers: defineTable({
-    name: v.string(),
-    email: v.optional(v.string()),
-    contactInfo: v.optional(v.string()), // Additional contact information
-    /**
-     * Schema for vetting questions asked during application process.
-     */
-    vettingQuestions: v.optional(v.array(vettingQuestionValidator)),
-    /** Stripe Connect account ID for receiving payouts. */
-    stripeConnectedAccountId: v.optional(v.string()),
-    /**
-     * V2 onboarding lifecycle — replaces the legacy boolean.
-     * See {@link onboardingStatusValidator} for state semantics.
-     */
-    stripeOnboardingStatus: v.optional(onboardingStatusValidator),
-    /**
-     * Cached from Stripe: whether the connected account can currently accept
-     * card charges. Updated by the Accounts V2 event destination handlers and
-     * read by checkout to gate third-party organizer sales.
-     */
-    stripeChargesEnabled: v.optional(v.boolean()),
-    /**
-     * Cached from Stripe: whether the connected account can currently receive
-     * payouts. Sourced from Stripe Balance Settings
-     * (`balance_settings.payments.payouts.status`). Gates the payout cron and
-     * exposes account health in the UI.
-     */
-    stripePayoutsEnabled: v.optional(v.boolean()),
-    /**
-     * Cached `requirements.currently_due` array from the V2 account. Surfaced
-     * to promoters so they know exactly which KYC fields Stripe is asking for.
-     */
-    stripeCurrentlyDue: v.optional(v.array(v.string())),
-    /** Whether this organizer is the platform itself (Braket). Platform organizer events use direct Stripe charges — no Connect payout, no application fee. */
-    isPlatformOrganizer: v.optional(v.boolean()),
-    /** Short description/blurb for the community directory. */
-    description: v.optional(v.string()),
-    /** Community website URL. */
-    website: v.optional(v.string()),
-    /** Convex storage ID for the community logo/image. Null clears the logo. */
-    logoStorageId: v.optional(v.union(v.id('_storage'), v.null())),
-    /** Whether the community appears in the public directory on the homepage. */
-    isPublicDirectory: v.boolean(),
-    /** URL-friendly identifier. Auto-generated from name, manually overridable. */
-    slug: v.optional(v.string()),
-    /**
-     * Application lifecycle status for this community.
-     * - draft: Community profile can exist but applications are closed.
-     * - published: Applications are open (requires at least one vetting question).
-     */
-    status: communityPublicationStatusValidator,
-    codeOfConduct: v.optional(v.string()),
-  })
+  organizers: defineTable(organizerFields)
     .index('by_stripeConnectedAccountId', ['stripeConnectedAccountId'])
     .index('by_isPublicDirectory', ['isPublicDirectory'])
     .index('by_slug', ['slug'])
