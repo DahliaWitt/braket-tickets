@@ -828,6 +828,7 @@ export type DataModel = {
       guestEmailLower?: string;
       guestSessionId?: Id<"guest_sessions">;
       magicLinkId: Id<"magic_links">;
+      organizerId?: Id<"organizers">;
       redeemedAt: number;
       userId?: Id<"users">;
       _id: Id<"magic_link_redemption_log">;
@@ -839,6 +840,7 @@ export type DataModel = {
       | "guestEmailLower"
       | "guestSessionId"
       | "magicLinkId"
+      | "organizerId"
       | "redeemedAt"
       | "userId";
     indexes: {
@@ -853,7 +855,7 @@ export type DataModel = {
         "_creationTime",
       ];
       by_magicLink_user: ["magicLinkId", "userId", "_creationTime"];
-      by_user: ["userId", "_creationTime"];
+      by_user_and_organizer: ["userId", "organizerId", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};

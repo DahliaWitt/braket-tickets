@@ -67,6 +67,7 @@ export async function insertSeedMagicLinkRedemption(
   // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper for historical redemption fixtures.
   const redemptionId = await ctx.db.insert('magic_link_redemption_log', {
     magicLinkId: args.magicLinkId,
+    organizerId: link.organizerId,
     userId: args.userId,
     guestSessionId: args.guestSessionId,
     redeemedAt,
@@ -144,5 +145,26 @@ export const seedMagicLinkRedemption = testingMutation({
   returns: v.id('magic_link_redemption_log'),
   handler: async (ctx, args) => {
     return insertSeedMagicLinkRedemption(ctx, args);
+  },
+});
+
+/**
+ * Seeds a redemption as it was stored before `organizerId` was copied onto it,
+ * without refreshing the member directory, so migration tests start from a
+ * stale label.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedRedemptionWithoutOrganizer = testingMutation({
+  args: {
+    magicLinkId: v.id('magic_links'),
+    userId: v.id('users'),
+  },
+  returns: v.id('magic_link_redemption_log'),
+  handler: async ({db}, args) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Migration tests need a row in the shape production code no longer writes.
+    return await db.insert('magic_link_redemption_log', {
+      ...args,
+      redeemedAt: Date.now(),
+    });
   },
 });

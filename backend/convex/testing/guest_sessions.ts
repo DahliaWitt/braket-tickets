@@ -39,8 +39,10 @@ export const seedGuestSession = testingMutation({
     });
 
     if (args.magicLinkId) {
+      const link = await db.get('magic_links', args.magicLinkId);
       await db.insert('magic_link_redemption_log', {
         magicLinkId: args.magicLinkId,
+        organizerId: link?.organizerId,
         guestSessionId: sessionId,
         guestEmailLower: args.email.toLowerCase(),
         redeemedAt: now,
