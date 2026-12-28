@@ -9,9 +9,6 @@ import {type FunctionReturnType} from 'convex/server';
  */
 export const MAX_EVENT_IDS_PER_BATCH = 50;
 
-export type EventListItem = FunctionReturnType<
-  typeof api.events.public.list
->[number];
 export type UpcomingEvent = FunctionReturnType<
   typeof api.events.public.upcoming
 >[number];
