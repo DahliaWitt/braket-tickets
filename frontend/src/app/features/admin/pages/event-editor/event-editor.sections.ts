@@ -15,10 +15,6 @@ export const EDITOR_SECTIONS = [
 
 export type EditorSectionId = (typeof EDITOR_SECTIONS)[number];
 
-export function isEditorSectionId(value: unknown): value is EditorSectionId {
-  return EDITOR_SECTIONS.some((section) => section === value);
-}
-
 export type EditorSectionFlags = Record<EditorSectionId, boolean>;
 
 /** First section (in page order) whose flag is set, or null. */
