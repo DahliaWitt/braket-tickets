@@ -88,7 +88,6 @@ import {
   ticketSalesStatusValidator,
 } from './lib/validators/events';
 import {guestTypeValidator} from './lib/validators/guests';
-import {organizerDirectoryJobStatusValidator} from './lib/validators/communities';
 import {
   payoutAllocationStatusValidator,
   payoutBatchOriginValidator,
@@ -100,10 +99,7 @@ import {
 } from './lib/validators/stripe_webhooks';
 import {organizerFields} from './lib/communities/validators';
 import {guestSessionFields} from './lib/guest_sessions/validators';
-import {
-  communityAccessSourceValidator,
-  userFields,
-} from './lib/users/validators';
+import {userFields} from './lib/users/validators';
 import {adminNotificationPreferenceModeValidator} from './lib/validators/admin_notification_preferences';
 import {adminInviteStatusValidator} from './lib/validators/admin_invites';
 import {magicLinkStatusValidator} from './lib/validators/magic_links';
@@ -391,58 +387,6 @@ const schemaTables = {
       'status',
     ])
     .index('by_organizer_and_creation', ['organizerId']),
-
-  /**
-   * @deprecated No longer read or written by runtime code.
-   *
-   * Retained in schema during Phase 1 so `migrations:clearOrganizerUserDirectory`
-   * (invoked via `migrations:runPostDeployMigrations`) deletes all legacy rows
-   * — including copied `applicationAnswers` — on every deployment before a
-   * Phase 2 PR drops the empty table definition.
-   */
-  organizer_user_directory: defineTable({
-    organizerId: v.id('organizers'),
-    userId: v.id('users'),
-    sortTime: v.number(),
-    applicationId: v.optional(v.id('applications')),
-    applicationCreationTime: v.optional(v.number()),
-    applicationStatus: v.optional(applicationStatusValidator),
-    applicationProcessedBy: v.optional(v.id('users')),
-    applicationReason: v.optional(v.string()),
-    applicationAnswers: v.optional(applicationAnswersValidator),
-    isCommunityAdmin: v.optional(v.boolean()),
-    communityAccessSource: v.optional(communityAccessSourceValidator),
-    trustedViaOrganizerName: v.optional(v.string()),
-  }),
-
-  /**
-   * @deprecated No longer read or written by runtime code.
-   *
-   * Retained in schema during Phase 1 while
-   * `migrations:clearOrganizerUserDirectoryRebuilds` drains existing rows
-   * before a Phase 2 PR drops the empty table definition.
-   */
-  organizer_user_directory_rebuilds: defineTable({
-    organizerId: v.id('organizers'),
-    status: organizerDirectoryJobStatusValidator,
-    continueCursor: v.optional(v.string()),
-    restartRequested: v.optional(v.boolean()),
-  }),
-
-  /**
-   * @deprecated No longer read or written by runtime code.
-   *
-   * Retained in schema during Phase 1 while
-   * `migrations:clearOrganizerUserDirectoryMembershipPropagations` drains
-   * existing rows before a Phase 2 PR drops the empty table definition.
-   */
-  organizer_user_directory_membership_propagations: defineTable({
-    organizerId: v.id('organizers'),
-    userId: v.id('users'),
-    status: organizerDirectoryJobStatusValidator,
-    continueCursor: v.optional(v.string()),
-    restartRequested: v.optional(v.boolean()),
-  }),
 
   /**
    * Admin notification preferences for community admins.

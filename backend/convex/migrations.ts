@@ -317,46 +317,6 @@ export const backfillOrganizerMemberCounts = migrations.define({
 });
 
 /**
- * Deletes legacy `organizer_user_directory` projection rows (including copied
- * vetting `applicationAnswers`) after member listing moved directly onto authz.
- * Idempotent: once drained, subsequent runs are no-ops. Remove this migration
- * and the table definition in a Phase 2 PR after `lib:getStatus` reports
- * completion on both dev and production.
- */
-export const clearOrganizerUserDirectory = migrations.define({
-  table: 'organizer_user_directory',
-  migrateOne: async (ctx, row) => {
-    await ctx.db.delete('organizer_user_directory', row._id);
-  },
-});
-
-/**
- * Deletes legacy `organizer_user_directory_rebuilds` job rows after the
- * directory projection was retired. Remove with the table in Phase 2.
- */
-export const clearOrganizerUserDirectoryRebuilds = migrations.define({
-  table: 'organizer_user_directory_rebuilds',
-  migrateOne: async (ctx, row) => {
-    await ctx.db.delete('organizer_user_directory_rebuilds', row._id);
-  },
-});
-
-/**
- * Deletes legacy `organizer_user_directory_membership_propagations` job rows
- * after the directory projection was retired. Remove with the table in Phase 2.
- */
-export const clearOrganizerUserDirectoryMembershipPropagations =
-  migrations.define({
-    table: 'organizer_user_directory_membership_propagations',
-    migrateOne: async (ctx, row) => {
-      await ctx.db.delete(
-        'organizer_user_directory_membership_propagations',
-        row._id,
-      );
-    },
-  });
-
-/**
  * Safe, idempotent migrations run automatically after `pnpm convex deploy`
  * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
  * tracks completion per migration, so subsequent deploys skip finished entries.
@@ -366,9 +326,6 @@ export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillMarketingEmailShardedStats,
   internal.migrations.backfillMagicLinkRedemptionOrganizers,
   internal.migrations.backfillOrganizerMemberCounts,
-  internal.migrations.clearOrganizerUserDirectory,
-  internal.migrations.clearOrganizerUserDirectoryRebuilds,
-  internal.migrations.clearOrganizerUserDirectoryMembershipPropagations,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */
