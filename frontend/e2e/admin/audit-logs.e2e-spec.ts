@@ -85,11 +85,10 @@ test.describe('Admin Audit Logs', () => {
     // 3. Verify Audit Log entry appears in the UI
     // Pass organizerId as query param so the community context selects the correct org
     await adminPage.goto(`/community-admin/audit-log?community=${orgId}`);
-    // Desktop table rows are inside div.hidden.md:block; scope to avoid strict-mode violation
-    // with the duplicate mobile rows (both share data-testid="audit-log-row")
-    const desktopTable = adminPage.locator('div.hidden.md\\:block');
-    const updateRow = desktopTable
-      .locator('[data-testid="audit-log-row"]')
+    // Desktop renders <tr> and mobile renders <div> for audit-log-row; scope to
+    // desktop table rows to avoid strict-mode violation.
+    const updateRow = adminPage
+      .locator('tr[data-testid="audit-log-row"]')
       .filter({hasText: newTitle});
     await expect(updateRow).toBeVisible({timeout: 15000});
     await expect(updateRow).toContainText(/updated event/i);

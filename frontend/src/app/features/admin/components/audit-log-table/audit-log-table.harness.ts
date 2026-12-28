@@ -110,7 +110,7 @@ export class AuditLogTableHarness extends ComponentHarness {
 
   // Mobile toggle buttons
   private getMobileToggleButtons = this.locatorForAll(
-    '.md\\:hidden [data-testid="audit-log-row"] button',
+    '[data-testid="audit-log-mobile-detail-trigger"]',
   );
 
   /** Returns the aria-label of a mobile toggle button at the given index. */

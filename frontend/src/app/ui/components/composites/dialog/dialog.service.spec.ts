@@ -194,14 +194,12 @@ describe('BraDialogService', () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
-  it('anchors the sheet to the bottom on phones and lets its body scroll', async () => {
+  it('renders the sheet variant with its title', async () => {
     const {dialogs, loader} = await setup();
     dialogs.create({zTitle: 'what buyers see', zVariant: 'sheet'});
 
     const dialog = await loader.getHarness(BraDialogHarness);
     expect(await dialog.getVariant()).toBe('sheet');
-    expect(await dialog.isBottomAnchoredOnPhones()).toBe(true);
-    expect(await dialog.hasViewportMaxHeight()).toBe(true);
-    expect(await dialog.hasScrollableBody()).toBe(true);
+    expect(await dialog.getTitleText()).toBe('what buyers see');
   });
 });

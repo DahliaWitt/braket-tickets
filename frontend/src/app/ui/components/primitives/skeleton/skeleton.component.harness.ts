@@ -14,10 +14,6 @@ export class ZardSkeletonComponentHarness extends ComponentHarness {
     return display !== 'none';
   }
 
-  async getClassName(): Promise<string | null> {
-    return (await this.host()).getAttribute('class');
-  }
-
   async getRole(): Promise<string | null> {
     return (await this.host()).getAttribute('role');
   }
@@ -40,15 +36,5 @@ export class ZardSkeletonComponentHarness extends ComponentHarness {
 
   async getHeightStyle(): Promise<string> {
     return (await this.host()).getCssValue('height');
-  }
-
-  async hasClass(className: string): Promise<boolean> {
-    return (await this.host()).hasClass(className);
-  }
-
-  async getAnimation(): Promise<'pulse' | 'shimmer'> {
-    const host = await this.host();
-    if (await host.hasClass('animate-shimmer')) return 'shimmer';
-    return 'pulse';
   }
 }

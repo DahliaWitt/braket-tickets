@@ -24,8 +24,8 @@ import {
   audienceScopeValidator,
   marketingEmailStatusValidator,
 } from '../lib/validators/marketing';
+import {readShardedMarketingEmailStats} from '../lib/marketing_emails/stats_counter';
 import {
-  readMarketingEmailStats,
   recordMarketingDeliveryClick,
   recordMarketingDeliveryOpen,
 } from '../lib/marketing_emails/tracking';
@@ -597,7 +597,7 @@ export const getAnnouncementStatus = query({
       .order('desc')
       .first();
 
-    const stats = await readMarketingEmailStats(ctx, latest);
+    const stats = await readShardedMarketingEmailStats(ctx, latest._id);
     return {
       _id: latest._id,
       status: latest.status,
