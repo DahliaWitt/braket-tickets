@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
   action,
   internalAction,
@@ -56,10 +57,10 @@ import {
   getHeldInventoryReconciliationHandler,
 } from './_impl/core_handlers';
 
-const checkoutFailureStageValidator = v.union(
-  v.literal('account_setup'),
-  v.literal('checkout_session'),
-  v.literal('payment_intent'),
+const checkoutFailureStageValidator = literals(
+  'account_setup',
+  'checkout_session',
+  'payment_intent',
 );
 
 const resaleArgs = {
@@ -300,11 +301,7 @@ const stripeOrderSettlementResultValidator = v.object({
   expiresAt: v.number(),
   completedAt: v.optional(v.number()),
   releasedAt: v.optional(v.number()),
-  outcome: v.union(
-    v.literal('completed'),
-    v.literal('refund_required'),
-    v.literal('already_refunded'),
-  ),
+  outcome: literals('completed', 'refund_required', 'already_refunded'),
   eventId: v.optional(v.id('events')),
   refundedAmountCents: v.optional(v.number()),
   stripePaymentIntentId: v.optional(v.string()),
@@ -393,11 +390,7 @@ export const applyExternalRefund = internalMutation({
     platformFeeCents: v.optional(v.number()),
     connectedAccountNetCents: v.optional(v.number()),
     auditAction: v.optional(
-      v.union(
-        v.literal('payment.refund'),
-        v.literal('payment.force-refund-all'),
-        v.literal('ticket.refund'),
-      ),
+      literals('payment.refund', 'payment.force-refund-all', 'ticket.refund'),
     ),
     auditSource: v.optional(v.string()),
   },
