@@ -206,7 +206,7 @@ export const _getTicketOrderId = internalQuery({
 
 /**
  * Calculates refund amount for a single ticket.
- * Returns per-ticket price based on order amount / quantity.
+ * Returns the ticket's share of the order total, up to what is left to refund.
  */
 export const calculateSingleTicketRefund = internalQuery({
   args: {ticketId: v.id('tickets')},
