@@ -23,7 +23,7 @@ function buildShellHtml(): string {
     <title>Braket Community</title>
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" type="image/png" href="ball.png" />
+    <link rel="icon" type="image/png" href="ball-64.png" />
     <meta
       name="description"
       content="Braket Community is a ticketing and vetting platform for community-run events."
