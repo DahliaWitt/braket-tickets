@@ -56,7 +56,7 @@ Exact token values live in `frontend/src/styles.css`.
 
 Set mono labels, dates, statuses, table headers, and buttons in lowercase. Minimal Mono's character is in its lowercase; its capitals look thin next to Syne. Let Syne carry the capitals. Leave full sentences and text people typed in their own case.
 
-Use `font-sans` for sentences and anything people wrote, like event descriptions. Home is the exception: its descriptions stay mono.
+Use `font-sans` for sentences and anything people wrote, like event descriptions. Signed-in home is the exception: its descriptions stay mono.
 
 Use `font-mono` for short labels and data (−125 tracking, with a 0.2px optical stroke on Regular). The `. : · …` glyphs come from one weight heavier. Use `mono-label text-2xs` for small labels, which sets lowercase and slightly looser tracking (−100). Use `mono-label-tight` when space is tight (−125). Elsewhere, add the `lowercase` class.
 
