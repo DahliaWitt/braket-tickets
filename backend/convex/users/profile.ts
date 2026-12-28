@@ -99,7 +99,7 @@ async function resolveCurrentUserDefaultCommunityAdminOrganizerId(
  */
 export const current = query({
   args: {},
-  returns: v.union(currentUserValidator, v.null()),
+  returns: v.nullable(currentUserValidator),
   handler: async (ctx) => {
     const user = await getAuthUser(ctx);
     if (!user) return null;
@@ -137,7 +137,7 @@ export const current = query({
  */
 export const get = query({
   args: {id: v.id('users')},
-  returns: v.union(userProfileValidator, v.null()),
+  returns: v.nullable(userProfileValidator),
   handler: async (ctx, args) => {
     const requester = await requireUser(ctx);
 
@@ -239,7 +239,7 @@ export const setDefaultCommunityAdminOrganizer = mutation({
  */
 export const findByExactEmailForAdmin = query({
   args: {email: v.string(), organizerId: v.id('organizers')},
-  returns: v.union(teamManagementUserLookupValidator, v.null()),
+  returns: v.nullable(teamManagementUserLookupValidator),
   handler: async (ctx, args) => {
     const user = await getAuthUser(ctx);
     if (!user) return null;
@@ -414,7 +414,7 @@ export const getConnectedAccounts = action({
  */
 export const getInternal = internalQuery({
   args: {id: v.id('users')},
-  returns: v.union(internalUserValidator, v.null()),
+  returns: v.nullable(internalUserValidator),
   handler: async (ctx, args) => {
     return await ctx.db.get('users', args.id);
   },

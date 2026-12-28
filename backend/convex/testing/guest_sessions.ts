@@ -56,7 +56,7 @@ export const seedGuestSession = testingMutation({
 
 export const getGuestSessionByEmail = testingQuery({
   args: {email: v.string()},
-  returns: v.union(guestSessionDocValidator, v.null()),
+  returns: v.nullable(guestSessionDocValidator),
   handler: async ({db}, {email}) => {
     return await db
       .query('guest_sessions')
