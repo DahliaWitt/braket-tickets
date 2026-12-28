@@ -4,6 +4,7 @@ import {
   isCommunityAdminTab,
   sharedEventAdminRoutes,
 } from '@/features/admin/admin-route-guards';
+import type {PageSkeleton} from '@/layout/main-layout/page-skeletons';
 import {preloadFor} from '@/core/services/role-preloading-strategy';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
 import {unsavedChangesGuard} from '@/features/admin/guards/unsaved-changes.guard';
@@ -28,7 +29,10 @@ export const COMMUNITY_ADMIN_ROUTES: Routes = [
       ...sharedEventAdminRoutes,
       {
         path: ':tab',
-        data: preloadFor((auth) => auth.canOpenCommunityAdmin()),
+        data: {
+          skeleton: 'community-admin' satisfies PageSkeleton,
+          ...preloadFor((auth) => auth.canOpenCommunityAdmin()),
+        },
         canMatch: [communityAdminTabGuard],
         canDeactivate: [unsavedChangesGuard],
         loadComponent: () =>
