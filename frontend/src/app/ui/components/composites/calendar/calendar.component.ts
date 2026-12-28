@@ -1,460 +1,229 @@
 import {
   afterNextRender,
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
-  forwardRef,
-  inject,
-  Injector,
   input,
-  linkedSignal,
-  model,
-  runInInjectionContext,
+  output,
   viewChild,
-  ViewEncapsulation,
 } from '@angular/core';
-import {
-  outputFromObservable,
-  outputToObservable,
-} from '@angular/core/rxjs-interop';
-import {NG_VALUE_ACCESSOR, type ControlValueAccessor} from '@angular/forms';
 
-import type {ClassValue} from 'clsx';
-import {filter, map} from 'rxjs';
+import {BrnCalendar, BrnCalendarImports} from '@spartan-ng/brain/calendar';
 
-import {BraCalendarGridComponent} from './calendar-grid.component';
-import {BraCalendarNavigationComponent} from './calendar-navigation.component';
-import type {CalendarMode, CalendarValue} from './calendar.types';
-import {
-  generateCalendarDays,
-  getSelectedDatesArray,
-  isSameDay,
-  makeSafeDate,
-  normalizeCalendarValue,
-} from './calendar.utils';
-import {calendarVariants} from './calendar.variants';
+import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
+import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 
-import {mergeClasses} from '@ui/utils/merge-classes';
-import {logger} from '@/utils/logger';
-import {ControlValueAccessorBase} from '@ui/utils/control-value-accessor.base';
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
-export type {CalendarDay, CalendarMode, CalendarValue} from './calendar.types';
-
+/**
+ * A single-date month calendar: Braket styling on
+ * `@spartan-ng/brain/calendar`, which owns the day grid, date limits and
+ * keyboard navigation. Dates are local midnights.
+ */
 @Component({
-  selector: 'bra-calendar, [bra-calendar]',
-  imports: [BraCalendarNavigationComponent, BraCalendarGridComponent],
+  selector: 'bra-calendar',
+  imports: [
+    BrnCalendarImports,
+    ZardButtonComponent,
+    ZardIconComponent,
+    ZardSelectComponent,
+    ZardSelectItemComponent,
+  ],
   template: `
-    <div [class]="classes()">
-      <bra-calendar-navigation
-        [currentMonth]="currentMonthValue()"
-        [currentYear]="currentYearValue()"
-        [minDate]="minDate()"
-        [maxDate]="maxDate()"
-        [disabled]="disabled()"
-        (monthChange)="onMonthChange($event)"
-        (yearChange)="onYearChange($event)"
-        (previousMonth)="previousMonth()"
-        (nextMonth)="nextMonth()"
-      />
+    <div
+      brnCalendar
+      class="w-fit p-3 text-popover-foreground"
+      [date]="selected()"
+      [min]="minDate() ?? undefined"
+      [max]="maxDate() ?? undefined"
+      [disabled]="disabled()"
+      (dateChange)="onDateChange($event)"
+    >
+      <div class="mb-4 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          z-button
+          zType="ghost"
+          zSize="sm"
+          class="h-7 w-7 p-0"
+          aria-label="Previous month"
+          [disabled]="!canShowMonth(month() - 1)"
+          (click)="showMonth(year(), month() - 1)"
+        >
+          <z-icon zType="chevron-left" />
+        </button>
+        <!-- Tighter menus on phones, so the calendar fits a 320px screen. -->
+        <div class="flex items-center space-x-2 max-sm:[&_button]:px-2">
+          <z-select
+            zAriaLabel="Select month"
+            [zValue]="month().toString()"
+            [zLabel]="months[month()]"
+            (zSelectionChange)="showMonth(year(), +$event)"
+          >
+            @for (name of months; track name) {
+              <z-select-item
+                [zValue]="$index.toString()"
+                [zDisabled]="!canShowMonth($index)"
+                >{{ name }}</z-select-item
+              >
+            }
+          </z-select>
+          <z-select
+            zAriaLabel="Select year"
+            [zValue]="year().toString()"
+            [zLabel]="year().toString()"
+            (zSelectionChange)="showMonth(+$event, month())"
+          >
+            @for (option of years(); track option) {
+              <z-select-item [zValue]="option.toString()">{{
+                option
+              }}</z-select-item>
+            }
+          </z-select>
+        </div>
+        <button
+          type="button"
+          z-button
+          zType="ghost"
+          zSize="sm"
+          class="h-7 w-7 p-0"
+          aria-label="Next month"
+          [disabled]="!canShowMonth(month() + 1)"
+          (click)="showMonth(year(), month() + 1)"
+        >
+          <z-icon zType="chevron-right" />
+        </button>
+      </div>
 
-      <bra-calendar-grid
-        [calendarDays]="calendarDays()"
-        [disabled]="disabled()"
-        (dateSelect)="onDateSelect($event)"
-        (previousMonth)="onGridPreviousMonth($event)"
-        (nextMonth)="onGridNextMonth($event)"
-        (previousYear)="navigateYear(-1)"
-        (nextYear)="navigateYear(1)"
-      />
+      <table
+        brnCalendarGrid
+        class="mx-auto block w-fit font-mono"
+        [attr.aria-label]="months[month()] + ' ' + year()"
+      >
+        <thead class="block">
+          <tr class="flex">
+            <th
+              *brnCalendarWeekday="let weekday"
+              scope="col"
+              class="w-8 text-center text-[0.7rem] font-normal tracking-widest text-muted-foreground uppercase"
+            >
+              {{ weekdays[weekday] }}
+            </th>
+          </tr>
+        </thead>
+        <tbody class="mt-2 block">
+          <tr *brnCalendarWeek="let week" class="mt-1 flex">
+            @for (day of week; track day.getTime()) {
+              <td brnCalendarCell class="size-8 p-0">
+                <button
+                  #cell="brnCalendarCellButton"
+                  brnCalendarCellButton
+                  type="button"
+                  class="flex size-full cursor-pointer items-center justify-center rounded-md text-sm transition-colors hover:bg-primary/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-40 data-outside:text-muted-foreground data-outside:opacity-60 data-outside:disabled:opacity-40 data-selected-single:bg-primary data-selected-single:text-primary-foreground data-selected-single:hover:bg-primary/90 data-today:bg-primary/10 data-today:text-primary data-today:ring-1 data-today:ring-primary/30"
+                  [date]="day"
+                  [attr.aria-label]="dayLabel.format(day)"
+                  [attr.aria-current]="cell.today() ? 'date' : null"
+                >
+                  {{ day.getDate() }}
+                </button>
+              </td>
+            }
+          </tr>
+        </tbody>
+      </table>
     </div>
   `,
-  providers: [
-    {
-      provide: NG_VALUE_ACCESSOR,
-      useExisting: forwardRef(() => BraCalendarComponent),
-      multi: true,
-    },
-  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  encapsulation: ViewEncapsulation.None,
-  host: {
-    '[attr.tabindex]': '0',
-  },
-  exportAs: 'zCalendar',
 })
-export class BraCalendarComponent
-  extends ControlValueAccessorBase<CalendarValue>
-  implements ControlValueAccessor
-{
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly injector = inject(Injector);
-  private readonly gridRef = viewChild.required(BraCalendarGridComponent);
-
-  // Public inputs
-  readonly class = input<ClassValue>('');
-  readonly zMode = input<CalendarMode>('single');
-  readonly value = model<CalendarValue>(null);
+export class BraCalendarComponent {
+  readonly value = input<Date | null>(null);
   readonly minDate = input<Date | null>(null);
   readonly maxDate = input<Date | null>(null);
-  override readonly disabled = model<boolean>(false);
+  readonly disabled = input(false, {transform: booleanAttribute});
 
-  // Public outputs
-  readonly dateChange = outputFromObservable(
-    outputToObservable(this.value).pipe(
-      map((v) => normalizeCalendarValue(v)),
-      filter((v) => v !== null),
-    ),
-  );
+  /** Focuses the selected day, or the first one on offer, once rendered. */
+  readonly autoFocus = input(false, {transform: booleanAttribute});
 
-  protected override onChange: (value: CalendarValue) => void = () => undefined;
-  protected override onTouched: () => void = () => undefined;
+  readonly dateChange = output<Date>();
 
-  // Internal state
-  private readonly normalizedValue = computed(() =>
-    normalizeCalendarValue(this.value()),
-  );
-  private readonly currentDate = computed(() => {
-    const val = this.normalizedValue();
-    const mode = this.zMode();
-
-    if (!val) return new Date();
-
-    // For single mode, val is Date | null
-    if (mode === 'single') return val as Date;
-
-    // For multiple/range mode, val is Date[]
-    if (Array.isArray(val) && val.length > 0) return val[0];
-
-    return new Date();
+  protected readonly months = MONTHS;
+  protected readonly weekdays = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  protected readonly dayLabel = new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'full',
   });
 
-  protected readonly currentMonthValue = linkedSignal(() =>
-    this.currentDate().getMonth().toString(),
-  );
-  protected readonly currentYearValue = linkedSignal(() =>
-    this.currentDate().getFullYear().toString(),
-  );
-
-  protected readonly classes = computed(() =>
-    mergeClasses(calendarVariants(), this.class()),
-  );
-
-  protected readonly calendarDays = computed(() => {
-    const currentDate = this.currentDate();
-    // Anchor the navigation date to the first of the month. Only the year and
-    // month drive the rendered grid, and passing the selected day-of-month here
-    // (e.g. the 31st) makes `new Date(year, month, day)` roll over into a later
-    // month for shorter months, so the grid would disagree with the header.
-    const navigationDate = makeSafeDate(
-      Number.parseInt(this.currentYearValue()),
-      Number.parseInt(this.currentMonthValue()),
-      1,
-    );
-    const selectedDate = Number.isNaN(navigationDate.getTime())
-      ? currentDate
-      : navigationDate;
-
-    return generateCalendarDays({
-      year: selectedDate.getFullYear(),
-      month: selectedDate.getMonth(),
-      mode: this.zMode(),
-      selectedDates: getSelectedDatesArray(
-        this.normalizedValue(),
-        this.zMode(),
-      ),
-      minDate: this.minDate(),
-      maxDate: this.maxDate(),
-      disabled: this.disabled(),
-    });
+  /** The library loops forever on an Invalid Date, so treat one as empty. */
+  protected readonly selected = computed(() => {
+    const value = this.value();
+    return value && !Number.isNaN(value.getTime()) ? value : undefined;
   });
 
-  protected onMonthChange(monthIndex: string | string[]): void {
-    if (Array.isArray(monthIndex)) {
-      logger.warn(
-        'Calendar received array for month selection, expected single value. Ignoring:',
-        monthIndex,
-      );
-      return;
-    }
+  private readonly calendar =
+    viewChild.required<BrnCalendar<Date>>(BrnCalendar);
+  protected readonly month = computed(() =>
+    this.calendar().focusedDate().getMonth(),
+  );
+  protected readonly year = computed(() =>
+    this.calendar().focusedDate().getFullYear(),
+  );
+  protected readonly years = computed(() => {
+    const thisYear = new Date().getFullYear();
+    const first = this.minDate()?.getFullYear() ?? thisYear - 10;
+    const last = this.maxDate()?.getFullYear() ?? thisYear + 10;
+    return Array.from({length: last - first + 1}, (_, i) => first + i);
+  });
 
-    if (!monthIndex || monthIndex.trim() === '') {
-      logger.warn('Invalid month index received:', monthIndex);
-      return;
-    }
-
-    const parsedMonth = Number.parseInt(monthIndex, 10);
-    if (Number.isNaN(parsedMonth) || parsedMonth < 0 || parsedMonth > 11) {
-      logger.warn(
-        'Invalid month value:',
-        monthIndex,
-        'parsed as:',
-        parsedMonth,
-      );
-      return;
-    }
-
-    const currentDate = this.currentDate();
-    const selectedYear = Number.parseInt(this.currentYearValue());
-    const newDate = makeSafeDate(
-      Number.isNaN(selectedYear) ? currentDate.getFullYear() : selectedYear,
-      parsedMonth,
-      1,
-    );
-    this.currentMonthValue.set(newDate.getMonth().toString());
-    this.gridRef().setFocusedDayIndex(-1);
-  }
-
-  protected onYearChange(year: string | string[]): void {
-    if (Array.isArray(year)) {
-      logger.warn(
-        'Calendar received array for year selection, expected single value. Ignoring:',
-        year,
-      );
-      return;
-    }
-
-    if (!year || year.trim() === '') {
-      logger.warn('Invalid year received:', year);
-      return;
-    }
-
-    const parsedYear = Number.parseInt(year, 10);
-    if (Number.isNaN(parsedYear) || parsedYear < 1900 || parsedYear > 2100) {
-      logger.warn('Invalid year value:', year, 'parsed as:', parsedYear);
-      return;
-    }
-
-    const currentDate = this.currentDate();
-    const selectedMonth = Number.parseInt(this.currentMonthValue());
-    const newDate = makeSafeDate(
-      parsedYear,
-      Number.isNaN(selectedMonth) ? currentDate.getMonth() : selectedMonth,
-      1,
-    );
-    this.currentYearValue.set(newDate.getFullYear().toString());
-    this.gridRef().setFocusedDayIndex(-1);
-  }
-
-  protected previousMonth(): void {
-    const month = Number.parseInt(this.currentMonthValue());
-    const year = Number.parseInt(this.currentYearValue());
-
-    const date = makeSafeDate(year, month - 1, 1);
-
-    this.currentMonthValue.set(date.getMonth().toString());
-    this.currentYearValue.set(date.getFullYear().toString());
-
-    this.gridRef().setFocusedDayIndex(-1);
-  }
-
-  protected nextMonth(): void {
-    const month = Number.parseInt(this.currentMonthValue());
-    const year = Number.parseInt(this.currentYearValue());
-
-    const date = makeSafeDate(year, month + 1, 1);
-
-    this.currentMonthValue.set(date.getMonth().toString());
-    this.currentYearValue.set(date.getFullYear().toString());
-
-    this.gridRef().setFocusedDayIndex(-1);
-  }
-
-  protected navigateYear(direction: number): void {
-    const current = this.currentDate();
-    const selectedYear = Number.parseInt(this.currentYearValue(), 10);
-    const selectedMonth = Number.parseInt(this.currentMonthValue(), 10);
-    const baseYear = Number.isNaN(selectedYear)
-      ? current.getFullYear()
-      : selectedYear;
-    const baseMonth = Number.isNaN(selectedMonth)
-      ? current.getMonth()
-      : selectedMonth;
-    const newDate = makeSafeDate(baseYear + direction, baseMonth, 1);
-    this.currentYearValue.set(newDate.getFullYear().toString());
-    this.scheduleGridFocusAfterRender(() => this.gridRef().resetFocus());
-  }
-
-  protected onGridPreviousMonth(event: {
-    position: string;
-    dayOfWeek: number;
-  }): void {
-    this.previousMonth();
-    this.scheduleGridFocusAfterRender(() =>
-      this.resetFocusAfterNavigation(event.position, event.dayOfWeek),
-    );
-  }
-
-  protected onGridNextMonth(event: {
-    position: string;
-    dayOfWeek: number;
-  }): void {
-    this.nextMonth();
-    this.scheduleGridFocusAfterRender(() =>
-      this.resetFocusAfterNavigation(event.position, event.dayOfWeek),
-    );
-  }
-
-  protected onDateSelect(event: {date: Date; index: number}): void {
-    this.selectDate(event.date);
-  }
-
-  private selectDate(date: Date): void {
-    if (this.disabled()) return;
-
-    const mode = this.zMode();
-    const currentValue = this.normalizedValue();
-
-    if (mode === 'single') {
-      this.value.set(date);
-    } else if (mode === 'multiple') {
-      const selectedDates = Array.isArray(currentValue)
-        ? [...currentValue]
-        : [];
-      const existingIndex = selectedDates.findIndex((d) => isSameDay(d, date));
-
-      if (existingIndex >= 0) {
-        // Remove date if already selected
-        selectedDates.splice(existingIndex, 1);
-      } else {
-        // Add date
-        selectedDates.push(date);
-      }
-
-      this.value.set(selectedDates.length > 0 ? selectedDates : null);
-    } else if (mode === 'range') {
-      const selectedDates = Array.isArray(currentValue)
-        ? [...currentValue]
-        : [];
-
-      if (selectedDates.length === 0) {
-        // First date selected - set as range start
-        this.value.set([date]);
-      } else if (selectedDates.length === 1) {
-        // Second date selected - complete the range
-        const start = selectedDates[0];
-        if (date.getTime() < start.getTime()) {
-          // New date is before start, swap them
-          this.value.set([date, start]);
-        } else if (isSameDay(date, start)) {
-          // Same date clicked, reset
-          this.value.set(null);
-        } else {
-          // New date is after start
-          this.value.set([start, date]);
-        }
-      } else {
-        // Range already complete, start new range
-        this.value.set([date]);
-      }
-    }
-
-    this.onChange(this.normalizedValue());
-    this.onTouched();
-  }
-
-  private resetFocusAfterNavigation(
-    position = 'default',
-    dayOfWeek = -1,
-  ): void {
-    const days = this.calendarDays();
-    let targetIndex = -1;
-
-    switch (position) {
-      case 'first':
-        // Focus first enabled day
-        targetIndex = days.findIndex((day) => !day.isDisabled);
-        break;
-      case 'last':
-        // Focus last enabled day
-        for (let i = days.length - 1; i >= 0; i--) {
-          if (!days[i].isDisabled) {
-            targetIndex = i;
-            break;
-          }
-        }
-        break;
-      case 'firstWeek':
-        // Focus same day of week in first week
-        if (dayOfWeek >= 0 && dayOfWeek < 7) {
-          targetIndex = this.findEnabledInRange(dayOfWeek, 0, days);
-        }
-        break;
-      case 'lastWeek':
-        // Focus same day of week in last week
-        if (dayOfWeek >= 0) {
-          const lastWeekStart = Math.floor((days.length - 1) / 7) * 7;
-          const targetIdx = Math.min(
-            lastWeekStart + dayOfWeek,
-            days.length - 1,
-          );
-          targetIndex = this.findEnabledInRange(
-            targetIdx,
-            days.length - 1,
-            days,
-          );
-        }
-        break;
-      default: {
-        // Default priority: selected > today > first enabled
-        const selectedIndex = days.findIndex((day) => day.isSelected);
-        const todayIndex = days.findIndex(
-          (day) => day.isToday && day.isCurrentMonth,
-        );
-        const firstEnabledIndex = days.findIndex(
-          (day) => day.isCurrentMonth && !day.isDisabled,
-        );
-
-        targetIndex =
-          selectedIndex >= 0
-            ? selectedIndex
-            : todayIndex >= 0
-              ? todayIndex
-              : Math.max(firstEnabledIndex, 0);
-        break;
-      }
-    }
-
-    if (targetIndex >= 0) {
-      this.gridRef().setFocusedDayIndex(targetIndex);
-    }
-  }
-
-  private findEnabledInRange(
-    start: number,
-    fallback: number,
-    days: {isDisabled: boolean}[],
-  ): number {
-    const clampedStart = Math.max(0, Math.min(start, days.length - 1));
-    const clampedFallback = Math.max(0, Math.min(fallback, days.length - 1));
-
-    // Search forward from start
-    for (let i = clampedStart; i < days.length; i++) {
-      if (!days[i].isDisabled) return i;
-    }
-    // Search backward from start
-    for (let i = clampedStart - 1; i >= 0; i--) {
-      if (!days[i].isDisabled) return i;
-    }
-
-    return clampedFallback;
-  }
-
-  private scheduleGridFocusAfterRender(callback: () => void): void {
-    runInInjectionContext(this.injector, () => {
-      afterNextRender({
-        write: () => {
-          if (this.destroyRef.destroyed) {
-            return;
-          }
-
-          callback();
-        },
-      });
+  constructor() {
+    afterNextRender(() => {
+      const calendar = this.calendar();
+      if (this.autoFocus()) calendar.setFocusedDate(calendar.focusedDate());
     });
   }
 
-  writeValue(value: CalendarValue): void {
-    this.value.set(value);
+  protected canShowMonth(month: number): boolean {
+    const min = this.minDate();
+    const max = this.maxDate();
+    return (
+      !this.disabled() &&
+      (!min || new Date(this.year(), month + 1, 0) >= min) &&
+      (!max || new Date(this.year(), month, 1) <= max)
+    );
+  }
+
+  /**
+   * The library's own month buttons also move focus into the grid, so a
+   * keyboard user could not press "next month" twice. This leaves focus on
+   * the control.
+   */
+  protected showMonth(year: number, month: number): void {
+    const calendar = this.calendar();
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    const day = Math.min(calendar.focusedDate().getDate(), lastDay);
+    calendar.focusedDate.set(
+      calendar.constrainDate(new Date(year, month, day)),
+    );
+  }
+
+  protected onDateChange(date: Date | undefined): void {
+    // Picking the selected day again makes the library clear it. A date field
+    // treats that as confirming the day, so put it back, which emits it.
+    if (date) this.dateChange.emit(date);
+    else this.calendar().date.set(this.selected());
   }
 }
