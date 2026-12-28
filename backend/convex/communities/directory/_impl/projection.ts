@@ -1,3 +1,5 @@
+import {pruneNull} from 'convex-helpers';
+import {getAll} from 'convex-helpers/server/relationships';
 import type {Doc, Id} from '../../../_generated/dataModel';
 import type {QueryCtx} from '../../../_generated/server';
 import type {PublicCommunity} from '../../../../../shared/contracts/public-community';
@@ -124,12 +126,9 @@ export async function loadPublicDirectoryCommunities(ctx: {
     (id) => !optedInIds.has(id),
   );
 
-  const additional = (
-    await Promise.all(additionalIds.map((id) => ctx.db.get('organizers', id)))
-  ).filter(
-    (community): community is NonNullable<typeof community> =>
-      community !== null && isEligibleForPublicDirectory(community),
-  );
+  const additional = pruneNull(
+    await getAll(ctx.db, 'organizers', additionalIds),
+  ).filter((community) => isEligibleForPublicDirectory(community));
 
   const communities = [...eligibleOptedIn, ...additional];
   const logoUrlMap = await batchGetStorageUrls(
@@ -177,20 +176,11 @@ export async function loadEventsDirectoryCommunities(
       .map(async (community) =>
         (await hasAnyPublishedEvent(ctx.db, community._id)) ? community : null,
       );
-    additionalDocs = (await Promise.all(unpublishedIds)).filter(
-      (community): community is NonNullable<typeof community> =>
-        community !== null,
-    );
+    additionalDocs = pruneNull(await Promise.all(unpublishedIds));
   } else {
-    const managed = await Promise.all(
-      auth.managedIds.map((id) => ctx.db.get('organizers', id)),
-    );
-    additionalDocs = managed.filter(
-      (c): c is NonNullable<typeof c> =>
-        c !== null &&
-        !existingIds.has(c._id) &&
-        isEligibleForPublicDirectory(c),
-    );
+    additionalDocs = pruneNull(
+      await getAll(ctx.db, 'organizers', auth.managedIds),
+    ).filter((c) => !existingIds.has(c._id) && isEligibleForPublicDirectory(c));
   }
 
   if (additionalDocs.length === 0) return publicCommunities;

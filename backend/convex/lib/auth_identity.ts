@@ -14,7 +14,7 @@
 import type {ActionCtx, MutationCtx, QueryCtx} from '../_generated/server';
 import type {Doc, Id} from '../_generated/dataModel';
 import {adapterFindOne} from './better_auth_adapter';
-import {collectMatchingInQuery} from './query_scan';
+import {collectMatchingInQuery, takeFromQuery} from './query_scan';
 import {throwAppError, throwUnauthenticated} from './errors';
 import {normalizeEmail} from './validation';
 
@@ -31,13 +31,12 @@ export async function lookupUserByBetterAuthUserId(
   ctx: QueryCtx | MutationCtx | Pick<MutationCtx, 'db'>,
   betterAuthUserId: string,
 ): Promise<UserLookupResult> {
-  const matches = await collectMatchingInQuery(
+  const matches = await takeFromQuery(
     ctx.db
       .query('users')
       .withIndex('by_betterAuthUserId', (q) =>
         q.eq('betterAuthUserId', betterAuthUserId),
       ),
-    () => true,
     2,
   );
 
