@@ -68,7 +68,8 @@ const MONTHS = [
         >
           <z-icon zType="chevron-left" />
         </button>
-        <div class="flex items-center space-x-2">
+        <!-- Tighter menus on phones, so the calendar fits a 320px screen. -->
+        <div class="flex items-center space-x-2 max-sm:[&_button]:px-2">
           <z-select
             zAriaLabel="Select month"
             [zValue]="month().toString()"
