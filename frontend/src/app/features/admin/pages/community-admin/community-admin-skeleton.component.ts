@@ -57,7 +57,8 @@ export class CommunityAdminSkeletonComponent {
       null,
   );
   /** Keeps `?community=` when someone picks a tab before the page arrives. */
-  protected readonly tabQueryParams = computed(
-    () => this.pendingUrl()?.queryParams ?? null,
-  );
+  protected readonly tabQueryParams = computed(() => {
+    const community: unknown = this.pendingUrl()?.queryParams['community'];
+    return community ? {community} : null;
+  });
 }
