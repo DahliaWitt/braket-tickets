@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {testingMutation} from './wrappers';
 import {addSeedTrustLink} from './communities';
 
@@ -11,9 +12,7 @@ export const seedTrustLink = testingMutation({
     trustingOrganizerId: v.id('organizers'),
     trustedOrganizerId: v.id('organizers'),
     createdBy: v.id('users'),
-    status: v.optional(
-      v.union(v.literal('active'), v.literal('paused'), v.literal('revoked')),
-    ),
+    status: v.optional(literals('active', 'paused', 'revoked')),
   },
   returns: v.null(),
   handler: async (ctx, args) => {

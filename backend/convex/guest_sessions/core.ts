@@ -18,6 +18,7 @@
  */
 
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import type {Doc, Id} from '../_generated/dataModel';
 import {
   internalAction,
@@ -292,7 +293,7 @@ export const rotateSessionToken = internalMutation({
 export const prepareResumeSessionToken = internalMutation({
   args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
   returns: v.object({
-    status: v.union(v.literal('prepared'), v.literal('missing')),
+    status: literals('prepared', 'missing'),
   }),
   handler: async (ctx, args) => {
     const now = Date.now();

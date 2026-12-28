@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 
 import {internalMutation, mutation, query} from '../_generated/server';
 import {
@@ -12,12 +13,12 @@ const sendResultValidator = v.union(
   v.object({success: v.literal(true), recipientCount: v.number()}),
   v.object({
     success: v.literal(false),
-    error: v.union(
-      v.literal('event_not_found'),
-      v.literal('validation_error'),
-      v.literal('too_many_recipients'),
-      v.literal('no_recipients'),
-      v.literal('already_sent'),
+    error: literals(
+      'event_not_found',
+      'validation_error',
+      'too_many_recipients',
+      'no_recipients',
+      'already_sent',
     ),
     message: v.optional(v.string()),
     count: v.optional(v.number()),

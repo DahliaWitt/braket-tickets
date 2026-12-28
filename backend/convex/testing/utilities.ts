@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import type {Id} from '../_generated/dataModel';
 import {adapterDeleteOne} from '../lib/better_auth_adapter';
 import {collectAllQueryUnsafe} from '../lib/query_scan';
@@ -101,11 +102,7 @@ export const clearBetterAuthUsers = testingAction({
 
 export const resetRateLimit = testingMutation({
   args: {
-    name: v.union(
-      v.literal('requestEmailChange'),
-      v.literal('cancelEmailChange'),
-      v.literal('broadcastEmail'),
-    ),
+    name: literals('requestEmailChange', 'cancelEmailChange', 'broadcastEmail'),
     key: v.string(),
   },
   returns: v.null(),

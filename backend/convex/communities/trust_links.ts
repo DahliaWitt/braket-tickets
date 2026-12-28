@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {mutation, query} from '../_generated/server';
 import {
   createTrustLinkHandler,
@@ -9,10 +10,7 @@ import {
   checkUserTrustHandler,
 } from './_impl/trust_links';
 
-const trustLinkDirectionValidator = v.union(
-  v.literal('outgoing'),
-  v.literal('incoming'),
-);
+const trustLinkDirectionValidator = literals('outgoing', 'incoming');
 
 const trustLinkRowValidator = v.object({
   direction: trustLinkDirectionValidator,
@@ -33,7 +31,7 @@ const userApprovalValidator = v.object({
   organizerId: v.id('organizers'),
   organizerName: v.string(),
   organizerLogoUrl: v.optional(v.string()),
-  source: v.union(v.literal('direct'), v.literal('shared')),
+  source: literals('direct', 'shared'),
   viaOrganizerId: v.optional(v.id('organizers')),
   viaOrganizerName: v.optional(v.string()),
 });

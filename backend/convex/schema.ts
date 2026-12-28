@@ -68,6 +68,7 @@
 import {stripeCheckoutSessionRequestValidator} from './lib/orders/validators';
 import {defineSchema, defineTable} from 'convex/server';
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
   callerTrustSourceValidator,
   orderFinancialEventKindValidator,
@@ -119,6 +120,10 @@ import {
   marketingEmailStatusValidator,
 } from './lib/validators/marketing';
 import {emailDeliverySourceValidator} from './lib/validators/email_delivery';
+import {
+  importRowOutcomeValidator,
+  importTargetValidator,
+} from './lib/imports/validators';
 
 const schemaTables = {
   /**
@@ -1133,21 +1138,11 @@ const schemaTables = {
   importBatches: defineTable({
     eventId: v.id('events'),
     batchKey: v.string(),
-    target: v.union(v.literal('guests'), v.literal('importedTickets')),
+    target: importTargetValidator,
     result: v.object({
       insertedCount: v.number(),
       skippedCount: v.number(),
-      outcomes: v.array(
-        v.object({
-          rowIndex: v.number(),
-          status: v.union(
-            v.literal('inserted'),
-            v.literal('skipped'),
-            v.literal('invalid'),
-          ),
-          reason: v.optional(v.string()),
-        }),
-      ),
+      outcomes: v.array(importRowOutcomeValidator),
     }),
   }).index('by_event_batch_key_target', ['eventId', 'batchKey', 'target']),
 
@@ -1230,11 +1225,7 @@ const schemaTables = {
     email: v.string(),
     sentAt: v.number(),
     /** How this delivery came about. */
-    origin: v.union(
-      v.literal('send'),
-      v.literal('catchup'),
-      v.literal('backfill'),
-    ),
+    origin: literals('send', 'catchup', 'backfill'),
   })
     .index('by_broadcast_and_email', ['broadcastId', 'email'])
     .index('by_event_and_email', ['eventId', 'email'])
@@ -1476,7 +1467,7 @@ const schemaTables = {
    * tokens in order to generate a link.
    */
   marketingUnsubscribeTokens: defineTable({
-    kind: v.union(v.literal('user'), v.literal('address')),
+    kind: literals('user', 'address'),
     tokenDigest: v.string(),
     tokenPrefix: v.string(),
     userPreferenceId: v.optional(v.id('marketingEmailPreferences')),
@@ -1595,7 +1586,7 @@ const schemaTables = {
     source: emailDeliverySourceValidator,
     sourceId: v.string(),
     recipient: v.string(),
-    provider: v.union(v.literal('resend'), v.literal('smtp')),
+    provider: literals('resend', 'smtp'),
     sentAt: v.number(),
   })
     .index('by_emailId', ['emailId'])

@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {
   eventStatusValidator,
   eventVisibilityValueValidator,
@@ -179,7 +180,7 @@ const purchaseObject = v.object({
   refundedAmountCents: v.optional(v.number()),
   tier: ticketTierIdValidator,
   tierName: v.string(),
-  status: v.union(v.literal('completed'), v.literal('refunded')),
+  status: literals('completed', 'refunded'),
   createdAt: v.number(),
   tickets: v.array(
     v.object({
