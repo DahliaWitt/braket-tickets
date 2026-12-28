@@ -2,7 +2,7 @@ import {v} from 'convex/values';
 import {mutation} from '../_generated/server';
 import {requireUser} from '../lib/auth_identity';
 import {requirePlatformAdmin, isPlatformAdmin} from '../lib/access';
-import {insertAdminAuditLog} from '../lib/admin_audit_log';
+import {recordAuditLog} from '../lib/audit_log';
 import {
   createAndSendAdminInvite,
   normalizeInviteEmail,
@@ -85,15 +85,12 @@ export const cancel = mutation({
       status: 'cancelled',
     });
 
-    await insertAdminAuditLog(
-      {db: ctx.db, meta: ctx.meta},
-      {
-        adminId: userId,
-        action: 'admin_invite.cancel',
-        organizerId: invite.organizerId,
-        source: `invite:${args.inviteId}`,
-      },
-    );
+    await recordAuditLog(ctx, {
+      organizerId: invite.organizerId,
+      actorId: userId,
+      type: 'admin_invite.cancel',
+      summary: `Cancelled the admin invite for ${invite.email}`,
+    });
 
     return null;
   },

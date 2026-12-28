@@ -77,7 +77,7 @@ These functions enforce validation that matches production behavior. A few examp
 - `insertSeedOrder` resolves trust source based on event visibility and vetting config
 - `insertSeedTicket` updates inventory counts and roster projections
 
-All 11 functions:
+All 10 functions:
 
 | Function                        | Table(s) written                                         |
 | ------------------------------- | -------------------------------------------------------- |
@@ -91,7 +91,6 @@ All 11 functions:
 | `insertSeedMagicLink`           | `magic_links`                                            |
 | `insertSeedMagicLinkRedemption` | `magic_link_redemption_log`, syncs derived state         |
 | `insertSeedResaleListing`       | `resale_listings`                                        |
-| `insertSeedAuditLog`            | `adminAuditLogs`                                         |
 
 The exported `api.testing.*` helpers (e.g., `seedEvent`, `seedTicket`) are for tests and local E2E only. If you need to change how an entity is created, change the shared function -- not the wrapper. If remote seed scripts need a new operation, add it to the curated `backend/convex/seed/` facade instead of authorizing broader `api.testing.*` access.
 
@@ -133,46 +132,46 @@ Gaps are intentional. The "not covered" table explains why.
 
 ### Covered
 
-| State                                     | Where                                                                          |
-| ----------------------------------------- | ------------------------------------------------------------------------------ |
-| Published event with active sales         | Concrete & Wax (Anfangszeit)                                                   |
-| Published event with ended sales + payout | Low Frequency (Anfangszeit)                                                    |
-| Published event with paused sales         | Untitled March Show (Anfangszeit)                                              |
-| Free public event                         | Backyard Sessions (Sister City)                                                |
-| Cancelled event                           | Spring Fundraiser (Sister City)                                                |
-| Draft event                               | TBD (Midnight Sound)                                                           |
-| Valid ticket                              | Charlie on Concrete & Wax                                                      |
-| Used/checked-in ticket                    | Charlie, Cooper, Nomi, Kim on Low Frequency                                    |
-| Refunded ticket                           | Charlie on Spring Fundraiser                                                   |
-| Expired ticket                            | Cheryl on Rooftop Listening                                                    |
-| NOTAFLOF tier ticket                      | Charlie on Concrete & Wax                                                      |
-| Supporter tier ticket                     | Charlie on Night Market                                                        |
-| Completed paid order                      | Multiple users across events                                                   |
-| Refunded order                            | Charlie on Spring Fundraiser                                                   |
-| Shared-trust purchase                     | Barney on Night Market (via Anfangszeit trust)                                 |
-| Guest checkout (no account)               | guest1@example.com on Backyard Sessions                                        |
-| Active resale listing                     | Barney on Low Frequency                                                        |
-| Cancelled resale listing                  | Kim on Rooftop Listening                                                       |
-| Approved application                      | Charlie (Sister City), Nomi (Anfangszeit)                                      |
-| Pending application                       | Tobias (Sister City)                                                           |
-| Rejected application                      | Tobias (Anfangszeit)                                                           |
-| Revoked application                       | Charlie (Midnight Sound)                                                       |
-| Active magic link                         | "Friends of Anfangszeit"                                                       |
-| Paused magic link                         | "Spring Invite" (Sister City)                                                  |
-| Disabled/expired magic link               | "Old Link" (Anfangszeit)                                                       |
-| Magic link redemptions                    | Logged user (Charlie) + guest sessions                                         |
-| Guest list entries                        | guest, artist guest, staff types                                               |
-| Admin audit log entries                   | Event update, application review, check-in, magic link redemption, admin grant |
-| Admin invites                             | Pending, redeemed, cancelled                                                   |
-| Trust link between communities            | Sister City trusts Anfangszeit                                                 |
-| Sliding scale pricing                     | Concrete & Wax (Community tier, min 1500, max 4000)                            |
-| Custom ticket tiers with a tier limit     | Untitled March Show (Early Bird capped at 20, General, Pay What You Can)       |
-| Max tickets per user                      | Backyard Sessions (limit 2)                                                    |
-| Event with resale enabled                 | Concrete & Wax, Low Frequency, Rooftop Listening                               |
-| Notification prefs (digest + all)         | Kim digest on Anfangszeit, Nomi all on Sister City                             |
-| Marketing opt-out                         | Tobias (globalMarketingOptOut)                                                 |
-| Scheduled marketing email                 | Concrete & Wax announcement                                                    |
-| Event broadcast                           | Concrete & Wax update from Kim                                                 |
+| State                                     | Where                                                                    |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| Published event with active sales         | Concrete & Wax (Anfangszeit)                                             |
+| Published event with ended sales + payout | Low Frequency (Anfangszeit)                                              |
+| Published event with paused sales         | Untitled March Show (Anfangszeit)                                        |
+| Free public event                         | Backyard Sessions (Sister City)                                          |
+| Cancelled event                           | Spring Fundraiser (Sister City)                                          |
+| Draft event                               | TBD (Midnight Sound)                                                     |
+| Valid ticket                              | Charlie on Concrete & Wax                                                |
+| Used/checked-in ticket                    | Charlie, Cooper, Nomi, Kim on Low Frequency                              |
+| Refunded ticket                           | Charlie on Spring Fundraiser                                             |
+| Expired ticket                            | Cheryl on Rooftop Listening                                              |
+| NOTAFLOF tier ticket                      | Charlie on Concrete & Wax                                                |
+| Supporter tier ticket                     | Charlie on Night Market                                                  |
+| Completed paid order                      | Multiple users across events                                             |
+| Refunded order                            | Charlie on Spring Fundraiser                                             |
+| Shared-trust purchase                     | Barney on Night Market (via Anfangszeit trust)                           |
+| Guest checkout (no account)               | guest1@example.com on Backyard Sessions                                  |
+| Active resale listing                     | Barney on Low Frequency                                                  |
+| Cancelled resale listing                  | Kim on Rooftop Listening                                                 |
+| Approved application                      | Charlie (Sister City), Nomi (Anfangszeit)                                |
+| Pending application                       | Tobias (Sister City)                                                     |
+| Rejected application                      | Tobias (Anfangszeit)                                                     |
+| Revoked application                       | Charlie (Midnight Sound)                                                 |
+| Active magic link                         | "Friends of Anfangszeit"                                                 |
+| Paused magic link                         | "Spring Invite" (Sister City)                                            |
+| Disabled/expired magic link               | "Old Link" (Anfangszeit)                                                 |
+| Magic link redemptions                    | Logged user (Charlie) + guest sessions                                   |
+| Guest list entries                        | guest, artist guest, staff types                                         |
+| Admin audit log entries                   | Event update, admin grant (Anfangszeit)                                  |
+| Admin invites                             | Pending, redeemed, cancelled                                             |
+| Trust link between communities            | Sister City trusts Anfangszeit                                           |
+| Sliding scale pricing                     | Concrete & Wax (Community tier, min 1500, max 4000)                      |
+| Custom ticket tiers with a tier limit     | Untitled March Show (Early Bird capped at 20, General, Pay What You Can) |
+| Max tickets per user                      | Backyard Sessions (limit 2)                                              |
+| Event with resale enabled                 | Concrete & Wax, Low Frequency, Rooftop Listening                         |
+| Notification prefs (digest + all)         | Kim digest on Anfangszeit, Nomi all on Sister City                       |
+| Marketing opt-out                         | Tobias (globalMarketingOptOut)                                           |
+| Scheduled marketing email                 | Concrete & Wax announcement                                              |
+| Event broadcast                           | Concrete & Wax update from Kim                                           |
 
 ### Not covered (and why)
 

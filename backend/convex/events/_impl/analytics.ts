@@ -3,8 +3,7 @@ import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import type {PaginationOptions, PaginationResult} from 'convex/server';
 import {stream} from 'convex-helpers/server/stream';
 import schema from '../../schema';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {calculateEventInventory} from '../../lib/inventory';
 import {getEventCheckInCount} from '../../lib/events/check_in_counter';
@@ -408,18 +407,13 @@ export async function recordRosterExport(
     includeRefunded: boolean;
   },
 ): Promise<null> {
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: args.adminId,
-      action: ADMIN_AUDIT_ACTIONS.EVENT_ROSTER_EXPORTED,
-      eventId: args.eventId,
-      organizerId: args.organizerId,
-      source: JSON.stringify({
-        rowCount: args.rowCount,
-        includeRefunded: args.includeRefunded,
-      }),
-    },
-  );
+  const event = await ctx.db.get('events', args.eventId);
+  await recordAuditLog(ctx, {
+    organizerId: args.organizerId,
+    actorId: args.adminId,
+    type: 'event_roster_exported',
+    summary: `Exported the attendee list for "${event?.title ?? 'Unknown'}" (${args.rowCount} rows${args.includeRefunded ? ', refunds included' : ''})`,
+    eventId: args.eventId,
+  });
   return null;
 }

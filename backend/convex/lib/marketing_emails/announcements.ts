@@ -1,7 +1,7 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import {internal} from '../../_generated/api';
 import type {DatabaseWriter, MutationCtx} from '../../_generated/server';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
+import {recordAuditLog} from '../../lib/audit_log';
 import type {AudienceScope} from '../../lib/validators/marketing';
 import {eventAnnouncementTemplate} from '../../email/templates';
 import {guardEmailDedup, hasEmailDedup} from '../../lib/email_dedup';
@@ -123,15 +123,16 @@ export async function replaceScheduledAnnouncement(args: {
   );
 
   await args.ctx.db.patch('eventMarketingEmails', recordId, {schedulerJobId});
-  await args.ctx.runMutation(
-    internal.communities.management.audit.logAdminAccess,
-    {
-      adminId: args.adminId,
-      action: 'marketing_email.scheduled',
-      eventId: args.eventId,
-      source: 'community-admin',
-    },
-  );
+  const event = await args.ctx.db.get('events', args.eventId);
+  if (event) {
+    await recordAuditLog(args.ctx, {
+      organizerId: event.organizerId,
+      actorId: args.adminId,
+      type: 'marketing_email.scheduled',
+      summary: `Scheduled an announcement for "${event.title}"`,
+      eventId: event._id,
+    });
+  }
 
   return recordId;
 }
@@ -164,15 +165,16 @@ export async function cancelScheduledAnnouncement(args: {
     status: 'cancelled',
   });
 
-  await args.ctx.runMutation(
-    internal.communities.management.audit.logAdminAccess,
-    {
-      adminId: args.adminId,
-      action: 'marketing_email.cancelled',
-      eventId: args.record.eventId,
-      source: 'community-admin',
-    },
-  );
+  const event = await args.ctx.db.get('events', args.record.eventId);
+  if (event) {
+    await recordAuditLog(args.ctx, {
+      organizerId: event.organizerId,
+      actorId: args.adminId,
+      type: 'marketing_email.cancelled',
+      summary: `Cancelled the announcement for "${event.title}"`,
+      eventId: event._id,
+    });
+  }
 }
 
 export async function sendScheduledAnnouncement(
@@ -226,13 +228,6 @@ export async function sendScheduledAnnouncement(
     status: 'sent',
     recipientCount: recipients.length,
     sentAt,
-  });
-
-  await ctx.runMutation(internal.communities.management.audit.logAdminAccess, {
-    adminId: record.adminId,
-    action: ADMIN_AUDIT_ACTIONS.MARKETING_EMAIL_SENT,
-    eventId: record.eventId,
-    source: `scheduler recipients:${recipients.length}`,
   });
 }
 

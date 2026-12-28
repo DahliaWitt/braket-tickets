@@ -100,8 +100,6 @@ Use this checklist:
 
 `changePasswordV2` and `setPasswordV2` charge their per-user rate limits before calling Better Auth. Failed attempts count toward each three-per-hour limit. `changePasswordV2` passes `revokeOtherSessions: true`, so a successful change signs the user out of other sessions.
 
-When a social user adds a password, the Better Auth account trigger writes `account.password.created` with source `better_auth_account_trigger` in the same transaction as the credential. This covers both a new credential and an existing one without a password. If the audit write fails, Convex rolls back the password too. The user can retry once the audit issue is resolved.
-
 The direct Better Auth HTTP endpoint `/api/auth/change-password` is disabled and returns 404. This is intentional: browser clients must use `auth.public.changePasswordV2`, while that server action continues to call Better Auth's `auth.api.changePassword` method internally.
 
 ## Handle breached-password rejections or an HIBP outage
@@ -331,10 +329,9 @@ expected nor required. If linking or unlinking fails:
 3. Check the mapped Convex error before you retry.
 4. Check Account Settings before assuming the link failed: the backend links
    the account during the provider callback, before the browser returns to
-   the frontend, so a confirmation-page error can be a false negative while
-   the `account.provider.linked` audit row already exists.
+   the frontend, so a confirmation-page error can be a false negative.
 
-Unlinking records the audit action `account.provider.unlinked`. Better Auth 1.7 enforces session freshness (`SESSION_NOT_FRESH`, default 24-hour `freshAge` from `session.createdAt`, which sliding refreshes do not reset) on `unlinkAccount`; sessions older than 24 hours receive `Please sign in again before removing this login method.` and must sign out and back in before disconnecting a provider. If the UI reports success but the audit trail never appears, investigate the audit path as a second problem.
+Better Auth 1.7 enforces session freshness (`SESSION_NOT_FRESH`, default 24-hour `freshAge` from `session.createdAt`, which sliding refreshes do not reset) on `unlinkAccount`; sessions older than 24 hours receive `Please sign in again before removing this login method.` and must sign out and back in before disconnecting a provider.
 
 If a user reports landing on the site root (or the default `/confirm/*` path) instead of their expected page after linking or verification, the requested `callbackURL` resolved to an origin outside the frontend allowlist and was replaced with the safe fallback. This is by design: `sanitizeFrontendCallbackUrl` in `backend/convex/lib/better_auth.ts` only permits same-origin/relative paths (plus trusted local-dev origins) and rejects protocol-relative, absolute-external, and backslash-obfuscated values (e.g. `/\evil.com`) to prevent open redirects. In production only `SITE_URL` is trusted, so any localhost/other-origin callbackURL falls back — not a bug.
 

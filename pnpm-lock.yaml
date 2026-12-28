@@ -328,6 +328,9 @@ importers:
       '@react-pdf/renderer':
         specifier: ^4.9.2
         version: 4.9.2(react@19.3.1)
+      '@vllnt/convex-events':
+        specifier: 0.2.1
+        version: 0.2.1(convex@1.51.2(react@19.3.1))(react@19.3.1)
       better-auth:
         specifier: 'catalog:'
         version: 1.7.30(@opentelemetry/api@1.9.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2)
@@ -4138,6 +4141,16 @@ packages:
 
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
+
+  '@vllnt/convex-events@0.2.1':
+    resolution: {integrity: sha512-rnbKKfatulh7lvRF2Tj1T1S4/hR9ePBc5KJiyxZXFCKjmKHXkumpqcdtW2CiSCb7iCq+y97n/AOvThh7Ts3UlQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      convex: ^1.45.0
+      react: 19.3.1
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@vscode/ripgrep@1.17.1':
     resolution: {integrity: sha512-xTs7DGyAO3IsJYOCTBP8LnTvPiYVKEuyv8s0xyJDBXfs8rhBfqnZPvb6xDT+RnwWzcXqW27xLS/aGrkjX7lNWw==}
@@ -10520,6 +10533,12 @@ snapshots:
       vite: 8.4.4(@types/node@26.6.12)(esbuild@0.27.3)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1)
 
   '@vitest/spy@5.1.2': {}
+
+  '@vllnt/convex-events@0.2.1(convex@1.51.2(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      convex: 1.51.2(react@19.3.1)
+    optionalDependencies:
+      react: 19.3.1
 
   '@vscode/ripgrep@1.17.1(supports-color@10.2.2)':
     dependencies:
