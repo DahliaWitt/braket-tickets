@@ -83,7 +83,6 @@ export const eventGetDetailValidator = v.object({
     }),
     v.null(),
   ),
-  guestCount: v.number(),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
 });
