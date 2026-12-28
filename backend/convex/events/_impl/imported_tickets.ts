@@ -17,6 +17,7 @@ import {
 import {requireUser} from '../../lib/auth_identity';
 import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {batchGetDocuments} from '../../lib/batch_utils';
 import {throwNotFound} from '../../lib/errors';
 import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
 import {normalizeEmailOrNull} from '../../lib/validation';
@@ -600,18 +601,15 @@ export async function redactByEmail(
     affectedEvents.add(entry.eventId);
   }
 
-  const eventIds = [...affectedEvents];
-  const events = await Promise.all(
-    eventIds.map((eventId) => ctx.db.get('events', eventId)),
-  );
-  for (let i = 0; i < eventIds.length; i += 1) {
-    const event = events[i];
+  const eventsById = await batchGetDocuments(ctx, 'events', affectedEvents);
+  for (const eventId of affectedEvents) {
+    const event = eventsById.get(eventId);
     await insertAdminAuditLog(
       {db: ctx.db, meta: ctx.meta},
       {
         adminId: args.operatorUserId,
         action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REDACT,
-        eventId: eventIds[i],
+        eventId,
         ...(event ? {organizerId: event.organizerId} : {}),
         reason: 'redacted imported entries matching privacy request',
         source: 'admin-ui',

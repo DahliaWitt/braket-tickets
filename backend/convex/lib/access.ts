@@ -45,6 +45,8 @@
 import type {Doc, Id} from '../_generated/dataModel';
 import {internalQuery} from '../_generated/server';
 import {v} from 'convex/values';
+import {pruneNull} from 'convex-helpers';
+import {getAll} from 'convex-helpers/server/relationships';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {
   authzUserId,
@@ -59,6 +61,7 @@ import {
   derivePublicationStatus,
   isPublishedCommunity,
 } from './community_status';
+import {batchGetDocuments} from './batch_utils';
 import {throwNotFound, throwUnauthorized} from './errors';
 import {requireUser} from './auth_identity';
 import {
@@ -234,19 +237,10 @@ export async function filterViewableEvents(
     organizerPredicate?: (organizer: Doc<'organizers'>) => boolean;
   },
 ): Promise<Doc<'events'>[]> {
-  const uniqueOrganizerIds = [
-    ...new Set(events.map((event) => event.organizerId)),
-  ];
-  const organizers = await Promise.all(
-    uniqueOrganizerIds.map((organizerId) =>
-      ctx.db.get('organizers', organizerId),
-    ),
-  );
-  const organizerById = new Map(
-    uniqueOrganizerIds.map((organizerId, index) => [
-      organizerId,
-      organizers[index] ?? null,
-    ]),
+  const organizerById = await batchGetDocuments(
+    ctx,
+    'organizers',
+    events.map((event) => event.organizerId),
   );
 
   const organizerPredicate = options?.organizerPredicate;
@@ -590,13 +584,9 @@ export async function listUserApprovedOrganizers(
     return [];
   }
 
-  const directOrganizers = (
-    await Promise.all(
-      directOrganizerIds.map((organizerId) =>
-        ctx.db.get('organizers', organizerId),
-      ),
-    )
-  ).filter((organizer): organizer is Doc<'organizers'> => organizer !== null);
+  const directOrganizers = pruneNull(
+    await getAll(ctx.db, 'organizers', directOrganizerIds),
+  );
 
   if (directOrganizers.length === 0) {
     return [];
