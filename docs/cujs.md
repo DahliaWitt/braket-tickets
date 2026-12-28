@@ -1078,11 +1078,11 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 
 1. Admin opens the Audit log tab.
 2. Recent admin actions are listed (member revocations, application reviews, scanner grants/revokes, broadcasts, etc.).
-3. Admin can filter and search.
+3. Admin can filter by time period and open the event an entry is about.
 
 **Failure modes**
 
-- Logs older than retention are pruned by cron. Surface a clear "older than X" boundary.
+- Entries older than 365 days are deleted. Check-ins and account changes are not listed.
 
 **Code anchors**
 
@@ -1307,7 +1307,7 @@ Not every visitor is logged in. Some are deciding whether to apply; some are jus
 Some things you might expect to find but won't:
 
 - **The authorization model.** Who can do what is in code: [`backend/convex/lib/access.ts`](backend/convex/lib/access.ts) and [`backend/convex/lib/authz.ts`](backend/convex/lib/authz.ts). The CUJs assume access checks pass; they do not document the access matrix.
-- **Background cleanup crons** (stale resale listings, expired guest sessions, old audit logs, stale webhook claims, orphaned uploads). These keep the system healthy but are not user journeys. They live in [`backend/convex/crons.ts`](backend/convex/crons.ts).
+- **Background cleanup crons** (stale resale listings, expired guest sessions, stale webhook claims, orphaned uploads). These keep the system healthy but are not user journeys. They live in [`backend/convex/crons.ts`](backend/convex/crons.ts).
 - **Implementation details** (table names, indexes, validator shapes, internal field names). These rot and don't help readers of this doc. The code is the source of truth.
 - **Pure infrastructure flows** (webhook claim reaper, internal queues, dedup keys). They have no user perspective and no end-to-end assertion to make.
 

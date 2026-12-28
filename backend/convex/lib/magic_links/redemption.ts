@@ -1,7 +1,6 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {addMember, isCommunityMember} from '../../lib/authz';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {logger} from '../../lib/logger';
 import {loadFirstMagicLinkByToken} from '../../lib/indexed_loaders';
 import {ensureApprovedMarketingPreference} from '../marketing_emails/preferences';
@@ -117,17 +116,6 @@ export async function redeemMagicLink(
     redeemedAt: now,
   });
   await ensureMarketingOptIn(ctx, userId, organizerId);
-
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: linkDoc.createdBy,
-      action: 'magic_link.redemption',
-      source: `redeemer:${userId} link:${linkDoc._id} community_admin:${linkDoc.createdBy}`,
-      magicLinkId: linkDoc._id,
-      organizerId,
-    },
-  );
 
   return {
     success: true,

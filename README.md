@@ -43,7 +43,7 @@ We're a queer collective in San Francisco who built this because nothing else fi
 - **Resale and transfers**: when an event sells out, ticket holders can resell or transfer. Buyers can subscribe to resale notifications.
 - **Guest checkout**: buy tickets with just an email. No account required. (for public events only)
 - **Magic links**: organizers can create invite links that automatically vet and approve the recipient on redemption
-- **Check-in**: mobile-first QR scanner for gate staff, with audit logging, separate door staff roles (no more sharing admin credentials!)
+- **Check-in**: mobile-first QR scanner for gate staff that records who scanned each ticket and when, with separate door staff roles (no more sharing admin credentials!)
 - **Independence**: we're not a startup. We're not a big company. We just really care about our events and it got out of hand (lol).
 
 ## Architecture

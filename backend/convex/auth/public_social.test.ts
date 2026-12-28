@@ -166,16 +166,6 @@ describe('social auth public flows', () => {
       body: {accountId: 'ba-row-google'},
       headers: new Headers(),
     });
-
-    await t.run(async (ctx) => {
-      const latestAudit = await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .first();
-      expect(latestAudit?.action).toBe('account.provider.unlinked');
-      expect(latestAudit?.reason).toBe('google');
-    });
   });
 
   it('rejects unlinking when no linked account matches the requested provider', async () => {
@@ -741,105 +731,6 @@ describe('social auth public flows', () => {
     });
   });
 
-  it('does not count email signup as adding a password to an existing account', async () => {
-    const t = convexTest();
-    const authId = 'ba-user-signup';
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      email: 'signup@example.com',
-      name: 'Signup User',
-      betterAuthUserId: authId,
-    });
-    const account = {
-      _id: 'signup-credential',
-      _creationTime: Date.now(),
-      accountId: authId,
-      providerId: 'credential',
-      userId: authId,
-      password: 'test-hash',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    adapterFindManyMock.mockImplementation(async (_ctx, args) =>
-      args.model === 'account' ? [account] : [],
-    );
-    await t.mutation(internal.lib.better_auth.onCreate, {
-      model: 'account',
-      doc: account,
-    });
-
-    const entries = await t.run((ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .collect(),
-    );
-    expect(entries.map((entry) => entry.action)).not.toContain(
-      'account.password.created',
-    );
-  });
-
-  it('records provider-link audit logs from the Better Auth account trigger', async () => {
-    const t = convexTest();
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      email: 'linked@example.com',
-      name: 'Linked User',
-      betterAuthUserId: 'ba-user-linked',
-      authEmailVerified: true,
-    })) as Id<'users'>;
-
-    adapterFindManyMock.mockImplementation(async (_ctx, args) => {
-      if (args.model === 'user') {
-        return [
-          {
-            _id: 'ba-user-linked',
-            email: 'linked@example.com',
-            emailVerified: true,
-            name: 'Linked User',
-            image: null,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ];
-      }
-
-      if (args.model === 'account') {
-        return [
-          {providerId: 'credential', userId: 'ba-user-linked'},
-          {providerId: 'google', userId: 'ba-user-linked'},
-        ];
-      }
-
-      return [];
-    });
-
-    await t.run(async (ctx) => {
-      await ctx.runMutation(internal.lib.better_auth.onCreate, {
-        model: 'account',
-        doc: {
-          _id: 'account-doc-id',
-          _creationTime: Date.now(),
-          accountId: 'google-account-id',
-          providerId: 'google',
-          userId: 'ba-user-linked',
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      } as never);
-    });
-
-    const latestAudit = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .first();
-    });
-
-    expect(latestAudit?.action).toBe('account.provider.linked');
-    expect(latestAudit?.source).toBe('better_auth_account_trigger');
-    expect(latestAudit?.reason).toBe('google');
-  });
-
   it('persists terms acceptance for social signup completion', async () => {
     const t = convexTest();
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -861,15 +752,6 @@ describe('social auth public flows', () => {
       const user = await ctx.db.get(userId);
       expect(user?.termsAcceptedAt).toBeTypeOf('number');
       expect(user?.socialSignupCompletionRequired).toBe(false);
-
-      const latestAudit = await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .first();
-
-      expect(latestAudit?.action).toBe('auth.social_signup.completed');
-      expect(latestAudit?.source).toBe('social_signup_completion');
     });
   });
 });
