@@ -277,7 +277,7 @@ interface TicketResaleInfo {
                                 class="mt-0.5 shrink-0 text-primary"
                               />
                               <p
-                                class="font-mono text-xs leading-relaxed text-primary"
+                                class="font-sans text-xs leading-relaxed text-primary"
                               >
                                 Your ticket is available for resale. Buyers can
                                 now purchase it.
@@ -307,7 +307,7 @@ interface TicketResaleInfo {
                                 class="mt-0.5 shrink-0 text-info-text"
                               />
                               <p
-                                class="font-mono text-xs leading-relaxed text-info-text"
+                                class="font-sans text-xs leading-relaxed text-info-text"
                               >
                                 Your ticket is queued for resale. It becomes
                                 available for purchase when the event sells out.
@@ -367,7 +367,7 @@ interface TicketResaleInfo {
                               />
                             </span>
                             <p
-                              class="font-mono text-xs leading-relaxed text-warning"
+                              class="font-sans text-xs leading-relaxed text-warning"
                             >
                               A buyer is currently checking out with your
                               ticket. You'll be notified when the sale
@@ -402,7 +402,7 @@ interface TicketResaleInfo {
                                 Ready to list it?
                               </p>
                               <p
-                                class="mt-1 text-xs leading-relaxed text-muted-foreground"
+                                class="mt-1 font-sans text-xs leading-relaxed text-muted-foreground"
                               >
                                 We'll queue this ticket for resale. Buyers can
                                 pick it up once the event sells out; you can
@@ -441,7 +441,7 @@ interface TicketResaleInfo {
                                   </div>
                                 </dl>
                                 <p
-                                  class="pt-2 font-mono text-2xs leading-relaxed text-muted-foreground"
+                                  class="pt-2 font-sans text-2xs leading-relaxed text-muted-foreground"
                                   data-testid="resale-seller-disclosure-note"
                                 >
                                   Stripe processing fees from the original
@@ -451,7 +451,7 @@ interface TicketResaleInfo {
                                 </p>
                               } @else {
                                 <div
-                                  class="mt-3 rounded border border-warning/30 bg-warning/10 p-3 font-mono text-2xs leading-relaxed text-warning"
+                                  class="mt-3 rounded border border-warning/30 bg-warning/10 p-3 font-sans text-2xs leading-relaxed text-warning"
                                   data-testid="resale-seller-disclosure-unavailable"
                                 >
                                   We can't calculate the resale payout for this
