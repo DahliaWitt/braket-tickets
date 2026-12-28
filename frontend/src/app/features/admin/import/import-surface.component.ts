@@ -183,13 +183,17 @@ import type {
                   <select
                     class="native-select min-h-[24px] rounded border border-border bg-background px-2 py-1 text-sm"
                     [attr.aria-label]="'map column ' + (column.index + 1)"
-                    [value]="mappingValueFor(column.index)"
                     (change)="onMappingChange(column.index, $event)"
                     [attr.data-testid]="'import-mapping-select-' + column.index"
                   >
                     <option value="">ignore this column</option>
                     @for (field of mappableFields(); track field) {
-                      <option [value]="field">{{ fieldLabel(field) }}</option>
+                      <option
+                        [value]="field"
+                        [selected]="field === mappingValueFor(column.index)"
+                      >
+                        {{ fieldLabel(field) }}
+                      </option>
                     }
                   </select>
                 </div>
