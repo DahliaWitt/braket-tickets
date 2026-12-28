@@ -3,7 +3,6 @@ import {
   dateKeyToLocalDate as sharedDateKeyToLocalDate,
   eventLocalDayDiff,
   eventStartInstantMs,
-  formatEventDateKey as sharedFormatEventDateKey,
   isEventOvernightWrap,
   parseUtcInstant,
   todayDateKey,
@@ -124,13 +123,6 @@ export function formatEventEndTimeSuffix(
 
   const endDay = formatEventDate(endMs, 'mediumDate');
   return endDay ? ` – ${endDay}, ${endTime}` : ` – ${endTime}`;
-}
-
-export function formatEventDateKey(
-  value: string | number | Date | null | undefined,
-): string | null {
-  if (value === null || value === undefined || value === '') return null;
-  return sharedFormatEventDateKey(value);
 }
 
 export function dateKeyToLocalDate(dateKey: string): Date | null {
