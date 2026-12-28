@@ -11,16 +11,14 @@ describe('stripe internal mutations', () => {
       const t = convexTest();
 
       // Create and immediately delete to get a valid but non-existent ID
-      const organizerId = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: create-then-delete to get a non-existent ID
-        const id = await ctx.db.insert('organizers', {
-          name: 'Temp',
-          isPublicDirectory: true,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: create-then-delete to get a non-existent ID
-        await ctx.db.delete(id);
-        return id;
-      });
+      const organizerId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {name: 'Temp'},
+      );
+      await t.mutation(
+        api.testing.communities.deleteOrganizerLeavingTrustLinks,
+        {organizerId},
+      );
 
       await expect(
         t.mutation(internal.stripe.connect.storeConnectedAccountId, {
@@ -170,21 +168,21 @@ describe('markEventPaidOut', () => {
       slug: 'test-org',
     });
 
-    const eventId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: create-then-delete to get a non-existent ID
-      const id = await ctx.db.insert('events', {
-        title: 'Temp',
-        price: 0,
-        totalTickets: 0,
-        date: '2020-01-01',
-        status: 'draft',
-        visibility: 'public',
-        organizerId: orgId,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: create-then-delete to get a non-existent ID
-      await ctx.db.delete(id);
-      return id;
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Temp',
+      date: '2030-01-01',
+      status: 'draft',
+      visibility: 'public',
+      organizerId: orgId,
     });
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'mark-paid-admin@example.com',
+      isRootAdmin: true,
+    });
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.management.remove, {id: eventId});
 
     await expect(
       t.mutation(internal.stripe.connect.markEventPaidOut, {eventId}),

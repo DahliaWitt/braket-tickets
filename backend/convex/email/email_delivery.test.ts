@@ -1,6 +1,16 @@
 import {convexTest} from '../setup.testing';
-import {describe, it, expect} from 'vitest';
+import {describe, it, expect, vi} from 'vitest';
 import {internal} from '../_generated/api';
+
+/** Runs `fn` with the clock set to `now`, so records get that timestamp. */
+async function atTime(now: number, fn: () => Promise<void>): Promise<void> {
+  vi.useFakeTimers({toFake: ['Date'], now});
+  try {
+    await fn();
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 describe('email_delivery', () => {
   describe('hasDelivery', () => {
@@ -76,25 +86,22 @@ describe('email_delivery', () => {
       const thirtyOneDaysAgo = Date.now() - 31 * 24 * 60 * 60 * 1000;
       const twentyNineDaysAgo = Date.now() - 29 * 24 * 60 * 60 * 1000;
 
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- must set failedAt to specific past timestamps to test time-based cleanup; no production path allows this
-      await t.run(async (ctx) => {
-        // Old failure (should be deleted)
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for emailDeliveryFailures
-        await ctx.db.insert('emailDeliveryFailures', {
+      // Old failure (should be deleted)
+      await atTime(thirtyOneDaysAgo, async () => {
+        await t.mutation(internal.email.email_delivery.recordFailure, {
           source: 'application',
           sourceId: 'app-old',
           recipient: 'old@example.com',
           error: 'old error',
-          failedAt: thirtyOneDaysAgo,
         });
-        // Recent failure (should be kept)
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for emailDeliveryFailures
-        await ctx.db.insert('emailDeliveryFailures', {
+      });
+      // Recent failure (should be kept)
+      await atTime(twentyNineDaysAgo, async () => {
+        await t.mutation(internal.email.email_delivery.recordFailure, {
           source: 'application',
           sourceId: 'app-new',
           recipient: 'new@example.com',
           error: 'recent error',
-          failedAt: twentyNineDaysAgo,
         });
       });
 
@@ -113,17 +120,14 @@ describe('email_delivery', () => {
 
       const thirtyOneDaysAgo = Date.now() - 31 * 24 * 60 * 60 * 1000;
 
-      // Insert 502 old records — must set failedAt to past timestamp, which has no production path.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- must set failedAt to specific past timestamps; no production path allows this
-      await t.run(async (ctx) => {
+      // Insert 502 old records.
+      await atTime(thirtyOneDaysAgo, async () => {
         for (let i = 0; i < 502; i++) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for emailDeliveryFailures
-          await ctx.db.insert('emailDeliveryFailures', {
+          await t.mutation(internal.email.email_delivery.recordFailure, {
             source: 'broadcast',
             sourceId: `br-${i}`,
             recipient: `r${i}@example.com`,
             error: 'err',
-            failedAt: thirtyOneDaysAgo,
           });
         }
       });
@@ -146,25 +150,22 @@ describe('email_delivery', () => {
       const thirtyOneDaysAgo = Date.now() - 31 * 24 * 60 * 60 * 1000;
       const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
 
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- must set sentAt to specific past timestamps to test time-based cleanup; no production path allows this
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for emailDeliveries
-        await ctx.db.insert('emailDeliveries', {
+      await atTime(thirtyOneDaysAgo, async () => {
+        await t.mutation(internal.email.email_delivery.recordDelivery, {
           emailId: 'old-email',
           source: 'broadcast',
           sourceId: 'broadcast-old',
           recipient: 'old@example.com',
           provider: 'resend',
-          sentAt: thirtyOneDaysAgo,
         });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for emailDeliveries
-        await ctx.db.insert('emailDeliveries', {
+      });
+      await atTime(oneDayAgo, async () => {
+        await t.mutation(internal.email.email_delivery.recordDelivery, {
           emailId: 'new-email',
           source: 'broadcast',
           sourceId: 'broadcast-new',
           recipient: 'new@example.com',
           provider: 'resend',
-          sentAt: oneDayAgo,
         });
       });
 
@@ -183,17 +184,14 @@ describe('email_delivery', () => {
 
       const thirtyOneDaysAgo = Date.now() - 31 * 24 * 60 * 60 * 1000;
 
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- must set sentAt to specific past timestamps to test time-based cleanup; no production path allows this
-      await t.run(async (ctx) => {
+      await atTime(thirtyOneDaysAgo, async () => {
         for (let i = 0; i < 502; i++) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for emailDeliveries
-          await ctx.db.insert('emailDeliveries', {
+          await t.mutation(internal.email.email_delivery.recordDelivery, {
             emailId: `old-email-${i}`,
             source: 'broadcast',
             sourceId: `br-${i}`,
             recipient: `r${i}@example.com`,
             provider: 'resend',
-            sentAt: thirtyOneDaysAgo,
           });
         }
       });

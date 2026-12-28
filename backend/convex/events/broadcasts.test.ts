@@ -7,6 +7,9 @@ import {
 } from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {insertSeedGuestSession} from '../testing/guests';
+import {insertSeedTicket} from '../testing/tickets';
+import {insertSeedUsers} from '../testing/users';
 
 const convexTest = createAutoDrainConvexTest();
 type TestHarness = ReturnType<typeof convexTest>;
@@ -77,13 +80,13 @@ async function seedTicketHolders(
 ) {
   await t.run(async (ctx) => {
     for (let index = 0; index < count; index += 1) {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of many users+tickets; calling createUserDirectly+seedTicket per row would be prohibitively slow for audience cap tests
-      const userId = await ctx.db.insert('users', {
-        name: `User ${index}`,
-        email: `holder-${index}@example.com`,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      const [userId] = await insertSeedUsers(ctx, [
+        {
+          name: `User ${index}`,
+          email: `holder-${index}@example.com`,
+        },
+      ]);
+      await insertSeedTicket(ctx, {
         userId,
         eventId,
         status,
@@ -100,14 +103,8 @@ async function seedGuestCheckoutTicketHolder(
   status: TicketStatus = 'valid',
 ) {
   await t.run(async (ctx) => {
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production mutation creates guest_sessions directly; this is internal state set by guest checkout flow
-    const guestSessionId = await ctx.db.insert('guest_sessions', {
-      email,
-      sessionToken: `token-${email}`,
-      expiresAt: Date.now() + 60_000,
-    });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- guest checkout ticket without a userId; seedTicket requires a userId so this cannot be produced by seedTicket
-    await ctx.db.insert('tickets', {
+    const guestSessionId = await insertSeedGuestSession(ctx, {email});
+    await insertSeedTicket(ctx, {
       guestSessionId,
       eventId,
       status,
@@ -125,52 +122,11 @@ async function seedGuest(
     type?: 'guest' | 'artist guest' | 'staff';
   },
 ) {
-  await t.run(async (ctx) => {
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no testing/ composite for guests; seedGuest is a test-local helper because the audience broadcast tests are the primary consumers of guest list data
-    await ctx.db.insert('guests', {
-      eventId,
-      name: opts.name,
-      email: opts.email,
-      type: opts.type ?? 'guest',
-    });
-  });
-}
-
-async function seedAddressMarketingPreference(
-  t: TestHarness,
-  args: {
-    email: string;
-    organizerId: Id<'organizers'>;
-    optedIn?: boolean;
-    unsubToken?: string;
-  },
-) {
-  await t.run(async (ctx) => {
-    const normalizedEmail = args.email.toLowerCase();
-    const existing = await ctx.db
-      .query('emailAddressMarketingPreferences')
-      .withIndex('by_email_and_organizer', (q) =>
-        q.eq('email', normalizedEmail).eq('organizerId', args.organizerId),
-      )
-      .first();
-
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- address-scoped marketing preferences do not yet have a dedicated test helper mutation */
-    if (existing) {
-      await ctx.db.patch('emailAddressMarketingPreferences', existing._id, {
-        optedIn: args.optedIn ?? true,
-        updatedAt: Date.now(),
-      });
-      return;
-    }
-
-    await ctx.db.insert('emailAddressMarketingPreferences', {
-      email: normalizedEmail,
-      organizerId: args.organizerId,
-      optedIn: args.optedIn ?? true,
-      unsubToken: args.unsubToken ?? `guest-pref-${crypto.randomUUID()}`,
-      updatedAt: Date.now(),
-    });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+  await t.mutation(api.testing.guests.seedGuest, {
+    eventId,
+    name: opts.name,
+    email: opts.email,
+    type: opts.type ?? 'guest',
   });
 }
 
@@ -456,14 +412,12 @@ describe('eventBroadcasts.send', () => {
       organizerId: throwawayOrgId,
       title: 'Throwaway',
     });
-    const deletedEventId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- deleting event to get a valid-format ID that resolves to nothing; tests fail-closed event_not_found guard
-      await ctx.db.delete(throwawayEventId);
-      return throwawayEventId;
+    await asAdmin.mutation(api.events.management.remove, {
+      id: throwawayEventId,
     });
 
     const result = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId: deletedEventId,
+      eventId: throwawayEventId,
       subject: 'Hello',
       message: 'Gone',
     });
@@ -557,7 +511,7 @@ describe('eventBroadcasts.send', () => {
       email: 'guest-still-in@example.com',
     });
 
-    await seedAddressMarketingPreference(t, {
+    await t.mutation(api.testing.marketing.seedAddressMarketingPreference, {
       email: 'guest-opted-out@example.com',
       organizerId: event!.organizerId,
       optedIn: false,
@@ -935,34 +889,29 @@ describe('eventBroadcasts.listHistory', () => {
     const t = convexTest();
     const {adminId, eventId, asAdmin} = await seedAdminAndEvent(t);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production mutation creates eventBroadcasts directly; the send mutation creates them but also sends emails; inserting directly lets us set sentAt timestamps for sort order testing
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId,
-        subject: 'Oldest',
-        message: 'msg1',
-        recipientCount: 5,
-        sentAt: 1000,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId,
-        subject: 'Newest',
-        message: 'msg3',
-        recipientCount: 30,
-        sentAt: 3000,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId,
-        subject: 'Middle',
-        message: 'msg2',
-        recipientCount: 15,
-        sentAt: 2000,
-      });
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId,
+      subject: 'Oldest',
+      message: 'msg1',
+      recipientCount: 5,
+      sentAt: 1000,
+    });
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId,
+      subject: 'Newest',
+      message: 'msg3',
+      recipientCount: 30,
+      sentAt: 3000,
+    });
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId,
+      subject: 'Middle',
+      message: 'msg2',
+      recipientCount: 15,
+      sentAt: 2000,
     });
 
     const result = await asAdmin.query(api.events.broadcasts.listHistory, {
@@ -993,16 +942,13 @@ describe('eventBroadcasts.listHistory', () => {
     const t = convexTest();
     const {adminId, eventId, asAdmin} = await seedAdminAndEvent(t);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- inserting broadcast record directly to test listHistory; the send mutation also sends emails which we don't want here
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId,
-        subject: 'Name Test',
-        message: 'msg',
-        recipientCount: 5,
-        sentAt: Date.now(),
-      });
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId,
+      subject: 'Name Test',
+      message: 'msg',
+      recipientCount: 5,
+      sentAt: Date.now(),
     });
 
     const result = await asAdmin.query(api.events.broadcasts.listHistory, {
@@ -1030,18 +976,16 @@ describe('eventBroadcasts.listHistory', () => {
       },
     );
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- inserting broadcast with specific adminId then deleting the user to test Unknown fallback; this is an intentionally invalid state that production code cannot create
-      await ctx.db.insert('eventBroadcasts', {
-        eventId,
-        adminId: ghostAdminId,
-        subject: 'Ghost Broadcast',
-        message: 'msg',
-        recipientCount: 1,
-        sentAt: Date.now(),
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- deleting user to simulate dangling adminId reference; no production delete mutation exists for users
-      await ctx.db.delete(ghostAdminId);
+    await t.mutation(api.testing.events.seedEventBroadcast, {
+      eventId,
+      adminId: ghostAdminId,
+      subject: 'Ghost Broadcast',
+      message: 'msg',
+      recipientCount: 1,
+      sentAt: Date.now(),
+    });
+    await t.mutation(api.testing.users.deleteUserLeavingReferences, {
+      userId: ghostAdminId,
     });
 
     const result = await asAdmin.query(api.events.broadcasts.listHistory, {

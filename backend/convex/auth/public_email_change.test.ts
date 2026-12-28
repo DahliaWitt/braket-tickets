@@ -86,17 +86,16 @@ describe('Email Change (Better Auth)', () => {
   it('syncs app user email on Better Auth user onUpdate trigger', async () => {
     const t = convexTest();
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: pendingEmail + emailChangeToken fields not settable via createUserDirectly
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {
+    const userId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Trigger User',
         email: 'old-email@example.com',
         pendingEmail: 'new-email@example.com',
         emailChangeToken: 'legacy-token',
         emailChangeTokenExpiry: Date.now() + 10000,
-      });
-    });
+      },
+    );
 
     await t.run(async (ctx) => {
       await ctx.runMutation(internal.lib.better_auth.onUpdate, {
@@ -216,18 +215,17 @@ describe('Email Change (Better Auth)', () => {
   it('still syncs safe profile fields when rejecting a stale verified email update', async () => {
     const t = convexTest();
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: pendingEmail + emailChangeToken fields not settable via createUserDirectly
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {
+    const userId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: '',
         image: 'https://example.com/old.png',
         email: 'old-email@example.com',
         pendingEmail: 'new-email@example.com',
         emailChangeToken: 'legacy-token',
         emailChangeTokenExpiry: Date.now() + 10000,
-      });
-    });
+      },
+    );
 
     const asUser = t.withIdentity({
       subject: userId,
@@ -283,17 +281,16 @@ describe('Email Change (Better Auth)', () => {
   it('does not apply Better Auth email update before the new email is verified', async () => {
     const t = convexTest();
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: pendingEmail + emailChangeToken fields not settable via createUserDirectly
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {
+    const userId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Unverified Trigger User',
         email: 'old-email@example.com',
         pendingEmail: 'new-email@example.com',
         emailChangeToken: 'legacy-token',
         emailChangeTokenExpiry: Date.now() + 10000,
-      });
-    });
+      },
+    );
 
     await t.run(async (ctx) => {
       await ctx.runMutation(internal.lib.better_auth.onUpdate, {
@@ -463,18 +460,17 @@ describe('Email Change (Better Auth)', () => {
   it('blocks trigger sync when old email matches multiple app users', async () => {
     const t = convexTest();
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: duplicate emails to test collision handling; createUserDirectly deduplicates by email
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      await ctx.db.insert('users', {
-        name: 'Dup A',
-        email: 'dup-old@example.com',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      await ctx.db.insert('users', {
-        name: 'Dup B',
-        email: 'dup-old@example.com',
-      });
+    await t.mutation(api.testing.users.seedUsersBatch, {
+      users: [
+        {
+          name: 'Dup A',
+          email: 'dup-old@example.com',
+        },
+        {
+          name: 'Dup B',
+          email: 'dup-old@example.com',
+        },
+      ],
     });
 
     await expect(

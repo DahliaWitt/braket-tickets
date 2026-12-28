@@ -12,6 +12,9 @@ import type {Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
 import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../lib/orders/validators';
 import {OPS_INVARIANT_NAMES} from '../lib/validators/ops_health';
+import {insertSeedEmailFailures} from '../testing/email';
+import {insertSeedRefundConfirmationRetry} from '../testing/orders';
+import {insertSeedWebhookClaim} from '../testing/stripe';
 import {
   EMAIL_FAILURE_THRESHOLD,
   OPEN_ORDER_STUCK_GRACE_MS,
@@ -61,9 +64,7 @@ async function setOrderExpiresAt(
   orderId: Id<'ticket_orders'>,
   expiresAt: number,
 ): Promise<void> {
-  await t.run(async (ctx) => {
-    await ctx.db.patch('ticket_orders', orderId, {expiresAt});
-  });
+  await t.mutation(api.testing.orders.overrideOrder, {orderId, expiresAt});
 }
 
 async function insertWebhookClaim(
@@ -74,18 +75,16 @@ async function insertWebhookClaim(
     | {status: 'completed'; claimedAt: number}
     | {status: 'failed'; claimedAt: number; failedAt: number},
 ): Promise<void> {
-  await t.run(async (ctx) => {
-    await ctx.db.insert('stripe_webhook_events', {
+  await t.run((ctx) =>
+    insertSeedWebhookClaim(ctx, {
       stripeEventId,
-      stripeEventType: 'checkout.session.completed',
-      attempts: 1,
       ...claim,
       ...(claim.status === 'failed'
         ? {failureReason: 'stale_timeout' as const}
         : {}),
       ...(claim.status === 'completed' ? {completedAt: claim.claimedAt} : {}),
-    });
-  });
+    }),
+  );
 }
 
 async function insertRefundRetry(
@@ -93,19 +92,15 @@ async function insertRefundRetry(
   orderId: Id<'ticket_orders'>,
   attempts: number,
 ): Promise<void> {
-  await t.run(async (ctx) => {
-    await ctx.db.insert('refundConfirmationRetries', {
+  await t.run((ctx) =>
+    insertSeedRefundConfirmationRetry(ctx, {
       orderId,
       dedupKey: `refund-confirmation-${orderId}-${attempts}`,
-      sourceId: `${orderId}:re_test-tickets-1`,
       recipient: 'ops-buyer@example.com',
-      subject: 'Your refund',
-      html: '<p>refund</p>',
       attempts,
-      lastError: 'scheduler unavailable',
       lastFailedAt: Date.now(),
-    });
-  });
+    }),
+  );
 }
 
 async function insertEmailFailures(
@@ -114,17 +109,7 @@ async function insertEmailFailures(
   source: 'ticket' | 'broadcast',
   failedAt: number,
 ): Promise<void> {
-  await t.run(async (ctx) => {
-    for (let i = 0; i < count; i++) {
-      await ctx.db.insert('emailDeliveryFailures', {
-        source,
-        sourceId: `${source}-${i}`,
-        recipient: `r${i}@example.com`,
-        error: 'bounced',
-        failedAt,
-      });
-    }
-  });
+  await t.run((ctx) => insertSeedEmailFailures(ctx, {count, source, failedAt}));
 }
 
 /**
@@ -241,11 +226,10 @@ describe('checkOpsInvariant', () => {
     await setOrderExpiresAt(t, first, stale);
     await setOrderExpiresAt(t, second, stale);
     await setOrderExpiresAt(t, flagged, stale);
-    await t.run(async (ctx) => {
-      await ctx.db.patch('ticket_orders', flagged, {
-        stripeCheckoutSessionId: 'cs_ops_needs_review',
-        stripeCheckoutSessionState: 'needs_review',
-      });
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId: flagged,
+      stripeCheckoutSessionId: 'cs_ops_needs_review',
+      stripeCheckoutSessionState: 'needs_review',
     });
 
     expect(await runSweep(t)).toEqual([

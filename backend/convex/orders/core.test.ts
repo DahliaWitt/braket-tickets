@@ -7,6 +7,7 @@ import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {ORDER_RELEASE_GRACE_MS} from '../lib/constants';
 import {LEGACY_SESSION_RECONCILE_WINDOW_MS} from '../lib/validators/ticketing';
 import {logger} from '../lib/logger';
+import {insertSeedOrderRow} from '../testing/orders';
 import {
   completePrimaryOrderState,
   completeResaleOrderState,
@@ -63,6 +64,7 @@ async function createGuestSession(
   t: ReturnType<typeof convexTest>,
   email = 'guest@example.com',
   clientKey = `client-${Math.random()}`,
+  lastActiveAt = Date.now(),
 ): Promise<{sessionId: Id<'guest_sessions'>; sessionToken: string}> {
   const now = Date.now();
   const sessionToken = `guest-${Date.now()}-${Math.random()}`;
@@ -73,7 +75,7 @@ async function createGuestSession(
       clientKey,
       sessionToken,
       expiresAt: now + 24 * 60 * 60 * 1000,
-      lastActiveAt: now,
+      lastActiveAt,
     },
   );
   return {sessionId, sessionToken};
@@ -305,11 +307,9 @@ describe('orders', () => {
       totalAmount: 2500,
     });
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- forces order expiry to test the stale-order inline-release path; no production mutation or seed helper accepts a past expiresAt
-      await ctx.db.patch('ticket_orders', first.orderId, {
-        expiresAt: Date.now() - 1,
-      });
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId: first.orderId,
+      expiresAt: Date.now() - 1,
     });
 
     const second = await asUser.mutation(api.orders.core.open, {
@@ -420,11 +420,11 @@ describe('orders', () => {
 
   it('internal held inventory reconciliation reports primary hold drift', async () => {
     const t = convexTest();
-    const {eventId, inventoryId} = await createEventWithInventory(t);
+    const {eventId} = await createEventWithInventory(t);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates counter drift for the read-only reconciliation check.
-      await ctx.db.patch('event_inventory', inventoryId, {heldCount: 5});
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      heldCount: 5,
     });
 
     const before = await t.query(
@@ -613,17 +613,19 @@ describe('orders', () => {
     const otherEventCart = await createGuestSession(t, email);
     await openGuestHold(t, otherEventCart.sessionToken, otherEventId);
 
-    const newerEmpty = await createGuestSession(t, email);
     // Both sessions can share one millisecond; make the empty one strictly
     // more recent so the fallback target does not depend on scan order.
-    await t.run(async (ctx) => {
-      const cart = await ctx.db.get('guest_sessions', otherEventCart.sessionId);
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- pinning lastActiveAt ordering; no public mutation sets an exact recency */
-      await ctx.db.patch('guest_sessions', newerEmpty.sessionId, {
-        lastActiveAt: (cart?.lastActiveAt ?? Date.now()) + 1_000,
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-    });
+    const cartLastActiveAt = await t.run(
+      async (ctx) =>
+        (await ctx.db.get('guest_sessions', otherEventCart.sessionId))
+          ?.lastActiveAt,
+    );
+    const newerEmpty = await createGuestSession(
+      t,
+      email,
+      undefined,
+      (cartLastActiveAt ?? Date.now()) + 1_000,
+    );
 
     await enterEmail(t, email, targetEventId);
 
@@ -703,11 +705,10 @@ describe('orders', () => {
       const opened = await openGuestHold(t, guest.sessionToken, eventId);
       // Legacy rows could be deleted outright; completion must not depend on
       // the session row for the buyer's email.
-      await t.run(async (ctx) => {
-        /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- simulating a legacy hard-deleted session row */
-        await ctx.db.delete('guest_sessions', guest.sessionId);
-        /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-      });
+      await t.mutation(
+        api.testing.guest_sessions.deleteGuestSessionLeavingReferences,
+        {sessionId: guest.sessionId},
+      );
 
       await t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
         orderId: opened.orderId,
@@ -1576,11 +1577,10 @@ describe('orders', () => {
       email: 'legacy-delete-admin@example.com',
       isRootAdmin: true,
     });
-    await t.run(async (ctx) => {
-      await ctx.db.patch('ticket_orders', orderId, {
-        stripeCheckoutSessionId: 'cs_legacy_old',
-        expiresAt: Date.now() - LEGACY_SESSION_RECONCILE_WINDOW_MS - 60_000,
-      });
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId,
+      stripeCheckoutSessionId: 'cs_legacy_old',
+      expiresAt: Date.now() - LEGACY_SESSION_RECONCILE_WINDOW_MS - 60_000,
     });
 
     await t
@@ -2027,13 +2027,10 @@ describe('orders', () => {
       totalAmount: 5000,
     });
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a stale resale listing that was reopened outside the pending order path
-      await ctx.db.patch('resale_listings', listingId, {
-        status: 'listed',
-        buyerId: undefined,
-        pendingOrderId: undefined,
-      });
+    // The listing was reopened outside the pending order path.
+    await t.mutation(api.testing.resale.setResaleListingStatus, {
+      listingId,
+      status: 'listed',
     });
 
     const result = await t.action(
@@ -2685,11 +2682,9 @@ describe('orders', () => {
       });
       const extendedExpiresAt = Date.now() + 60 * 60 * 1000;
 
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Force the exact checkout-extension race: scheduled job fires before the extended reservation expires.
-        await ctx.db.patch('ticket_orders', order.orderId, {
-          expiresAt: extendedExpiresAt,
-        });
+      await t.mutation(api.testing.orders.overrideOrder, {
+        orderId: order.orderId,
+        expiresAt: extendedExpiresAt,
       });
 
       vi.advanceTimersByTime(32 * 60 * 1000 + 1);
@@ -3481,9 +3476,9 @@ describe('orders', () => {
     // still-valid ticket instead.
     const usedTicketId = seededTickets[0]!._id;
     const validTicketId = seededTickets[1]!._id;
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates scanner check-in before an external (dashboard) refund arrives
-      await ctx.db.patch('tickets', usedTicketId, {status: 'used'});
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: usedTicketId,
+      status: 'used',
     });
 
     // External dashboard refund: no explicit ticketIdsToRefund, so the handler
@@ -3758,22 +3753,10 @@ describe('orders', () => {
       stripeChargeId: 'ch_external_refund_edge',
       note: 'initial_payment',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- creates a legacy uneven order total to exercise external refund inference
-      await ctx.db.patch('ticket_orders', order.orderId, {
-        amountCents: 10_001,
-      });
-      const capture = await ctx.db
-        .query('order_financial_events')
-        .withIndex('by_order_and_kind', (q) =>
-          q.eq('orderId', order.orderId).eq('kind', 'payment_captured'),
-        )
-        .first();
-      if (!capture) throw new Error('Expected capture event');
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- keeps the synthetic legacy ledger consistent with the patched order total
-      await ctx.db.patch('order_financial_events', capture._id, {
-        amountCents: 10_001,
-      });
+    // Older orders can have a total that does not split evenly per ticket.
+    await t.mutation(api.testing.orders.overridePaidOrderTotal, {
+      orderId: order.orderId,
+      amountCents: 10_001,
     });
 
     await t.mutation(internal.orders.core.applyExternalRefund, {
@@ -3850,9 +3833,9 @@ describe('orders', () => {
           .collect(),
       );
       expect(tickets).toHaveLength(2);
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a checked-in (used) ticket to test partial refund logic; no production path transitions a ticket from 'valid' to 'used' without the check-in scanner flow
-        await ctx.db.patch('tickets', tickets[0]!._id, {status: 'used'});
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: tickets[0]!._id,
+        status: 'used',
       });
 
       await asAdmin.action(api.payments.refunds.refund, {
@@ -3939,9 +3922,9 @@ describe('orders', () => {
           .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
           .collect(),
       );
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a checked-in (used) ticket to test full force-refund path; no production path transitions a ticket from 'valid' to 'used' without the check-in scanner flow
-        await ctx.db.patch('tickets', tickets[0]!._id, {status: 'used'});
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: tickets[0]!._id,
+        status: 'used',
       });
 
       await asAdmin.action(api.payments.refunds.refund, {
@@ -4107,22 +4090,10 @@ describe('orders', () => {
         stripeChargeId: 'ch_odd_cent_refund',
         note: 'initial_payment',
       });
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a legacy odd-cent order total that cannot be represented by the current per-tier pricing form
-        await ctx.db.patch('ticket_orders', order.orderId, {
-          amountCents: 10_001,
-        });
-        const capture = await ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order_and_kind', (q) =>
-            q.eq('orderId', order.orderId).eq('kind', 'payment_captured'),
-          )
-          .first();
-        if (!capture) throw new Error('Expected capture event');
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- keeps the synthetic legacy ledger consistent with the patched order total
-        await ctx.db.patch('order_financial_events', capture._id, {
-          amountCents: 10_001,
-        });
+      // Older orders can have a total that does not split evenly per ticket.
+      await t.mutation(api.testing.orders.overridePaidOrderTotal, {
+        orderId: order.orderId,
+        amountCents: 10_001,
       });
 
       const tickets = await t.run(async (ctx) =>
@@ -4216,9 +4187,9 @@ describe('orders', () => {
           .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
           .collect(),
       );
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates scanner check-in before an admin attempts the normal single-ticket refund path
-        await ctx.db.patch('tickets', ticket!._id, {status: 'used'});
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: ticket!._id,
+        status: 'used',
       });
 
       await expect(
@@ -4279,11 +4250,9 @@ describe('orders', () => {
         .collect(),
     );
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates corrupt legacy order quantity to verify refund code fails closed
-      await ctx.db.patch('ticket_orders', order.orderId, {
-        quantity: 0,
-      });
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId: order.orderId,
+      quantity: 0,
     });
 
     const refundInfo = await t.run(async (ctx) =>
@@ -4329,11 +4298,9 @@ describe('orders', () => {
         note: 'initial_payment',
       });
 
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates corrupt paid order missing processor identifiers
-        await ctx.db.patch('ticket_orders', order.orderId, {
-          stripePaymentIntentId: undefined,
-        });
+      await t.mutation(api.testing.orders.overrideOrder, {
+        orderId: order.orderId,
+        stripePaymentIntentId: null,
       });
 
       await expect(
@@ -4414,42 +4381,22 @@ describe('orders', () => {
     const userId = await createUser(t, 'Collector', 'collector@example.com');
     const {eventId} = await createEventWithInventory(t);
 
-    // bulk-inserts 100 completed + 1 released orders to test pagination boundary;
-    // 'released' state is not reachable via seedPayment, and running 101 mutations is impractically slow for this invariant test
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation */
     await t.run(async (ctx) => {
+      const order = {userId, eventId, amountCents: 2500};
       for (let i = 0; i < 100; i += 1) {
-        await ctx.db.insert('ticket_orders', {
-          userId,
-          eventId,
-          kind: 'primary',
-          quantity: 1,
-          tier: 'regular',
-          amountCents: 2500,
-          currency: 'USD',
+        await insertSeedOrderRow(ctx, {
+          ...order,
           state: 'completed',
-          expiresAt: Date.now() + 60_000,
           completedAt: Date.now() + i,
-          trustSource: 'open_access',
         });
       }
-
-      await ctx.db.insert('ticket_orders', {
-        userId,
-        eventId,
-        kind: 'primary',
-        quantity: 1,
-        tier: 'regular',
-        amountCents: 2500,
-        currency: 'USD',
+      await insertSeedOrderRow(ctx, {
+        ...order,
         state: 'released',
-        expiresAt: Date.now() + 60_000,
         releasedAt: Date.now() + 1_000,
         releaseReason: 'cancelled',
-        trustSource: 'open_access',
       });
     });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
     const asUser = t.withIdentity({subject: userId});
     const orders = await asUser.query(api.orders.core.listMyOrders, {});
@@ -4468,24 +4415,15 @@ describe('orders', () => {
     const userId = await createUser(t, 'Dispute User', 'dispute@example.com');
     const {eventId} = await createEventWithInventory(t);
 
-    // creates a completed order without a payment_captured ledger row so the dedup test
-    // can assert toHaveLength(1); seedPayment would add that row and break the count assertion
-    const orderId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: completed order with no financial events, to test dedup in isolation
-      return ctx.db.insert('ticket_orders', {
+    // No payment_captured row, so the count below covers only dispute rows.
+    const orderId = await t.run((ctx) =>
+      insertSeedOrderRow(ctx, {
         userId,
         eventId,
-        kind: 'primary',
-        quantity: 1,
-        tier: 'regular',
         amountCents: 2500,
-        currency: 'USD',
         state: 'completed',
-        expiresAt: Date.now() + 60_000,
-        completedAt: Date.now(),
-        trustSource: 'open_access',
-      });
-    });
+      }),
+    );
 
     await t.mutation(internal.orders.core.recordFinancialEvent, {
       orderId,

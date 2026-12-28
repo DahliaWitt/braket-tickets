@@ -1,4 +1,6 @@
 import {v} from 'convex/values';
+import type {Doc} from '../_generated/dataModel';
+import type {MutationCtx} from '../_generated/server';
 import {collectAllQueryUnsafe} from '../lib/query_scan';
 import {testingMutation, testingQuery} from './wrappers';
 
@@ -22,6 +24,29 @@ const testEmailValidator = v.object({
   ),
   replyTo: v.optional(v.string()),
 });
+
+/**
+ * Seeds email delivery failures that happened at a chosen time. Production
+ * stamps the current time.
+ */
+export async function insertSeedEmailFailures(
+  ctx: MutationCtx,
+  args: Pick<Doc<'emailDeliveryFailures'>, 'source' | 'failedAt'> & {
+    count: number;
+  },
+): Promise<void> {
+  const {count, source, failedAt} = args;
+  for (let index = 0; index < count; index += 1) {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper: chosen failure times
+    await ctx.db.insert('emailDeliveryFailures', {
+      source,
+      sourceId: `${source}-${index}`,
+      recipient: `r${index}@example.com`,
+      error: 'bounced',
+      failedAt,
+    });
+  }
+}
 
 /**
  * Logs a sent email for E2E testing purposes.
