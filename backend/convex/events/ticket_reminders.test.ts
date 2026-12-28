@@ -397,13 +397,7 @@ describe('Event Ticket Reminder Audience', () => {
     });
 
     // A stored-but-never-confirmed storage id must be rejected.
-    const unconfirmed = await t.run(async (ctx) => {
-      const blob = new Blob(
-        [new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer as ArrayBuffer],
-        {type: 'image/png'},
-      );
-      return await ctx.storage.store(blob);
-    });
+    const unconfirmed = await t.mutation(api.testing.images.seedImage, {});
 
     await expect(
       asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
@@ -421,28 +415,16 @@ describe('Event Ticket Reminder Audience', () => {
   it('renders a confirmed image through the durable /api/images route', async () => {
     const t = convexTest();
 
-    const {eventId, asAdmin} = await seedApprovedRecipientFixture(t, {
+    const {adminId, eventId, asAdmin} = await seedApprovedRecipientFixture(t, {
       adminEmail: 'admin-send-confirmed@test-reminders.com',
       recipientEmail: 'confirmed-recipient@example.com',
       eventTitle: 'Confirmed Image Event',
       eventDate: '2026-06-07T02:00:00.000Z',
     });
 
-    const storageId = await t.run(async (ctx) => {
-      const blob = new Blob(
-        [
-          new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-            .buffer as ArrayBuffer,
-        ],
-        {type: 'image/png'},
-      );
-      return await ctx.storage.store(blob);
+    const storageId = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: adminId,
     });
-    const confirm = await asAdmin.action(api.storage.files.confirmUpload, {
-      storageId,
-      mimeType: 'image/png',
-    });
-    expect(confirm.valid).toBe(true);
 
     const result = await asAdmin.mutation(
       api.events.reminders.sendTicketPurchaseReminder,
@@ -515,22 +497,9 @@ describe('Event Ticket Reminder Audience', () => {
       name: 'Other Uploader',
       email: 'other-uploader@test-reminders.com',
     });
-    const asOther = t.withIdentity({subject: otherId});
-    const storageId = await t.run(async (ctx) => {
-      const blob = new Blob(
-        [
-          new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-            .buffer as ArrayBuffer,
-        ],
-        {type: 'image/png'},
-      );
-      return await ctx.storage.store(blob);
+    const storageId = await t.mutation(api.testing.images.seedImage, {
+      uploaderUserId: otherId,
     });
-    const confirm = await asOther.action(api.storage.files.confirmUpload, {
-      storageId,
-      mimeType: 'image/png',
-    });
-    expect(confirm.valid).toBe(true);
 
     await expect(
       asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {

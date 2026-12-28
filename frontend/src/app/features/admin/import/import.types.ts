@@ -42,9 +42,7 @@ export interface HeaderColumn {
 }
 
 export type ParseErrorCode =
-  | 'no-rows-found'
-  | 'duplicate-headers'
-  | 'no-name-column';
+  'no-rows-found' | 'duplicate-headers' | 'no-name-column';
 
 export interface ParseError {
   readonly code: ParseErrorCode;

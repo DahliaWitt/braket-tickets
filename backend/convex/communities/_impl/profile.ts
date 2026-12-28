@@ -30,7 +30,7 @@ import {
   prepareCommunityCreateData,
 } from '../../lib/communities/writes';
 import {throwAppError, throwInvalidState} from '../../lib/errors';
-import {cleanupReplacedUpload} from '../../lib/upload_validation';
+import {releaseImage} from '../../lib/images';
 
 export async function getAdminCommunity(
   ctx: QueryCtx,
@@ -113,7 +113,6 @@ export async function updateCommunity(
 
   const updates = await buildCommunityUpdatePatch(
     ctx.db,
-    ctx.db,
     userId,
     organizer,
     args.id,
@@ -129,7 +128,7 @@ export async function updateCommunity(
     organizer.logoStorageId &&
     organizer.logoStorageId !== updates.logoStorageId
   ) {
-    await cleanupReplacedUpload(ctx, organizer.logoStorageId);
+    await releaseImage(ctx, organizer.logoStorageId);
   }
 
   if (args.status === 'draft') {
@@ -234,7 +233,7 @@ export async function removeCommunity(
   await ctx.db.delete('organizers', args.id);
 
   if (organizer.logoStorageId) {
-    await cleanupReplacedUpload(ctx, organizer.logoStorageId);
+    await releaseImage(ctx, organizer.logoStorageId);
   }
 
   return null;

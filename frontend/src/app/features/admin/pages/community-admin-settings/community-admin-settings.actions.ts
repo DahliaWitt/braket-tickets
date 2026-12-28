@@ -1,26 +1,19 @@
 import type {ConvexClient} from 'convex/browser';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
-import type {StorageUploadService} from '@/core/services/storage-upload.service';
+import type {ImageUploadService} from '@/features/admin/services/image-upload.service';
 
 import type {CommunityProfileFormValue} from './community-admin-settings.helpers';
 
 export async function saveCommunityProfile(
   convex: ConvexClient,
-  storageUpload: StorageUploadService,
+  imageUploads: ImageUploadService,
   communityId: Id<'organizers'>,
   profile: CommunityProfileFormValue,
-  file: File | null,
-  isLogoRemoved: boolean,
+  /** A new logo to upload, `null` to remove it, `undefined` to keep it. */
+  logo: File | null | undefined,
 ): Promise<void> {
-  let logoStorageId: Id<'_storage'> | null | undefined = undefined;
-
-  if (file) {
-    const {storageId} = await storageUpload.uploadValidatedFile(file);
-    logoStorageId = storageId;
-  } else if (isLogoRemoved) {
-    logoStorageId = null;
-  }
+  const logoStorageId = logo && (await imageUploads.upload(logo)).storageId;
 
   await convex.mutation(api.communities.profile.update, {
     id: communityId,

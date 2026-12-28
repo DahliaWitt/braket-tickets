@@ -1,9 +1,10 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {
-  batchGetStorageUrls,
-  type StorageUrlContext,
-} from '../../lib/storage_urls';
+  getImageUrl,
+  getImageUrls,
+  type ImageUrlContext,
+} from '../../lib/images';
 import {
   isOrganizerChargeReady,
   isOrganizerPayoutReady,
@@ -28,11 +29,10 @@ type CommunityAdminWithLogoUrl = CommunityDoc & {
 };
 
 export async function resolveCommunityLogoUrl(
-  ctx: StorageUrlContext,
+  ctx: ImageUrlContext,
   logoStorageId: Id<'_storage'> | null | undefined,
 ): Promise<string | undefined> {
-  if (!logoStorageId) return undefined;
-  return (await ctx.storage.getUrl(logoStorageId)) ?? undefined;
+  return (await getImageUrl(ctx, logoStorageId)) ?? undefined;
 }
 
 function toCommunityViewerWithLogoUrl(
@@ -57,10 +57,10 @@ function toCommunityViewerWithLogoUrl(
 }
 
 export async function mapCommunitiesWithLogoUrls(
-  ctx: StorageUrlContext,
+  ctx: ImageUrlContext,
   communities: ReadonlyArray<CommunityDoc>,
 ): Promise<CommunityViewerWithLogoUrl[]> {
-  const logoUrlMap = await batchGetStorageUrls(
+  const logoUrlMap = await getImageUrls(
     ctx,
     communities.map((community) => community.logoStorageId),
   );
@@ -85,10 +85,10 @@ function toCommunityAdminWithLogoUrl(
 }
 
 export async function mapAdminCommunitiesWithLogoUrls(
-  ctx: StorageUrlContext,
+  ctx: ImageUrlContext,
   communities: ReadonlyArray<CommunityDoc>,
 ): Promise<CommunityAdminWithLogoUrl[]> {
-  const logoUrlMap = await batchGetStorageUrls(
+  const logoUrlMap = await getImageUrls(
     ctx,
     communities.map((community) => community.logoStorageId),
   );

@@ -71,7 +71,7 @@ const SEED_ASSETS_DIR = path.resolve(
 );
 
 interface UploadResult {
-  storageId: string;
+  storageId: Id<'_storage'>;
 }
 
 /**
@@ -82,7 +82,7 @@ interface UploadResult {
 async function uploadSeedImage(
   filename: string,
   convexHelper: ConvexHelper,
-): Promise<string> {
+): Promise<Id<'_storage'>> {
   const filePath = path.join(SEED_ASSETS_DIR, filename);
   const data = fs.readFileSync(filePath);
 
@@ -187,9 +187,9 @@ async function seedAllDemoData(
       rooftopListening,
     },
     logoIds: {
-      lot45: lot45Logo as Id<'_storage'>,
-      sisterCity: sisterCityLogo as Id<'_storage'>,
-      midnightSound: midnightSoundLogo as Id<'_storage'>,
+      lot45: lot45Logo,
+      sisterCity: sisterCityLogo,
+      midnightSound: midnightSoundLogo,
     },
   });
 
