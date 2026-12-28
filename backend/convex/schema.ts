@@ -65,24 +65,17 @@
  *
  * @see convex/orders.ts - Order lifecycle, checkout entrypoints, and completion helpers
  */
-import {stripeCheckoutSessionRequestValidator} from './lib/orders/validators';
+import {ticketOrderFields} from './lib/orders/validators';
+import {ticketFields} from './lib/tickets/validators';
 import {defineSchema, defineTable} from 'convex/server';
 import {v} from 'convex/values';
 import {
-  callerTrustSourceValidator,
   orderFinancialEventKindValidator,
   resaleListingStatusValidator,
-  rosterStatusValidator,
   sellerRefundStateValidator,
-  stripeCheckoutSessionStateValidator,
-  ticketOrderKindValidator,
-  ticketOrderReleaseReasonValidator,
-  ticketOrderStateValidator,
   eventTicketTierValidator,
-  ticketStatusValidator,
   ticketTierCountValidator,
   ticketTierIdValidator,
-  ticketTierPricingKindValidator,
 } from './lib/validators/ticketing';
 import {
   applicationAnswersValidator,
@@ -426,60 +419,7 @@ const schemaTables = {
   /**
    * Individual tickets issued to users after successful order completion or assignment.
    */
-  tickets: defineTable({
-    /**
-     * Owner of the ticket. Required for authenticated users, absent for guest
-     * checkout tickets (which use guestSessionId instead). At least one of
-     * userId or guestSessionId is always present.
-     */
-    userId: v.optional(v.id('users')),
-    eventId: v.id('events'),
-    /**
-     * Canonical order that issued or now owns this ticket.
-     */
-    orderId: v.optional(v.id('ticket_orders')),
-    /**
-     * Guest session that owns this ticket (guest checkout flow).
-     * Present only for tickets purchased without an account.
-     * When a guest later creates an account, their tickets are migrated
-     * by setting userId and clearing guestSessionId.
-     */
-    guestSessionId: v.optional(v.id('guest_sessions')),
-    /**
-     * Lowercased buyer email captured at guest issuance. Anchors the
-     * per-email ticket cap (lib/orders/open.ts) independently of guest
-     * session lifecycle — sessions are retired (credentials cleared) or
-     * deleted by cleanup and re-entry hygiene, but the cap must survive. Set only for guest-issued tickets and
-     * retained through guest→user migration so the cap survives conversion.
-     */
-    guestEmailLower: v.optional(v.string()),
-
-    /**
-     * - valid: Usable ticket.
-     * - used: Already checked in.
-     * - refunded: Payment refunded, ticket invalid.
-     * - expired: Time limited ticket expired (rare).
-     */
-    status: ticketStatusValidator,
-    /**
-     * Id of the event ticket tier this ticket was sold under (see
-     * `events.ticketTiers`). Tickets from before custom tiers carry the legacy
-     * ids 'regular', 'notaflof', or 'supporter'.
-     */
-    tier: ticketTierIdValidator,
-
-    qrCode: v.optional(v.string()), // Data URL or text content
-    checkedInAt: v.optional(v.number()), // Timestamp
-    checkedInBy: v.optional(v.id('users')), // Admin who checked in
-    rosterAttendeeName: v.optional(v.string()),
-    rosterAttendeeNameLower: v.optional(v.string()),
-    rosterEmail: v.optional(v.union(v.string(), v.null())),
-    rosterEmailLower: v.optional(v.union(v.string(), v.null())),
-    rosterCheckedInByName: v.optional(v.union(v.string(), v.null())),
-    rosterStatus: rosterStatusValidator,
-    rosterIsActive: v.optional(v.boolean()),
-    rosterSortKey: v.optional(v.string()),
-  })
+  tickets: defineTable(ticketFields)
     .index('by_user', ['userId'])
     .index('by_event_status', ['eventId', 'status'])
     .index('by_event_and_tier', ['eventId', 'tier'])
@@ -622,115 +562,7 @@ const schemaTables = {
    * Orders own reservation lifecycle. Payment/refund history lives in
    * order_financial_events.
    */
-  ticket_orders: defineTable({
-    /**
-     * Exactly one of userId or guestSessionId must be populated.
-     */
-    userId: v.optional(v.id('users')),
-    guestSessionId: v.optional(v.id('guest_sessions')),
-    /**
-     * Lowercased buyer email snapshotted at order open for guest orders.
-     * Completion copies it onto issued tickets (`tickets.guestEmailLower`),
-     * which anchors the per-email ticket cap. Snapshotted rather than read
-     * from `guest_sessions` at completion time because the session row may
-     * already be retired or erased (cleanup cron, re-entry hygiene, privacy
-     * deletion) when a delayed payment settles.
-     */
-    guestEmailLower: v.optional(v.string()),
-    eventId: v.id('events'),
-    /**
-     * - primary: consumes event_inventory heldCount while open
-     * - resale: reserves a resale listing instead of primary inventory
-     */
-    kind: ticketOrderKindValidator,
-    /**
-     * Required for resale orders, absent for primary orders.
-     */
-    resaleListingId: v.optional(v.id('resale_listings')),
-    /**
-     * Primary orders may reserve multiple tickets. Resale orders are always 1.
-     */
-    quantity: v.number(),
-    /** Id of the event ticket tier being bought. See `tickets.tier`. */
-    tier: ticketTierIdValidator,
-    /**
-     * The tier's pricing kind when the order opened: `range` means the buyer
-     * chose the amount. Price-spread stats read it so a later change to the
-     * tier's pricing does not reclassify past sales. Absent on orders from
-     * before it was recorded.
-     */
-    tierPricingKind: v.optional(ticketTierPricingKindValidator),
-    /**
-     * Snapshot of the buyer-visible amount in minor currency units (USD cents).
-     */
-    amountCents: v.number(),
-    currency: v.literal('USD'),
-    /**
-     * Reservation / checkout state only. Do not encode refund or dispute state here.
-     */
-    state: ticketOrderStateValidator,
-    /**
-     * Populated when state === 'released'.
-     */
-    releaseReason: v.optional(ticketOrderReleaseReasonValidator),
-    /**
-     * Hard checkout hold expiration timestamp in ms since epoch.
-     */
-    expiresAt: v.number(),
-    completedAt: v.optional(v.number()),
-    releasedAt: v.optional(v.number()),
-    /**
-     * One Checkout Session per order. Used for idempotent embedded Checkout flows.
-     */
-    stripeCheckoutSessionId: v.optional(v.string()),
-    /**
-     * Durable Stripe Checkout Session lifecycle, independent of inventory hold
-     * state (`state`). Absent on orders that never created a Stripe session and
-     * on legacy rows written before this field existed.
-     */
-    stripeCheckoutSessionState: v.optional(stripeCheckoutSessionStateValidator),
-    /**
-     * Frozen parameters captured transactionally before `sessions.create` so
-     * concurrent callers and retries send byte-identical params and reuse the
-     * exact same Stripe idempotency key.
-     */
-    stripeCheckoutSessionRequest: v.optional(
-      stripeCheckoutSessionRequestValidator,
-    ),
-    /**
-     * Timestamp (ms) when `sweepCheckoutSessions` last queued reconciliation
-     * for this order. Keeps the per-minute sweep from piling up duplicate jobs
-     * on `stripePool` during transient Stripe slowness or outages.
-     */
-    lastCheckoutReconcileAttemptAt: v.optional(v.number()),
-    stripePaymentIntentId: v.optional(v.string()),
-    stripeChargeId: v.optional(v.string()),
-    /**
-     * Snapshot of the Stripe connected account that owns this order's
-     * charge. Populated at order creation for third-party promoter orders so
-     * refunds, webhook sync, and ledger recording can reach the correct
-     * account via the `Stripe-Account` header without re-querying the
-     * organizer. Null for platform-organizer orders (no Connect account).
-     */
-    connectedAccountId: v.optional(v.string()),
-    /**
-     * Snapshotted authorization/trust basis for auditability.
-     */
-    trustSource: callerTrustSourceValidator,
-    trustViaOrganizerId: v.optional(v.id('organizers')),
-    // ToS assent evidence for guest purchases (BRA-455)
-    tosAcceptedAt: v.optional(v.number()),
-    tosVersion: v.optional(v.string()),
-    /**
-     * Client-supplied idempotency key for free-ticket claims. A fresh key is
-     * minted per claim attempt on the frontend and reused verbatim across the
-     * Convex client's automatic mutation retries, so a genuine network retry
-     * replays the same completed order while a deliberate new claim (a new
-     * attempt, hence a new key) issues a fresh ticket. Absent on paid checkout
-     * orders and on rows created before this field existed.
-     */
-    idempotencyKey: v.optional(v.string()),
-  })
+  ticket_orders: defineTable(ticketOrderFields)
     .index('by_owner_user_event_state', ['userId', 'eventId', 'state'])
     .index('by_owner_guest_event_state', ['guestSessionId', 'eventId', 'state'])
     .index('by_owner_user_event_sessionState', [

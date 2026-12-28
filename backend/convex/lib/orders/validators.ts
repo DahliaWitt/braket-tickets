@@ -1,8 +1,8 @@
 import {v} from 'convex/values';
+import {literals, systemFields} from 'convex-helpers/validators';
 import {
   callerTrustSourceValidator,
   disputeStatusValidator,
-  orderFinancialEventKindValidator,
   stripeCheckoutSessionStateValidator,
   ticketOrderKindValidator,
   ticketOrderReleaseReasonValidator,
@@ -19,10 +19,7 @@ export type CheckoutThemeMode = 'light' | 'dark';
  */
 export const REFUND_CONFIRMATION_MAX_ATTEMPTS = 6;
 
-export const checkoutThemeModeValidator = v.union(
-  v.literal('light'),
-  v.literal('dark'),
-);
+export const checkoutThemeModeValidator = literals('light', 'dark');
 
 export const stripeCheckoutSessionRequestValidator = v.object({
   expiresAtMs: v.number(),
@@ -32,88 +29,121 @@ export const stripeCheckoutSessionRequestValidator = v.object({
   buyerEmail: v.optional(v.string()),
 });
 
-export const ticketOrderDocFields = {
-  _id: v.id('ticket_orders'),
-  _creationTime: v.number(),
+/** `ticket_orders` table columns; schema.ts builds the table from these. */
+export const ticketOrderFields = {
+  /**
+   * Exactly one of userId or guestSessionId must be populated.
+   */
   userId: v.optional(v.id('users')),
   guestSessionId: v.optional(v.id('guest_sessions')),
-  /** Buyer-email snapshot for guest orders; see schema.ts ticket_orders. */
+  /**
+   * Lowercased buyer email snapshotted at order open for guest orders.
+   * Completion copies it onto issued tickets (`tickets.guestEmailLower`),
+   * which anchors the per-email ticket cap. Snapshotted rather than read
+   * from `guest_sessions` at completion time because the session row may
+   * already be retired or erased (cleanup cron, re-entry hygiene, privacy
+   * deletion) when a delayed payment settles.
+   */
   guestEmailLower: v.optional(v.string()),
   eventId: v.id('events'),
+  /**
+   * - primary: consumes event_inventory heldCount while open
+   * - resale: reserves a resale listing instead of primary inventory
+   */
   kind: ticketOrderKindValidator,
+  /**
+   * Required for resale orders, absent for primary orders.
+   */
   resaleListingId: v.optional(v.id('resale_listings')),
+  /**
+   * Primary orders may reserve multiple tickets. Resale orders are always 1.
+   */
   quantity: v.number(),
+  /** Id of the event ticket tier being bought. See `tickets.tier`. */
   tier: ticketTierIdValidator,
+  /**
+   * The tier's pricing kind when the order opened: `range` means the buyer
+   * chose the amount. Price-spread stats read it so a later change to the
+   * tier's pricing does not reclassify past sales. Absent on orders from
+   * before it was recorded.
+   */
   tierPricingKind: v.optional(ticketTierPricingKindValidator),
+  /**
+   * Snapshot of the buyer-visible amount in minor currency units (USD cents).
+   */
   amountCents: v.number(),
   currency: v.literal('USD'),
+  /**
+   * Reservation / checkout state only. Do not encode refund or dispute state here.
+   */
   state: ticketOrderStateValidator,
+  /**
+   * Populated when state === 'released'.
+   */
   releaseReason: v.optional(ticketOrderReleaseReasonValidator),
+  /**
+   * Hard checkout hold expiration timestamp in ms since epoch.
+   */
   expiresAt: v.number(),
   completedAt: v.optional(v.number()),
   releasedAt: v.optional(v.number()),
+  /**
+   * One Checkout Session per order. Used for idempotent embedded Checkout flows.
+   */
   stripeCheckoutSessionId: v.optional(v.string()),
+  /**
+   * Durable Stripe Checkout Session lifecycle, independent of inventory hold
+   * state (`state`). Absent on orders that never created a Stripe session and
+   * on legacy rows written before this field existed.
+   */
   stripeCheckoutSessionState: v.optional(stripeCheckoutSessionStateValidator),
+  /**
+   * Frozen parameters captured transactionally before `sessions.create` so
+   * concurrent callers and retries send byte-identical params and reuse the
+   * exact same Stripe idempotency key.
+   */
   stripeCheckoutSessionRequest: v.optional(
     stripeCheckoutSessionRequestValidator,
   ),
+  /**
+   * Timestamp (ms) when `sweepCheckoutSessions` last queued reconciliation
+   * for this order. Keeps the per-minute sweep from piling up duplicate jobs
+   * on `stripePool` during transient Stripe slowness or outages.
+   */
   lastCheckoutReconcileAttemptAt: v.optional(v.number()),
   stripePaymentIntentId: v.optional(v.string()),
   stripeChargeId: v.optional(v.string()),
   /**
-   * Connected account snapshot for direct-charge orders; absent on platform
-   * events. Read by checkout sync, refund processing, and ledger recording
-   * so nothing downstream has to re-query the organizer to discover which
-   * Stripe account owns the charge.
+   * Snapshot of the Stripe connected account that owns this order's
+   * charge. Populated at order creation for third-party promoter orders so
+   * refunds, webhook sync, and ledger recording can reach the correct
+   * account via the `Stripe-Account` header without re-querying the
+   * organizer. Null for platform-organizer orders (no Connect account).
    */
   connectedAccountId: v.optional(v.string()),
+  /**
+   * Snapshotted authorization/trust basis for auditability.
+   */
   trustSource: callerTrustSourceValidator,
   trustViaOrganizerId: v.optional(v.id('organizers')),
   // ToS assent evidence for guest purchases (BRA-455)
   tosAcceptedAt: v.optional(v.number()),
   tosVersion: v.optional(v.string()),
-  // Client idempotency key for free-ticket claims; absent on paid orders.
+  /**
+   * Client-supplied idempotency key for free-ticket claims. A fresh key is
+   * minted per claim attempt on the frontend and reused verbatim across the
+   * Convex client's automatic mutation retries, so a genuine network retry
+   * replays the same completed order while a deliberate new claim (a new
+   * attempt, hence a new key) issues a fresh ticket. Absent on paid checkout
+   * orders and on rows created before this field existed.
+   */
   idempotencyKey: v.optional(v.string()),
 };
 
-export const ticketOrderDocValidator = v.object(ticketOrderDocFields);
-
-export const eventInventoryDocValidator = v.object({
-  _id: v.id('event_inventory'),
-  _creationTime: v.number(),
-  eventId: v.id('events'),
-  soldCount: v.number(),
-  heldCount: v.number(),
-  tierCounts: v.optional(
-    v.record(
-      v.string(),
-      v.object({
-        soldCount: v.number(),
-        heldCount: v.number(),
-      }),
-    ),
-  ),
-});
-
-export const orderFinancialEventDocValidator = v.object({
-  _id: v.id('order_financial_events'),
-  _creationTime: v.number(),
-  orderId: v.id('ticket_orders'),
-  eventId: v.id('events'),
-  currency: v.literal('USD'),
-  kind: orderFinancialEventKindValidator,
-  amountCents: v.optional(v.number()),
-  stripePaymentIntentId: v.optional(v.string()),
-  stripeChargeId: v.optional(v.string()),
-  stripeRefundId: v.optional(v.string()),
-  stripeDisputeId: v.optional(v.string()),
-  stripeEventId: v.optional(v.string()),
-  connectedAccountId: v.optional(v.string()),
-  processorFeeCents: v.optional(v.number()),
-  platformFeeCents: v.optional(v.number()),
-  connectedAccountNetCents: v.optional(v.number()),
-  note: v.optional(v.string()),
-  occurredAt: v.number(),
+/** Raw `ticket_orders` document, for internal functions that return it unstripped. */
+export const ticketOrderDocValidator = v.object({
+  ...systemFields('ticket_orders'),
+  ...ticketOrderFields,
 });
 
 export const openOrderResultValidator = v.object({
@@ -203,7 +233,7 @@ export const beginCheckoutResultValidator = v.union(
   }),
   v.object({kind: v.literal('already_paid'), order: latestPaidOrderValidator}),
   v.object({
-    kind: v.union(v.literal('pending_confirmation'), v.literal('unconfirmed')),
+    kind: literals('pending_confirmation', 'unconfirmed'),
     orderId: v.id('ticket_orders'),
     stripeCheckoutSessionId: v.string(),
   }),
