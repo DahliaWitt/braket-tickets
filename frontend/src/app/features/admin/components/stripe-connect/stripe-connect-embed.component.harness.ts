@@ -40,8 +40,7 @@ export class StripeConnectEmbedComponentHarness extends ComponentHarness {
   async isHostVisible(): Promise<boolean> {
     const host = await this.getHost();
     if (!host) return false;
-    const classes = (await host.getAttribute('class')) ?? '';
-    return !classes.includes('hidden');
+    return (await host.getAttribute('hidden')) === null;
   }
 
   async getErrorText(): Promise<string | null> {

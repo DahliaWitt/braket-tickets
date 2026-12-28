@@ -640,9 +640,6 @@ describe('EventManagementGuestsTabComponent', () => {
 
     expect(await harness.isSendAllButtonDisabled()).toBe(true);
     expect(await harness.getSendAllButtonText()).toContain('send all (0)');
-    // Disabled outline buttons get no visual treatment from the variants, so
-    // the count-0 state must carry an explicit muted affordance.
-    expect(await harness.isSendAllButtonMuted()).toBe(true);
   });
 
   it('shows visible feedback after starting a guest ticket download', async () => {

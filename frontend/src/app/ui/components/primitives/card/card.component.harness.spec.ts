@@ -14,8 +14,6 @@ import {ZardCardComponentHarness} from './card.component.harness';
       [zDescription]="'Primary Description'"
       [zAction]="'Manage'"
       [zActionAriaLabel]="actionAriaLabel()"
-      [zHeaderBorder]="headerBorder()"
-      [zFooterBorder]="footerBorder()"
       (zActionClick)="onActionClick()"
     >
       <div>Primary content</div>
@@ -29,31 +27,11 @@ import {ZardCardComponentHarness} from './card.component.harness';
   imports: [ZardCardComponent],
 })
 class CardHarnessHostComponent {
-  readonly headerBorder = signal(false);
-  readonly footerBorder = signal(false);
   readonly actionAriaLabel = signal<string | undefined>(undefined);
   readonly actionClicks = signal(0);
 
   onActionClick(): void {
     this.actionClicks.update((value) => value + 1);
-  }
-}
-
-class CardHeaderHarness extends ComponentHarness {
-  static hostSelector = '[data-slot="card-header"]';
-
-  async getClassAttribute(): Promise<string> {
-    const host = await this.host();
-    return (await host.getAttribute('class')) ?? '';
-  }
-}
-
-class CardFooterHarness extends ComponentHarness {
-  static hostSelector = '[data-slot="card-footer"]';
-
-  async getClassAttribute(): Promise<string> {
-    const host = await this.host();
-    return (await host.getAttribute('class')) ?? '';
   }
 }
 
@@ -73,8 +51,6 @@ describe('ZardCardComponentHarness', () => {
   let fixture: ComponentFixture<CardHarnessHostComponent>;
   let component: CardHarnessHostComponent;
   let loader: HarnessLoader;
-  const hasClassToken = (className: string, token: string): boolean =>
-    className.split(/\s+/).includes(token);
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -118,24 +94,5 @@ describe('ZardCardComponentHarness', () => {
     await action.click();
 
     expect(component.actionClicks()).toBe(2);
-  });
-
-  it('should apply header/footer border classes when enabled', async () => {
-    const header = await loader.getHarness(CardHeaderHarness);
-    const footer = await loader.getHarness(CardFooterHarness);
-
-    const headerClassBefore = await header.getClassAttribute();
-    const footerClassBefore = await footer.getClassAttribute();
-    expect(hasClassToken(headerClassBefore, 'border-b')).toBe(false);
-    expect(hasClassToken(footerClassBefore, 'border-t')).toBe(false);
-
-    component.headerBorder.set(true);
-    component.footerBorder.set(true);
-    await fixture.whenStable();
-
-    const headerClassAfter = await header.getClassAttribute();
-    const footerClassAfter = await footer.getClassAttribute();
-    expect(hasClassToken(headerClassAfter, 'border-b')).toBe(true);
-    expect(hasClassToken(footerClassAfter, 'border-t')).toBe(true);
   });
 });

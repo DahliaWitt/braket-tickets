@@ -1,11 +1,17 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class AppStripePaymentHarness extends ComponentHarness {
   static hostSelector = 'app-stripe-payment';
 
-  private _payButton = this.locatorForOptional('[data-testid="stripe-pay-button"]');
-  private _error = this.locatorForOptional('[data-testid="stripe-payment-error"]');
-  private _paymentElement = this.locatorForOptional('[data-testid="stripe-payment-element"]');
+  private _payButton = this.locatorForOptional(
+    '[data-testid="stripe-pay-button"]',
+  );
+  private _error = this.locatorForOptional(
+    '[data-testid="stripe-payment-error"]',
+  );
+  private _paymentElement = this.locatorForOptional(
+    '[data-testid="stripe-payment-element"]',
+  );
 
   getPayButton() {
     return this._payButton();
@@ -39,8 +45,7 @@ export class AppStripePaymentHarness extends ComponentHarness {
   async isPaymentElementVisible(): Promise<boolean> {
     const el = await this._paymentElement();
     if (!el) return false;
-    const className = (await el.getAttribute('class')) ?? '';
-    return !className.includes('hidden');
+    return (await el.getAttribute('hidden')) === null;
   }
 
   async getPayButtonText(): Promise<string | null> {
