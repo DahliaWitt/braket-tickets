@@ -16,7 +16,7 @@ describe('MainLayoutComponent', () => {
     user: ReturnType<typeof signal>;
     userRole: ReturnType<typeof signal>;
     isScannerStaff: ReturnType<typeof signal>;
-    isCommunityAdmin: ReturnType<typeof signal>;
+    canOpenCommunityAdmin: ReturnType<typeof signal>;
     logout: ReturnType<typeof vi.fn>;
   };
 
@@ -26,7 +26,7 @@ describe('MainLayoutComponent', () => {
       user: signal(null),
       userRole: signal('user'),
       isScannerStaff: signal(false),
-      isCommunityAdmin: signal(false),
+      canOpenCommunityAdmin: signal(false),
       logout: vi.fn(),
     };
     defaultCommunityId = signal<Id<'organizers'> | null>(null);
@@ -73,6 +73,7 @@ describe('MainLayoutComponent', () => {
     mockAuth.isAuthenticated.set(true);
     mockAuth.user.set({name: 'Admin', email: 'admin@test.com'});
     mockAuth.userRole.set('root_admin');
+    mockAuth.canOpenCommunityAdmin.set(true);
 
     const items = component.navItems();
     const labels = items.map((i) => i.label);
@@ -95,7 +96,7 @@ describe('MainLayoutComponent', () => {
   it('should include community admin nav for community admins', () => {
     mockAuth.isAuthenticated.set(true);
     mockAuth.user.set({name: 'CA', email: 'ca@test.com'});
-    mockAuth.isCommunityAdmin.set(true);
+    mockAuth.canOpenCommunityAdmin.set(true);
 
     const items = component.navItems();
     const labels = items.map((i) => i.label);
@@ -111,7 +112,7 @@ describe('MainLayoutComponent', () => {
       email: 'ca@test.com',
       communityAdminOrganizerIds: ['org-a', 'org-b'],
     });
-    mockAuth.isCommunityAdmin.set(true);
+    mockAuth.canOpenCommunityAdmin.set(true);
 
     defaultCommunityId.set('org-a' as Id<'organizers'>);
 
@@ -131,7 +132,7 @@ describe('MainLayoutComponent', () => {
       email: 'ca@test.com',
       communityAdminOrganizerIds: ['org-a'],
     });
-    mockAuth.isCommunityAdmin.set(true);
+    mockAuth.canOpenCommunityAdmin.set(true);
 
     defaultCommunityId.set('org-a' as Id<'organizers'>);
 
@@ -152,6 +153,7 @@ describe('MainLayoutComponent', () => {
       communityAdminOrganizerIds: [],
     });
     mockAuth.userRole.set('root_admin');
+    mockAuth.canOpenCommunityAdmin.set(true);
 
     defaultCommunityId.set('org-b' as Id<'organizers'>);
 

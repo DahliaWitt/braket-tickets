@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import {DatePipe} from '@angular/common';
 import {injectAction, injectPaginatedQuery, skipToken} from 'convex-angular';
-import {ConvexError} from 'convex/values';
+import {getConvexErrorData} from '@/core/utils/error-message.utils';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
@@ -400,8 +400,8 @@ export class AttendeeRosterTableComponent {
       const blob = new Blob([result.csv], {type: 'text/csv;charset=utf-8;'});
       this.browser.downloadBlob(blob, result.filename);
     } catch (err: unknown) {
-      if (err instanceof ConvexError) {
-        const data = err.data as Record<string, unknown>;
+      const data = getConvexErrorData(err);
+      if (data) {
         if (data['code'] === 'EXPORT_TOO_LARGE') {
           toast.error(
             'this roster is too big to export. contact support for help',

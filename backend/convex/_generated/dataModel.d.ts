@@ -526,10 +526,6 @@ export type DataModel = {
       schedulerJobId?: Id<"_scheduled_functions">;
       sentAt?: number;
       status: "scheduled" | "sent" | "cancelled";
-      totalClickCount?: number;
-      totalOpenCount?: number;
-      uniqueClickCount?: number;
-      uniqueOpenCount?: number;
       _id: Id<"eventMarketingEmails">;
       _creationTime: number;
     };
@@ -543,11 +539,7 @@ export type DataModel = {
       | "scheduledFor"
       | "schedulerJobId"
       | "sentAt"
-      | "status"
-      | "totalClickCount"
-      | "totalOpenCount"
-      | "uniqueClickCount"
-      | "uniqueOpenCount";
+      | "status";
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
@@ -836,6 +828,7 @@ export type DataModel = {
       guestEmailLower?: string;
       guestSessionId?: Id<"guest_sessions">;
       magicLinkId: Id<"magic_links">;
+      organizerId?: Id<"organizers">;
       redeemedAt: number;
       userId?: Id<"users">;
       _id: Id<"magic_link_redemption_log">;
@@ -847,6 +840,7 @@ export type DataModel = {
       | "guestEmailLower"
       | "guestSessionId"
       | "magicLinkId"
+      | "organizerId"
       | "redeemedAt"
       | "userId";
     indexes: {
@@ -861,7 +855,7 @@ export type DataModel = {
         "_creationTime",
       ];
       by_magicLink_user: ["magicLinkId", "userId", "_creationTime"];
-      by_user: ["userId", "_creationTime"];
+      by_user_and_organizer: ["userId", "organizerId", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};

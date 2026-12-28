@@ -442,7 +442,7 @@ html[data-nav-transition] .flex-outlet [class*='animate-in']:not([data-state]) {
 }
 
 .cdk-overlay-backdrop.bra-dialog-backdrop {
-  @apply backdrop-blur-md;
+  @apply backdrop-blur-md duration-150;
 }
 
 .cdk-overlay-backdrop.cdk-overlay-backdrop-showing {

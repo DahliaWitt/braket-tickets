@@ -104,6 +104,14 @@ export class BrowserPlatformService {
     this.windowRef?.location.reload();
   }
 
+  /** Whether data saver is on. Only Chromium browsers report it. */
+  prefersReducedData(): boolean {
+    const navigator:
+      (Navigator & {connection?: {saveData?: boolean}}) | undefined =
+      this.windowRef?.navigator;
+    return navigator?.connection?.saveData ?? false;
+  }
+
   /**
    * Calls `listener` when the page becomes visible again or the browser comes
    * back online: the moments a tab returns from sleep, a background throttle,

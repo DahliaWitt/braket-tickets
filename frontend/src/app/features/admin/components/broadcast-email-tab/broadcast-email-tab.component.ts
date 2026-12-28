@@ -9,22 +9,19 @@ import {
   viewChild,
 } from '@angular/core';
 import {DatePipe} from '@angular/common';
-import {form, FormField, maxLength, required} from '@angular/forms/signals';
+import {FormField} from '@angular/forms/signals';
 import {toast} from 'ngx-sonner';
 import type {FunctionArgs} from 'convex/server';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
-import {
-  RichTextEditorComponent,
-  type RichTextImageUploadFn,
-} from '../rich-text-editor/rich-text-editor.component';
+import {RichTextEditorComponent} from '../rich-text-editor/rich-text-editor.component';
 import {
   MAX_TICKET_REMINDER_MESSAGE_LENGTH,
   MAX_TICKET_REMINDER_SUBJECT_LENGTH,
 } from '@shared/constants';
 import {injectMutation, injectQueries, skipToken} from 'convex-angular';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
-import {EventsService} from '@/features/admin/services/events.service';
+import {injectEmailComposeState} from '@/features/admin/utils/email-compose-state';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
@@ -56,21 +53,9 @@ export class BroadcastEmailTabComponent {
   );
   private readonly convexAuthSettled = injectConvexAuthSettled();
   private dialogService = inject(BraDialogService);
-  private eventsService = inject(EventsService);
+  private readonly compose = injectEmailComposeState();
 
-  /**
-   * Inline-image uploader handed to the rich-text editor. Bound to this instance
-   * so the editor can enable its image button and stream uploads through Convex
-   * storage, resolving to the confirmed `storageId` (persisted into the email
-   * body) plus a signed preview url (display-only).
-   */
-  readonly imageUpload: RichTextImageUploadFn = async (file, onProgress) => {
-    const {storageId, url} = await this.eventsService.uploadRichTextImage(
-      file,
-      onProgress,
-    );
-    return {storageId, previewUrl: url};
-  };
+  readonly imageUpload = this.compose.imageUpload;
 
   readonly eventId = input.required<string>();
   readonly communityId = input.required<string>();
@@ -80,39 +65,16 @@ export class BroadcastEmailTabComponent {
   readonly maxTicketReminderSubjectLength = MAX_TICKET_REMINDER_SUBJECT_LENGTH;
   readonly maxTicketReminderMessageLength = MAX_TICKET_REMINDER_MESSAGE_LENGTH;
 
-  /**
-   * Compose state. `subject` is bound to the subject input; `message` mirrors the
-   * rich-text editor's best-effort plaintext (drives required + length checks and
-   * is sent as the fallback text part); `bodyJson` is the serialized ProseMirror
-   * document the backend renders and re-derives its canonical plaintext from.
-   */
-  readonly broadcastFormModel = signal({
-    subject: '',
-    message: '',
-    bodyJson: '',
-  });
-
+  readonly broadcastFormModel = this.compose.model;
   private readonly bodyEditor = viewChild(RichTextEditorComponent);
+  readonly broadcastForm = this.compose.form;
 
-  readonly broadcastForm = form(this.broadcastFormModel, (f) => {
-    required(f.subject);
-    required(f.message);
-    maxLength(f.subject, MAX_TICKET_REMINDER_SUBJECT_LENGTH, {
-      message: `Subject cannot exceed ${MAX_TICKET_REMINDER_SUBJECT_LENGTH} characters`,
-    });
-    maxLength(f.message, MAX_TICKET_REMINDER_MESSAGE_LENGTH, {
-      message: `Message cannot exceed ${MAX_TICKET_REMINDER_MESSAGE_LENGTH} characters`,
-    });
-  });
-
-  /** Mirrors the editor's serialized ProseMirror JSON into the compose state. */
   onBodyJsonChange(bodyJson: string): void {
-    this.broadcastFormModel.update((model) => ({...model, bodyJson}));
+    this.compose.onBodyJsonChange(bodyJson);
   }
 
-  /** Mirrors the editor's best-effort plaintext into the compose state. */
   onBodyTextChange(message: string): void {
-    this.broadcastFormModel.update((model) => ({...model, message}));
+    this.compose.onBodyTextChange(message);
   }
 
   // include external (imported) ticket holders in the send — defaults ON,
@@ -191,23 +153,11 @@ export class BroadcastEmailTabComponent {
       : null;
   });
 
-  readonly broadcastSubjectLength = computed(
-    () => this.broadcastFormModel().subject.length,
-  );
-  readonly broadcastMessageLength = computed(
-    () => this.broadcastFormModel().message.length,
-  );
-  readonly broadcastSubjectTrimmed = computed(() =>
-    this.broadcastFormModel().subject.trim(),
-  );
-  readonly broadcastMessageTrimmed = computed(() =>
-    this.broadcastFormModel().message.trim(),
-  );
-  readonly hasBroadcastLengthErrors = computed(
-    () =>
-      this.broadcastSubjectLength() > this.maxTicketReminderSubjectLength ||
-      this.broadcastMessageLength() > this.maxTicketReminderMessageLength,
-  );
+  readonly broadcastSubjectLength = this.compose.subjectLength;
+  readonly broadcastMessageLength = this.compose.messageLength;
+  readonly broadcastSubjectTrimmed = this.compose.subjectTrimmed;
+  readonly broadcastMessageTrimmed = this.compose.messageTrimmed;
+  readonly hasBroadcastLengthErrors = this.compose.hasLengthErrors;
 
   readonly isSendingBroadcast = this.sendBroadcastMutation.isLoading;
   readonly sendFeedback = signal<null | {
@@ -226,10 +176,7 @@ export class BroadcastEmailTabComponent {
       !!this.broadcastAudienceError() ||
       this.broadcastRecipientCount() === 0 ||
       this.broadcastExceedsCap() ||
-      this.hasBroadcastLengthErrors() ||
-      this.broadcastForm().invalid() ||
-      !this.broadcastSubjectTrimmed() ||
-      !this.broadcastMessageTrimmed(),
+      this.compose.isComposeInvalid(),
   );
 
   openSendBroadcastConfirm(): void {
@@ -309,9 +256,6 @@ export class BroadcastEmailTabComponent {
 
   /** Clears the editor document and compose fields after a successful send. */
   private resetComposeState(): void {
-    // reset() also invalidates any in-flight image upload so a late insert
-    // cannot land in the cleared draft.
-    this.bodyEditor()?.reset();
-    this.broadcastFormModel.set({subject: '', message: '', bodyJson: ''});
+    this.compose.reset(this.bodyEditor());
   }
 }

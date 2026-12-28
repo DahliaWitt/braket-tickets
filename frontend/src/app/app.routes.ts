@@ -6,6 +6,8 @@ import {
   type UrlTree,
 } from '@angular/router';
 import {authGuard, authenticatedMatch} from '@/core/guards/auth.guards';
+import {preloadFor} from '@/core/services/role-preloading-strategy';
+import type {PageSkeleton} from '@/layout/main-layout/page-skeletons';
 
 /**
  * Sends a short community link to the events page for that community.
@@ -282,7 +284,11 @@ export const routes: Routes = [
       },
       {
         path: 'community-admin',
-        data: {requiresAuth: true},
+        data: {
+          requiresAuth: true,
+          skeleton: 'community-admin' satisfies PageSkeleton,
+          ...preloadFor((auth) => auth.canOpenCommunityAdmin()),
+        },
         loadChildren: () =>
           import('./features/admin/community-admin.routes').then(
             (m) => m.COMMUNITY_ADMIN_ROUTES,

@@ -53,10 +53,6 @@ const FRONTEND_SPEC_PATTERNS = [
   'frontend/src/**/*.spec.ts',
   'src/**/*.spec.ts',
 ];
-const FRONTEND_LUCIDE_PATTERNS = [
-  'frontend/src/app/ui/components/primitives/icon/lucide-icon-data.ts',
-  'src/app/ui/components/primitives/icon/lucide-icon-data.ts',
-];
 const FRONTEND_AUTH_SERVICE_PATTERNS = [
   'frontend/src/app/core/services/auth.service.ts',
   'src/app/core/services/auth.service.ts',
@@ -275,6 +271,10 @@ export default tseslint.config(
       },
     },
     rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@convex-dev/no-filter-in-query': 'error',
+      '@convex-dev/no-top-of-hour-crons': 'error',
+      '@convex-dev/no-schema-import-cycle': 'error',
       '@convex-dev/no-old-registered-function-syntax': 'error',
       '@convex-dev/require-args-validator': 'error',
       '@convex-dev/explicit-table-ids': 'error',
@@ -294,12 +294,6 @@ export default tseslint.config(
     ],
     rules: {
       'no-await-in-loop': 'off',
-    },
-  },
-  {
-    files: FRONTEND_LUCIDE_PATTERNS,
-    rules: {
-      'max-lines': 'off',
     },
   },
   {
