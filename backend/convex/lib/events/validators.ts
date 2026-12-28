@@ -40,7 +40,7 @@ export const eventDocFields = {
   visibility: eventVisibilityValueValidator,
   inventoryId: v.optional(v.id('event_inventory')),
   checkedInCount: v.optional(v.number()),
-  lastCheckInAt: v.optional(v.union(v.number(), v.null())),
+  lastCheckInAt: v.optional(v.nullable(v.number())),
   paidOutAt: v.optional(v.number()),
 };
 
@@ -54,14 +54,14 @@ export const canonicalEventDocValidator = v.object(canonicalEventFields);
 
 export const eventWithPosterUrlValidator = v.object({
   ...canonicalEventFields,
-  posterUrl: v.union(v.string(), v.null()),
+  posterUrl: v.nullable(v.string()),
   isSoldOut: v.optional(v.boolean()),
   soldCount: v.optional(v.number()),
 });
 
 export const adminEventListItemValidator = v.object({
   ...canonicalEventFields,
-  posterUrl: v.union(v.string(), v.null()),
+  posterUrl: v.nullable(v.string()),
   isSoldOut: v.optional(v.boolean()),
   soldCount: v.optional(v.number()),
   hasAnyTickets: v.optional(v.boolean()),
@@ -70,8 +70,8 @@ export const adminEventListItemValidator = v.object({
 
 export const eventGetDetailValidator = v.object({
   ...canonicalEventFields,
-  posterUrl: v.union(v.string(), v.null()),
-  organizer: v.union(
+  posterUrl: v.nullable(v.string()),
+  organizer: v.nullable(
     v.object({
       _id: v.id('organizers'),
       name: v.string(),
@@ -81,7 +81,6 @@ export const eventGetDetailValidator = v.object({
       contactInfo: v.optional(v.string()),
       codeOfConduct: v.optional(v.string()),
     }),
-    v.null(),
   ),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
@@ -105,14 +104,14 @@ export const eventGetDetailValidator = v.object({
 export const ticketTierStatsValidator = v.record(
   ticketTierIdValidator,
   v.object({
-    soldCount: v.union(v.number(), v.null()),
+    soldCount: v.nullable(v.number()),
     canRemove: v.boolean(),
   }),
 );
 
 export const eventEditDetailValidator = v.object({
   ...canonicalEventFields,
-  posterUrl: v.union(v.string(), v.null()),
+  posterUrl: v.nullable(v.string()),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
   ticketTierStats: ticketTierStatsValidator,
@@ -127,7 +126,7 @@ export const guestFields = {
   type: guestTypeValidator,
   notes: v.optional(v.string()),
   emailedAt: v.optional(v.number()),
-  emailSendLockedAt: v.optional(v.union(v.number(), v.null())),
+  emailSendLockedAt: v.optional(v.nullable(v.number())),
   checkedInAt: v.optional(v.number()),
   checkedInBy: v.optional(v.id('users')),
 };
@@ -321,10 +320,10 @@ export const updateEventArgs = {
   id: v.id('events'),
   title: v.optional(v.string()),
   /** New description; `null` clears the stored description. */
-  description: v.optional(v.union(v.string(), v.null())),
+  description: v.optional(v.nullable(v.string())),
   date: v.optional(v.string()),
   /** New end instant; `null` clears the stored endDate. */
-  endDate: v.optional(v.union(v.string(), v.null())),
+  endDate: v.optional(v.nullable(v.string())),
   status: v.optional(eventStatusValidator),
   totalTickets: v.optional(v.number()),
   /**
@@ -333,12 +332,12 @@ export const updateEventArgs = {
    */
   ticketTiers: v.optional(v.array(ticketTierInputValidator)),
   /** New location; `null` clears the stored location. */
-  location: v.optional(v.union(v.string(), v.null())),
+  location: v.optional(v.nullable(v.string())),
   poster: v.optional(v.string()),
   organizerId: v.optional(v.id('organizers')),
   ticketSalesStatus: ticketSalesStatusValidator,
   /** New max tickets per user; `null` clears the stored value. */
-  maxTicketsPerUser: v.optional(v.union(v.number(), v.null())),
+  maxTicketsPerUser: v.optional(v.nullable(v.number())),
   announcement: v.optional(announcementOptionsValidator),
   resaleEnabled: v.optional(v.boolean()),
   resaleFeePct: v.optional(v.number()),

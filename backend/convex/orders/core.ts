@@ -171,7 +171,7 @@ export const listMyOrders = query({
 
 export const getInternal = internalQuery({
   args: {orderId: v.id('ticket_orders')},
-  returns: v.union(ticketOrderDocValidator, v.null()),
+  returns: v.nullable(ticketOrderDocValidator),
   handler: getInternalHandler,
 });
 
@@ -206,19 +206,19 @@ export const getHeldInventoryReconciliation = internalQuery({
  */
 export const normalizeTicketOrderId = internalQuery({
   args: {candidate: v.string()},
-  returns: v.union(v.id('ticket_orders'), v.null()),
+  returns: v.nullable(v.id('ticket_orders')),
   handler: normalizeTicketOrderIdHandler,
 });
 
 export const getByCheckoutSessionId = internalQuery({
   args: {stripeCheckoutSessionId: v.string()},
-  returns: v.union(ticketOrderDocValidator, v.null()),
+  returns: v.nullable(ticketOrderDocValidator),
   handler: getByCheckoutSessionIdHandler,
 });
 
 export const getByStripePaymentIntentId = internalQuery({
   args: {stripePaymentIntentId: v.string()},
-  returns: v.union(ticketOrderDocValidator, v.null()),
+  returns: v.nullable(ticketOrderDocValidator),
   handler: getByStripePaymentIntentIdHandler,
 });
 

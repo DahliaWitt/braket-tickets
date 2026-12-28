@@ -84,7 +84,7 @@ export const getSettlementDataForAccount = internalQuery({
     eligibleBeforeMs: v.number(),
   },
   returns: v.object({
-    organizerId: v.union(v.id('organizers'), v.null()),
+    organizerId: v.nullable(v.id('organizers')),
     events: v.array(
       v.object({
         _id: v.id('events'),
@@ -115,7 +115,7 @@ export const getSettlementDataForAccount = internalQuery({
 
 export const listPayoutReadyConnectedAccounts = internalQuery({
   args: {
-    cursor: v.union(v.string(), v.null()),
+    cursor: v.nullable(v.string()),
     numItems: v.number(),
   },
   returns: v.object({
@@ -218,8 +218,8 @@ export const listNetlessCapturedRows = internalQuery({
     v.object({
       orderId: v.id('ticket_orders'),
       eventId: v.id('events'),
-      stripeChargeId: v.union(v.string(), v.null()),
-      stripePaymentIntentId: v.union(v.string(), v.null()),
+      stripeChargeId: v.nullable(v.string()),
+      stripePaymentIntentId: v.nullable(v.string()),
     }),
   ),
   handler: async (ctx, args) => {
@@ -285,7 +285,7 @@ export const getOrderByStripePaymentIntentId = internalQuery({
   args: {
     stripePaymentIntentId: v.string(),
   },
-  returns: v.union(
+  returns: v.nullable(
     v.object({
       _id: v.id('ticket_orders'),
       userId: v.optional(v.id('users')),
@@ -295,7 +295,6 @@ export const getOrderByStripePaymentIntentId = internalQuery({
       eventId: v.id('events'),
       stripeChargeId: v.optional(v.string()),
     }),
-    v.null(),
   ),
   handler: async (ctx, args) => {
     return await getOrderByStripePaymentIntentIdImpl(ctx, args);
