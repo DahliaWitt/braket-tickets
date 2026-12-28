@@ -1,3 +1,4 @@
+import {eventStartInstantMs} from '@shared/event-time';
 import type {QueryCtx} from '../../_generated/server';
 import {isPublishedCommunity} from '../../lib/community_status';
 import {summarizeEventOrderFinancials} from '../../lib/orders/financial_reporting';
@@ -71,7 +72,9 @@ export async function loadPlatformStats(
   }
 
   const publishedEvents = events.filter(({status}) => status === 'published');
-  for (const event of publishedEvents) add(Date.parse(event.date), {events: 1});
+  // An unreadable date falls outside every week but still counts in the total.
+  const startOf = ({date}: {date: string}) => eventStartInstantMs(date) ?? 0;
+  for (const event of publishedEvents) add(startOf(event), {events: 1});
 
   const connectedOrderIds = new Set(
     orders.filter((order) => order.connectedAccountId).map(({_id}) => _id),
@@ -92,7 +95,7 @@ export async function loadPlatformStats(
     total,
     weeks,
     activeTickets: inventories.reduce((sum, row) => sum + row.soldCount, 0),
-    upcomingEvents: publishedEvents.filter(({date}) => Date.parse(date) > now)
+    upcomingEvents: publishedEvents.filter((event) => startOf(event) > now)
       .length,
     draftCommunities: organizers.length - publishedCommunities.length,
   };
