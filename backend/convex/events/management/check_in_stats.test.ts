@@ -273,7 +273,6 @@ describe('checkInStats on getManagementSummary', () => {
       stripeRefundId: 're_force_refund_checkin',
       ledgerRefundAmountCents: 1000,
       refundedBy: adminId as Id<'users'>,
-      lostProcessingFeeCents: 0,
       auditAction: 'payment.force-refund-all',
       auditSource: 'Force refund test',
     });

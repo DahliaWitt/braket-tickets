@@ -19,7 +19,7 @@ Jump to:
 - [Resolve a paid order with no ticket](#resolve-a-paid-order-with-no-ticket)
 - [Handle a late success after expiry](#handle-a-late-success-after-expiry)
 - [Repair Stripe webhook processing](#repair-stripe-webhook-processing)
-- [Resolve a failed refund](#resolve-a-failed-refund)
+- [Resolve an unpaid refund](#resolve-an-unpaid-refund)
 - [Reconcile revenue](#reconcile-revenue)
 - [Pause ticket sales](#pause-ticket-sales)
 
@@ -30,9 +30,10 @@ When investigating a ticketing incident, check these in order:
 1. `events`
 2. `event_inventory`
 3. `ticket_orders`
-4. `order_financial_events`
-5. `stripe_webhook_events`
-6. `tickets`
+4. `refund_requests`
+5. `order_financial_events`
+6. `stripe_webhook_events`
+7. `tickets`
 
 ### Quick invariants
 
@@ -218,7 +219,7 @@ The reaper runs every 30 minutes (`reap stale Stripe webhook claims` cron → `s
    - `checkout.session.expired`
    - `payment_intent.succeeded`
    - `payment_intent.payment_failed`
-   - `charge.refunded`
+   - `charge.refunded`, `refund.updated`, `refund.failed`
    - `charge.dispute.created`
    - `charge.dispute.closed`
 3. Check Convex logs for the Stripe handler (`stripe/actions:verifyAndProcessWebhook` and `stripe/_impl/webhook_dispatch`)
@@ -234,84 +235,101 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 - Retry failed deliveries from Stripe Dashboard once the secret/config issue is fixed
 - If Stripe keeps retrying the same event and the row is `pending` but never advances: handler is crashing silently. Pull Convex logs for the `stripeEventId` and investigate. A retry within 5 min will skip as `in_flight`; after 5 min the next retry reclaims and re-runs.
 - New Checkout Sessions explicitly set `payment_intent_data.capture_method = automatic` to avoid Stripe's `automatic_async` balance-transaction timing gap in the capture ledger path. If logs still mention `payment_captured missing balance_transaction`, the event is likely from an older `automatic_async` session or a transient Stripe lag; keep the Stripe delivery retrying. Buyer checkout sync (`syncTicketOrderCheckoutSessionImpl`) also defers unexpected post-completion `recordPaymentCaptured` errors at error level (`checkout session sync deferred payment_captured ledger after unexpected error`) after ticket issuance. A webhook retry can record a missing capture. Use `stripe/actions:backfillPaymentCapturedNet` only to fill a missing net amount on an existing capture row.
-- If logs mention `Refund balance transaction unavailable`, `refund missing balance_transaction`, or `charge.refunded missing refund object`, keep the Stripe delivery retrying. The handler is waiting for Stripe to expose the BalanceTransaction so the payout ledger can record the real connected-account net.
+- If a refund event fails with `Refund balance transaction is not available yet`, keep the Stripe delivery retrying. The refund itself is already recorded. The handler is waiting for Stripe's fee details so the payout ledger gets the real connected-account net.
 - If the row is already `completed` but Stripe keeps delivering, Stripe has a stale retry queue — the handler is idempotent and will short-circuit, no action required.
 - If the row is `failed` with `failureReason = 'stale_timeout'`, the reaper gave up after 96h. Inspect the event payload in Stripe, decide whether to replay it manually (clear the row first, then retry from Stripe) or write it off.
 
 ---
 
-## Resolve a failed refund
+## Resolve an unpaid refund
 
-**Symptom:** Admin initiates a refund or the system schedules an auto-refund, but Stripe does not return funds.
+**Symptom:** the `refund_unresolved` alert fires, the purchases panel shows **refund pending** or **refund failed**, or a buyer or seller says no money arrived.
 
-### Diagnosis
+Every refund Braket owes is a row in `refund_requests`, written before Stripe is asked to pay ([refund_requests.ts](../../backend/convex/orders/_impl/refund_requests.ts)). Paid money is then recorded in `order_financial_events`.
 
-1. Find the order in `ticket_orders`
-2. Inspect `order_financial_events` for:
-   - `payment_refunded`
-   - `late_payment_after_release`
-   - `connectedAccountNetCents` on Connect refund rows
-3. Check Stripe Dashboard for the charge/refund IDs
-4. Confirm ticket state:
-   - primary refunds should move affected tickets to `refunded`
-   - resale refunds should not alter primary inventory counts
-5. Check the amount. **Refund** and **Refund Ticket** pay each ticket's share of the order total, up to what is left on the order (`getSingleTicketRefundInfo` and `getRefundableAmountForOrder` in [refund_queries.ts](../../backend/convex/lib/payments/refund_queries.ts)). After a resale, the resale fee therefore stays on the seller's order once every ticket is refunded. Do not refund that remainder
+| `status`    | Meaning                                                                                                    | What Braket does by itself                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `queued`    | Recorded, but Stripe's answer is not known                                                                 | Checks Stripe and tries again every 15 minutes (`orders/refund_requests:sweep`) |
+| `pending`   | Stripe accepted it and has not paid it                                                                     | Rechecks every 15 minutes once it is an hour old                                |
+| `succeeded` | Stripe paid it                                                                                             | Nothing. It moves to `failed` if Stripe reports a late failure                  |
+| `failed`    | Stripe will not pay it. **The money is still owed**                                                        | Nothing. An operator has to act                                                 |
+| `closed`    | Nothing is owed on this row: another refund replaced it, or Stripe refused it while the admin was watching | Nothing                                                                         |
 
-### Resolution
+While a buyer refund is `queued`, `pending` or `failed`, its tickets can't be checked in, listed for resale or refunded again. Scheduled payouts for that connected account also wait.
 
-- Retry or issue the refund in Stripe Dashboard if Stripe-side processing failed
-- Then ensure the corresponding financial event is recorded so the order history is complete
-- If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
+The alert fires for any `failed` row, a `queued` row older than an hour and a `pending` row older than three days.
+
+### Pending refund
+
+Stripe [holds a card refund as pending](https://docs.stripe.com/connect/charges#refunds) when the organizer's Stripe balance is too low, and [fails it after 45 days](https://docs.stripe.com/refunds#failed-refunds). Braket promises refunds within 30 days, so start on the day of the alert.
+
+1. Note the date the refund was owed and assign one person to it.
+2. Find the account in `connectedAccountId` and check its balance in Stripe.
+3. Ask the organizer to add money from **Settings → Payments → Balances**, if Stripe offers it there. New ticket sales on the same account also cover it.
+4. Check the refund daily. When Stripe pays it, the row moves to `succeeded` and the ticket is cancelled.
+5. If the organizer can't fund it, contact Stripe support well before day 30.
+
+**Never send the money another way while the refund is pending.** Stripe can still pay it, and the buyer would be paid twice.
+
+### Failed refund
+
+1. Read `failureReason` and look at the refund in Stripe. If the charge is disputed, settle the dispute first. The bank may already have returned the money.
+2. Try to pay it again. Braket looks in Stripe first, so a retry whose answer was lost is recorded, not repeated.
+   - Buyer refund: use **Force Refund All** on the order. It pays the failed amount again under a new key. It also refunds the rest of the order, so use the command below if other tickets must stay valid.
+   - Any refund, by its request ID:
+
+     ```bash
+     pnpm convex run --prod orders/refund_requests:retryFailed '{"requestId":"<refund_requests_id>"}'
+     ```
+
+     If the row goes back to `failed` and the logs say `Less money is left on the payment than this refund needs`, some of the money was already paid back in Stripe. For a buyer refund, use **Force Refund All**, which pays only what is left. It doesn't pay resale sellers: send the seller the rest another way and run `closeFailed` below. If nothing is left, don't pay again: run `closeFailed` with a note saying so.
+
+   - Resale seller, by listing ID:
+
+     ```bash
+     pnpm convex run --prod resale/listings:retryFailedSellerRefund '{"listingId":"<resale_listing_id>"}'
+     ```
+
+3. Expect a refusal if the refund failed at the buyer's bank. Stripe answers `A previous attempt to refund charge … to card … failed` and [won't refund that card again](https://docs.stripe.com/refunds#failed-refunds). The original row goes back to `failed`, because the money is still owed. Pay the person another way, then record it so Braket stops tracking the debt:
+
+   ```bash
+   pnpm convex run --prod orders/refund_requests:closeFailed '{"requestId":"<refund_requests_id>","note":"paid by bank transfer 2027-01-14, support case 123"}'
+   ```
+
+   This counts the money as paid back and cancels any of the refund's tickets that are still valid. Only use it once the person has the money.
+
+4. Tell the person who was owed the money. Braket does not email them about a failed refund. If `closeFailed` cancelled a ticket, the buyer gets an email saying the cancellation itself sent no money.
+
+A ticket whose refund failed after it was paid stays cancelled, and inventory is not changed a second time.
+
+### Queued refund
+
+`queued` for more than an hour means Stripe keeps failing to answer, or keeps rejecting the key or the account. Look for `Refund result unknown; it stays queued` in the logs. Fix the cause and the next sweep sends it. Do not issue the refund in Stripe by hand.
+
+### How much a refund pays
+
+**Refund** and **Refund Ticket** pay each ticket's share of the order total, up to what is left after other open refunds (`openAdminRefundHandler` in [refund_requests.ts](../../backend/convex/orders/_impl/refund_requests.ts)). After a resale, the resale fee stays on the seller's order once every ticket is refunded. Do not refund that remainder.
 
 ### Refunds issued in Stripe
 
-A refund made in the Stripe Dashboard or the embedded payments panel reaches the app through `charge.refunded`. The event does not list the refunds, so `handleChargeRefunded` in [webhook_dispatch.ts](../../backend/convex/stripe/_impl/webhook_dispatch.ts) reads the newest 100 from Stripe and records each one that has not failed or been canceled.
+Refund in the app whenever you can. It cancels the right ticket. Stripe's embedded payments panel no longer offers refunds to organizers.
 
-- Stripe does not say which ticket a refund is for. The app cancels one valid ticket, oldest first, for each full ticket price that the order's refunded total covers. Checked-in tickets are never cancelled this way.
-- A resale fee that stays on the order counts as paid back for the resold ticket. With $25 tickets and a 10% fee, a $25 refund after a resale cancels one more ticket.
-- If a resale seller has not been paid yet, a refund in Stripe can leave its ticket valid, because the resold ticket already counts as refunded. The `charge.refunded` event for the seller's payout cancels it later, and the refund email can then show the payout's amount. If the payout failed, follow [Recover a failed resale seller payout](#recover-a-failed-resale-seller-payout), then check the ticket.
+A refund made in the Stripe Dashboard reaches the app through `charge.refunded`, `refund.updated` and `refund.failed`. None of them can be trusted alone, so `syncOrderRefundsFromStripe` in [refunds.ts](../../backend/convex/stripe/_impl/refunds.ts) reads every refund on the payment and applies what changed.
+
+- Stripe does not say which ticket a refund is for. The app cancels one valid ticket, oldest first, for each full ticket price that the paid total covers. Checked-in tickets and tickets with an open refund are never cancelled this way.
+- A refund of exactly a failed refund's amount counts as making that failed refund good.
+- A resale fee that stays on the order counts as paid back for the resold ticket, once the seller has been paid. With $25 tickets and a 10% fee, a $25 refund after a resale cancels one more ticket.
 - A smaller refund is recorded, but every ticket stays valid. Later refunds add to it: $10 and then $15 on $25 tickets cancels one ticket.
-- To choose the ticket, refund it in the app. The app saves the ticket ids on the Stripe refund as `braketTicketIds` (up to 13), so the webhook prefers those tickets if it arrives first. In a refund of more than 13 tickets, it picks the rest itself, oldest first. Editing that metadata in Stripe cannot cancel more tickets than the refunded money covers, or a checked-in one.
-- If a refund fails or is canceled in Stripe after the app recorded it, its ticket stays cancelled and its ledger row stays. The app does not handle `refund.failed`. The ledger then counts money that Stripe gave back, so the organizer's payouts can stop with `payout trust gate mismatch` in the logs. Issuing the refund again adds a second row and does not clear that. The buyer's email for the new refund can also show too little money, or not be sent.
-- To pick up a refund the app missed, resend its `charge.refunded` event from Stripe. If the event's claim row is already `completed` or `failed`, the resend is skipped. For a `failed` row, follow [Repair Stripe webhook processing](#repair-stripe-webhook-processing) first. Any later `charge.refunded` event on the same charge also records it.
-- Stripe [resends an event](https://docs.stripe.com/webhooks#manual-retries) for 15 days from the Dashboard and 30 days from the CLI. After that, only another refund on the same charge makes the app read the missed one.
-- Stripe can hold a card refund as [pending for up to 45 days](https://docs.stripe.com/refunds) when the account's balance is too low, but it retries events for only three days. If the logs keep showing `refund missing balance_transaction`, check that refund in Stripe and resend its event once it settles.
+- The app saves its request ID as `braketRefundRequestId` on refunds it makes. Don't edit that metadata, and don't cancel those refunds in Stripe. Braket would treat the money as still owed.
+- To pick up a refund the app missed, run this. It is safe to repeat:
 
-### Recover a failed resale seller payout
+  ```bash
+  pnpm convex run --prod stripe/actions:reconcileOrderRefunds '{"orderId":"<ticket_orders_id>"}'
+  ```
 
-Resale seller payouts run via Stripe refunds against the seller's original
-order (`resale/listings:processSellerRefund`) and retry with exponential
-backoff up to `MAX_SELLER_REFUND_ATTEMPTS` (10) in
-[lib/resale/settlement.ts](../../backend/convex/lib/resale/settlement.ts). When
-retries are exhausted or Stripe returns a permanent error, the listing moves to
-`sellerRefundState = 'failed'`, `sellerRefundNextRetryAt` is cleared, and
-automatic retries stop (the buyer keeps their valid ticket).
+### Resale seller refunds
 
-To reconcile and resume a failed seller payout:
-
-1. Inspect the `resale_listings` row (`sellerRefundState`, `sellerRefundLastError`,
-   `sellerRefundAmountCents`, `ticketId`) and look up the seller's original
-   `ticket_orders` row and `order_financial_events`.
-2. In Stripe Dashboard (on the order's connected account, if any), verify
-   whether a refund already exists for the seller's PaymentIntent/Charge.
-   - If Stripe already refunded the amount, reconcile both the order ledger
-     and the listing's `sellerRefundState` without issuing another refund
-     (pass `connectedAccountNetCents` from the Stripe BalanceTransaction when
-     reconciling a Connect order, or also replay the `charge.refunded` webhook
-     so `applyChargeRefunds` enriches the ledger row):
-
-```bash
-pnpm convex run --prod resale/listings:reconcileCompletedSellerRefund '{"listingId":"<resale_listing_id>","stripeRefundId":"<re_...>"}'
-```
-
-3. If Stripe has not issued the refund and the underlying error is resolved,
-   resume the payout through the internal recovery mutation (it reuses the
-   original deterministic Stripe idempotency key so Stripe cannot
-   double-refund):
-
-```bash
-pnpm convex run --prod resale/listings:retryFailedSellerRefund '{"listingId":"<resale_listing_id>"}'
-```
+A sold listing pays its seller by refunding part of the seller's own order, from the account that took that payment. It uses the same `refund_requests` rows, with `kind: "resale_seller"` and the listing's ID. `sellerRefundState` on the listing follows the row: `pending` until Stripe pays, then `completed` or `failed`. The resale buyer's ticket stays valid either way.
 
 ### Buyer refund confirmation email
 
@@ -320,7 +338,7 @@ Refunds applied through `applyExternalRefundHandler` in
 send the buyer a confirmation. That covers admin refunds (standard,
 force-all, single ticket), zero-dollar free-ticket cancellations, and
 external Stripe-dashboard refunds reconciled by the `charge.refunded`
-webhook. Late-invalid auto-refunds (`orders/core:markLateInvalidRefunded`)
+webhook. Late-invalid auto-refunds (`kind: "late_payment"`)
 do not go through this handler and send no refund confirmation.
 
 - Each Stripe refund gets one money email. Its amount is the money that refund

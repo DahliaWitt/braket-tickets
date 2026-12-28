@@ -50,10 +50,8 @@ import {
   prepareStripeOrderSettlementHandler,
   completeReleasedOrderHandler,
   settlePaidOrderFromStripeHandler,
-  markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
   applyExternalRefundHandler,
-  applyChargeRefundsHandler,
   cancelOpenOrdersForEventHandler,
   getHeldInventoryReconciliationHandler,
 } from './_impl/core_handlers';
@@ -303,10 +301,7 @@ const stripeOrderSettlementResultValidator = v.object({
   completedAt: v.optional(v.number()),
   releasedAt: v.optional(v.number()),
   outcome: literals('completed', 'refund_required', 'already_refunded'),
-  eventId: v.optional(v.id('events')),
-  refundedAmountCents: v.optional(v.number()),
-  stripePaymentIntentId: v.optional(v.string()),
-  stripeChargeId: v.optional(v.string()),
+  refundRequestId: v.optional(v.id('refund_requests')),
 });
 
 const stripeOrderSettlementArgs = {
@@ -341,20 +336,6 @@ export const settlePaidOrderFromStripe = internalAction({
   handler: settlePaidOrderFromStripeHandler,
 });
 
-export const markLateInvalidRefunded = internalMutation({
-  args: {
-    orderId: v.id('ticket_orders'),
-    stripeRefundId: v.string(),
-    stripeEventId: v.optional(v.string()),
-    refundedAmountCents: v.number(),
-    processorFeeCents: v.optional(v.number()),
-    platformFeeCents: v.optional(v.number()),
-    connectedAccountNetCents: v.optional(v.number()),
-  },
-  returns: v.null(),
-  handler: markLateInvalidRefundedHandler,
-});
-
 export const recordFinancialEvent = internalMutation({
   args: {
     orderId: v.id('ticket_orders'),
@@ -377,26 +358,6 @@ export const recordFinancialEvent = internalMutation({
   handler: recordFinancialEventHandler,
 });
 
-/** Records every live Stripe refund on an order's charge, given oldest first. */
-export const applyChargeRefunds = internalMutation({
-  args: {
-    orderId: v.id('ticket_orders'),
-    refunds: v.array(
-      v.object({
-        stripeRefundId: v.string(),
-        amountCents: v.number(),
-        // Stripe metadata, which anyone with access to the refund can edit.
-        preferredTicketIds: v.array(v.string()),
-        processorFeeCents: v.number(),
-        platformFeeCents: v.number(),
-        connectedAccountNetCents: v.number(),
-      }),
-    ),
-  },
-  returns: v.null(),
-  handler: applyChargeRefundsHandler,
-});
-
 export const applyExternalRefund = internalMutation({
   args: {
     orderId: v.id('ticket_orders'),
@@ -405,6 +366,7 @@ export const applyExternalRefund = internalMutation({
     ledgerRefundAmountCents: v.optional(v.number()),
     ticketIdsToRefund: v.optional(v.array(v.id('tickets'))),
     refundedBy: v.optional(v.id('users')),
+    // Never read. Refunds started by the previous release still send it.
     lostProcessingFeeCents: v.optional(v.number()),
     processorFeeCents: v.optional(v.number()),
     platformFeeCents: v.optional(v.number()),

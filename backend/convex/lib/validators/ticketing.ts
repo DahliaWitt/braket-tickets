@@ -36,6 +36,7 @@ export type CallerTrustSource = 'direct' | 'shared' | 'open_access';
 export type OrderFinancialEventKind =
   | 'payment_captured'
   | 'payment_refunded'
+  | 'payment_refund_failed'
   | 'late_payment_after_release'
   | 'dispute_opened'
   | 'dispute_closed'
@@ -294,6 +295,11 @@ export const callerTrustSourceValidator = literals(
 export const orderFinancialEventKindValidator = literals(
   'payment_captured',
   'payment_refunded',
+  /**
+   * A refund already recorded as paid later failed, so the money came back.
+   * Carries the same `stripeRefundId` and cancels out its `payment_refunded` row.
+   */
+  'payment_refund_failed',
   'late_payment_after_release',
   'dispute_opened',
   'dispute_closed',

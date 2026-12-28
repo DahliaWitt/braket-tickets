@@ -64,6 +64,7 @@ function buildInput(overrides: {
     event: {resaleFeePct: overrides.resaleFeePct ?? 4.2},
     sellerOrder: overrides.sellerOrder,
     sellerFinancial: overrides.sellerFinancial,
+    sellerOpenRefundCents: 0,
     sellerTicketShareCents: 2500,
   };
 }
@@ -139,7 +140,7 @@ describe('deriveResaleSettlement', () => {
     expect(settlement.sellerPaidAmount).toBe(2500);
   });
 
-  it("returns kind: 'queued' with a narrowed stripePaymentIntentId when a refund is owed", () => {
+  it("returns kind: 'queued' against the seller's order when a refund is owed", () => {
     const settlement = deriveResaleSettlement(
       buildInput({
         sellerOrder: buildSellerOrder({
@@ -149,11 +150,9 @@ describe('deriveResaleSettlement', () => {
       }),
     );
 
-    expect(settlement.refund.kind).toBe('queued');
-    if (settlement.refund.kind !== 'queued') throw new Error('unreachable');
-    expect(settlement.refund.refundContext).toEqual({
+    expect(settlement.refund).toEqual({
+      kind: 'queued',
       sellerOrderId: 'order_seller',
-      sellerOrderStripePaymentIntentId: 'pi_seller_enqueue',
     });
     expect(settlement.sellerPaidAmount).toBe(2500);
     expect(settlement.sellerRefundAmount).toBe(2395);

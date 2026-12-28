@@ -25,7 +25,6 @@ import {
   ErrorMessages,
   getAppErrorCode,
   throwAppError,
-  throwInvalidInput,
   throwInvalidState,
   throwNotFound,
   throwUnauthenticated,
@@ -35,10 +34,6 @@ import {throwPaymentAppError} from '../../lib/payment_errors';
 import {assertPaidOrderMinAmount} from '../../lib/payments/pricing';
 import {isTestEnvironment, isUnitTestRuntime} from '../../lib/environment';
 import {resolveSiteUrl} from '../../lib/site_url';
-import {
-  MAX_REFUND_METADATA_TICKETS,
-  REFUND_TICKETS_METADATA_KEY,
-} from '../../lib/payments/refunds';
 import {summarizeStripeError} from '../../lib/stripe';
 import {
   extractOrderIdFromCheckoutSession,
@@ -70,10 +65,8 @@ import {
 } from './payouts';
 import {PENDING_BATCH_RECOVERY_AGE_MS} from './connect';
 import {
-  extractBalanceTransactionLedgerFields,
   isChargeBalanceTransactionUnavailableError,
   recordPaymentCaptured,
-  resolveExpandedBalanceTransaction,
 } from './settlement';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
 import {dispatchStripeEvent} from './webhook_dispatch';
@@ -93,9 +86,6 @@ type OrganizerCheckoutReadinessFailure = Exclude<
   ReturnType<typeof getOrganizerChargeReadiness>,
   {ok: true}
 >['code'];
-
-const REFUND_BALANCE_TRANSACTION_MAX_ATTEMPTS = 4;
-const REFUND_BALANCE_TRANSACTION_INITIAL_BACKOFF_MS = 500;
 
 export type TicketOrderCheckoutSessionResult = {
   orderId: Id<'ticket_orders'>;
@@ -1046,138 +1036,6 @@ async function applyCheckoutSession(
   };
 }
 
-export async function processStripeRefundImpl(
-  _ctx: ActionCtx,
-  args: {
-    paymentIntentId: string;
-    amountCents: number;
-    reason?: string;
-    idempotencyKey: string;
-    connectedAccountId?: string;
-    refundApplicationFee?: boolean;
-    ticketIds?: Id<'tickets'>[];
-  },
-): Promise<{
-  success: boolean;
-  refundId: string;
-  processorFeeCents?: number;
-  platformFeeCents?: number;
-  connectedAccountNetCents?: number;
-}> {
-  if (args.amountCents <= 0) {
-    throwInvalidInput('Refund amount must be greater than zero');
-  }
-
-  if (isTestEnvironment()) {
-    return {
-      success: true,
-      refundId: `re_mock_${args.idempotencyKey}`,
-    };
-  }
-
-  const stripe = getStripeClient();
-  const refundParams: Stripe.RefundCreateParams = {
-    payment_intent: args.paymentIntentId,
-    amount: args.amountCents,
-    expand: ['balance_transaction'],
-    ...(args.reason ? {reason: 'requested_by_customer' as const} : {}),
-    ...(args.refundApplicationFee ? {refund_application_fee: true} : {}),
-    ...(args.ticketIds?.length
-      ? {
-          metadata: {
-            [REFUND_TICKETS_METADATA_KEY]: args.ticketIds
-              .slice(0, MAX_REFUND_METADATA_TICKETS)
-              .join(','),
-          },
-        }
-      : {}),
-  };
-  const requestOptions: Stripe.RequestOptions = {
-    idempotencyKey: args.idempotencyKey,
-    ...(args.connectedAccountId
-      ? {stripeAccount: args.connectedAccountId}
-      : {}),
-  };
-  const readOptions: Stripe.RequestOptions | undefined = args.connectedAccountId
-    ? {stripeAccount: args.connectedAccountId}
-    : undefined;
-
-  const refund: Stripe.Refund = await withRetry(
-    () => stripe.refunds.create(refundParams, requestOptions),
-    {
-      onRetry: (attempt, error) => {
-        logger.warn('stripe', `Refund create retry ${attempt}`, error);
-      },
-    },
-  );
-  let balanceTransaction = resolveExpandedBalanceTransaction(
-    refund.balance_transaction,
-  );
-  if (!balanceTransaction) {
-    balanceTransaction = await retrieveRefundBalanceTransaction(
-      stripe,
-      refund.id,
-      readOptions,
-    );
-  }
-  const ledgerFields =
-    extractBalanceTransactionLedgerFields(balanceTransaction);
-
-  return {
-    success: true,
-    refundId: refund.id,
-    processorFeeCents: ledgerFields.processorFeeCents,
-    platformFeeCents: ledgerFields.platformFeeCents,
-    connectedAccountNetCents: ledgerFields.connectedAccountNetCents,
-  };
-}
-
-async function retrieveRefundBalanceTransaction(
-  stripe: Stripe,
-  refundId: string,
-  requestOptions: Stripe.RequestOptions | undefined,
-): Promise<Stripe.BalanceTransaction> {
-  try {
-    return await withRetry(
-      async () => {
-        const refund = await stripe.refunds.retrieve(
-          refundId,
-          {expand: ['balance_transaction']},
-          requestOptions,
-        );
-        const balanceTransaction = resolveExpandedBalanceTransaction(
-          refund.balance_transaction,
-        );
-        if (!balanceTransaction) {
-          throw new Error('Refund balance transaction is not available yet');
-        }
-        return balanceTransaction;
-      },
-      {
-        maxAttempts: REFUND_BALANCE_TRANSACTION_MAX_ATTEMPTS,
-        initialBackoffMs: REFUND_BALANCE_TRANSACTION_INITIAL_BACKOFF_MS,
-        onRetry: (attempt, error) => {
-          logger.warn(
-            'stripe',
-            `Refund balance transaction retrieve retry ${attempt}`,
-            {refundId, error},
-          );
-        },
-      },
-    );
-  } catch (error: unknown) {
-    logger.warn('stripe', 'Refund balance transaction unavailable', {
-      refundId,
-      error,
-    });
-    throwInvalidState(
-      ErrorMessages.INVALID_STATE(
-        'refund balance transaction is not available yet',
-      ),
-    );
-  }
-}
-
 export async function createConnectedAccountImpl(
   ctx: ActionCtx,
   args: {organizerId: Id<'organizers'>},
@@ -1751,6 +1609,13 @@ async function processAccountPayout(
     },
   );
   if (!bundle.organizerId || bundle.events.length === 0) {
+    return;
+  }
+  // Money leaving now could be the money a buyer or seller is still owed.
+  if (bundle.hasOpenRefunds) {
+    logger.warn('stripe', 'Payout held until open refunds are paid', {
+      connectedAccountId: args.connectedAccountId,
+    });
     return;
   }
 

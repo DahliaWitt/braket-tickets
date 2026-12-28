@@ -76,6 +76,21 @@ crons.interval(
 );
 
 /**
+ * Follow Up Unpaid Refunds
+ *
+ * Runs every 15 minutes. Resubmits refunds whose result never came back and
+ * rechecks ones Stripe has not paid yet, in case a webhook was missed.
+ *
+ * @see convex/orders/refund_requests.ts
+ */
+crons.interval(
+  'follow up unpaid refunds',
+  {minutes: 15},
+  internal.orders.refund_requests.sweep,
+  {},
+);
+
+/**
  * Retry Pending Refund Confirmations
  *
  * Runs every 15 minutes to re-enqueue refund confirmation emails whose

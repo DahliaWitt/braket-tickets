@@ -5,42 +5,19 @@ import {
   appendFinancialEvent,
   findExistingOrderFinancialEvent,
 } from './financial_events';
+import {sumPaidRefundCents} from './financial_reporting';
 import {patchOrderState} from './release';
+import {generateStripeIdempotencyKey} from '../payments/refunds';
+import {
+  insertRefundRequest,
+  listOrderRefundRequests,
+} from '../payments/refund_requests';
 
-export async function markLateInvalidRefundedState(
+/** Nothing is left to do on the checkout once Stripe has taken the refund. */
+export async function settleCheckoutSessionState(
   ctx: MutationCtx,
-  args: {
-    orderId: Id<'ticket_orders'>;
-    stripeRefundId?: string;
-    stripeEventId?: string;
-    refundedAmountCents: number;
-    processorFeeCents?: number;
-    platformFeeCents?: number;
-    connectedAccountNetCents?: number;
-    now?: number;
-  },
+  order: Doc<'ticket_orders'>,
 ): Promise<void> {
-  const order = await ctx.db.get('ticket_orders', args.orderId);
-  if (!order) {
-    return;
-  }
-
-  // Idempotent via stripeRefundId (or stripeEventId) dedupe in appendFinancialEvent.
-  await appendFinancialEvent(ctx.db, {
-    orderId: order._id,
-    eventId: order.eventId,
-    kind: 'payment_refunded',
-    amountCents: args.refundedAmountCents,
-    stripePaymentIntentId: order.stripePaymentIntentId,
-    stripeChargeId: order.stripeChargeId,
-    stripeRefundId: args.stripeRefundId,
-    stripeEventId: args.stripeEventId,
-    processorFeeCents: args.processorFeeCents,
-    platformFeeCents: args.platformFeeCents,
-    connectedAccountNetCents: args.connectedAccountNetCents,
-    occurredAt: args.now,
-  });
-
   if (
     order.stripeCheckoutSessionId !== undefined ||
     order.stripeCheckoutSessionState !== undefined
@@ -51,6 +28,43 @@ export async function markLateInvalidRefundedState(
   }
 }
 
+export async function markLateInvalidRefundedState(
+  ctx: MutationCtx,
+  args: {
+    orderId: Id<'ticket_orders'>;
+    stripeRefundId: string;
+    refundedAmountCents: number;
+    processorFeeCents?: number;
+    platformFeeCents?: number;
+    connectedAccountNetCents?: number;
+  },
+): Promise<void> {
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  if (!order) {
+    return;
+  }
+
+  // Idempotent via stripeRefundId dedupe in appendFinancialEvent.
+  await appendFinancialEvent(ctx.db, {
+    orderId: order._id,
+    eventId: order.eventId,
+    kind: 'payment_refunded',
+    amountCents: args.refundedAmountCents,
+    stripePaymentIntentId: order.stripePaymentIntentId,
+    stripeChargeId: order.stripeChargeId,
+    stripeRefundId: args.stripeRefundId,
+    processorFeeCents: args.processorFeeCents,
+    platformFeeCents: args.platformFeeCents,
+    connectedAccountNetCents: args.connectedAccountNetCents,
+  });
+
+  await settleCheckoutSessionState(ctx, order);
+}
+
+/**
+ * Releases an order that was paid for but can't be filled, and records the
+ * refund the buyer is owed in the same transaction.
+ */
 export async function prepareLateInvalidRefundState(
   ctx: MutationCtx,
   args: {
@@ -63,10 +77,9 @@ export async function prepareLateInvalidRefundState(
   },
 ): Promise<{
   order: Doc<'ticket_orders'>;
-  alreadyRefunded: boolean;
-  refundedAmountCents: number;
-  stripePaymentIntentId?: string;
-  stripeChargeId?: string;
+  /** False once Stripe has accepted or refused the refund. */
+  refundNeedsSubmitting: boolean;
+  refundRequestId?: Id<'refund_requests'>;
 }> {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) {
@@ -121,33 +134,40 @@ export async function prepareLateInvalidRefundState(
     throwOrderError('INVALID_STATE', 'Order could not be reloaded');
   }
 
-  let alreadyRefundedAmountCents = 0;
+  const financialEvents: Doc<'order_financial_events'>[] = [];
   for await (const financialEvent of ctx.db
     .query('order_financial_events')
-    .withIndex('by_order_and_kind', (q) =>
-      q.eq('orderId', order._id).eq('kind', 'payment_refunded'),
-    )) {
-    alreadyRefundedAmountCents += financialEvent.amountCents ?? 0;
+    .withIndex('by_order', (q) => q.eq('orderId', order._id))) {
+    financialEvents.push(financialEvent);
   }
+  const remainingCents =
+    order.amountCents - sumPaidRefundCents(financialEvents);
+  const requests = await listOrderRefundRequests(ctx.db, order._id);
+  const existing = requests.find(
+    (request) => request.kind === 'late_payment' && request.status !== 'closed',
+  );
 
-  const alreadyRefunded = alreadyRefundedAmountCents >= order.amountCents;
-  if (
-    alreadyRefunded &&
-    (updatedOrder.stripeCheckoutSessionId !== undefined ||
-      updatedOrder.stripeCheckoutSessionState !== undefined) &&
-    updatedOrder.stripeCheckoutSessionState !== 'settled'
-  ) {
-    await ctx.db.patch('ticket_orders', order._id, {
-      stripeCheckoutSessionState: 'settled',
-    });
+  let refundRequestId = existing?._id;
+  let refundNeedsSubmitting = existing?.status === 'queued';
+  if (!existing && remainingCents > 0) {
+    refundNeedsSubmitting = true;
+    if (updatedOrder.stripePaymentIntentId) {
+      refundRequestId = await insertRefundRequest(ctx.db, updatedOrder, {
+        kind: 'late_payment',
+        amountCents: remainingCents,
+        ticketIds: [],
+        idempotencyKey: generateStripeIdempotencyKey(
+          order._id,
+          'late-invalid-refund',
+        ),
+      });
+    }
   }
+  if (remainingCents <= 0) await settleCheckoutSessionState(ctx, updatedOrder);
 
   return {
     order: updatedOrder,
-    alreadyRefunded,
-    refundedAmountCents: order.amountCents,
-    stripePaymentIntentId:
-      args.stripePaymentIntentId ?? updatedOrder.stripePaymentIntentId,
-    stripeChargeId: args.stripeChargeId ?? updatedOrder.stripeChargeId,
+    refundNeedsSubmitting,
+    refundRequestId,
   };
 }

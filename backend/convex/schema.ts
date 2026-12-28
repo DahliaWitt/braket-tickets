@@ -67,6 +67,7 @@
  */
 import {ticketReminderStatusValidator} from './lib/events/validators';
 import {ticketOrderFields} from './lib/orders/validators';
+import {refundRequestFields} from './lib/payments/refund_request_validators';
 import {ticketFields} from './lib/tickets/validators';
 import {defineSchema, defineTable} from 'convex/server';
 import {v} from 'convex/values';
@@ -506,6 +507,20 @@ const schemaTables = {
     .index('by_state_and_expiresAt', ['state', 'expiresAt']),
 
   /**
+   * Every refund Braket owes, written before Stripe is asked to pay it.
+   *
+   * This is what stops a retry, a second click or a repeated webhook from
+   * paying twice. Paid money is recorded in order_financial_events.
+   */
+  refund_requests: defineTable(refundRequestFields)
+    .index('by_orderId', ['orderId'])
+    .index('by_eventId_and_status', ['eventId', 'status'])
+    .index('by_listingId', ['listingId'])
+    .index('by_connectedAccountId_and_status', ['connectedAccountId', 'status'])
+    // Retry sweep and ops health: oldest unpaid refunds first.
+    .index('by_status_and_statusChangedAt', ['status', 'statusChangedAt']),
+
+  /**
    * Append-first money ledger for orders.
    *
    * This records captures, refunds, disputes, and resale settlement/refund work.
@@ -562,6 +577,8 @@ const schemaTables = {
      * settlement math — no estimation, no recomputation.
      */
     connectedAccountNetCents: v.optional(v.number()),
+    /** On refund rows: the tickets this refund cancelled. */
+    ticketIds: v.optional(v.array(v.id('tickets'))),
     note: v.optional(v.string()),
     occurredAt: v.number(),
   })

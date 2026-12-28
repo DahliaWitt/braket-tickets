@@ -962,6 +962,7 @@ export type DataModel = {
       kind:
         | "payment_captured"
         | "payment_refunded"
+        | "payment_refund_failed"
         | "late_payment_after_release"
         | "dispute_opened"
         | "dispute_closed"
@@ -980,6 +981,7 @@ export type DataModel = {
       stripeEventId?: string;
       stripePaymentIntentId?: string;
       stripeRefundId?: string;
+      ticketIds?: Array<Id<"tickets">>;
       _id: Id<"order_financial_events">;
       _creationTime: number;
     };
@@ -1001,7 +1003,8 @@ export type DataModel = {
       | "stripeDisputeId"
       | "stripeEventId"
       | "stripePaymentIntentId"
-      | "stripeRefundId";
+      | "stripeRefundId"
+      | "ticketIds";
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
@@ -1273,6 +1276,73 @@ export type DataModel = {
       by_idempotencyKey: ["idempotencyKey", "_creationTime"];
       by_status_and_createdAt: ["status", "createdAt", "_creationTime"];
       by_stripePayoutId: ["stripePayoutId", "_creationTime"];
+    };
+    searchIndexes: {};
+    vectorIndexes: {};
+  };
+  refund_requests: {
+    document: {
+      amountCents: number;
+      auditAction?:
+        "payment.refund" | "payment.force-refund-all" | "ticket.refund";
+      auditSource?: string;
+      connectedAccountId?: string;
+      eventId: Id<"events">;
+      failureReason?: string;
+      idempotencyKey: string;
+      kind: "admin" | "late_payment" | "resale_seller";
+      listingId?: Id<"resale_listings">;
+      lostProcessingFeeCents?: number;
+      orderId: Id<"ticket_orders">;
+      replacesRequestIds?: Array<Id<"refund_requests">>;
+      requestedBy?: Id<"users">;
+      status: "queued" | "pending" | "succeeded" | "failed" | "closed";
+      statusChangedAt: number;
+      stripePaymentIntentId: string;
+      stripeRefundId?: string;
+      submittedAt?: number;
+      ticketIds: Array<Id<"tickets">>;
+      _id: Id<"refund_requests">;
+      _creationTime: number;
+    };
+    fieldPaths:
+      | "_creationTime"
+      | "_id"
+      | "amountCents"
+      | "auditAction"
+      | "auditSource"
+      | "connectedAccountId"
+      | "eventId"
+      | "failureReason"
+      | "idempotencyKey"
+      | "kind"
+      | "listingId"
+      | "lostProcessingFeeCents"
+      | "orderId"
+      | "replacesRequestIds"
+      | "requestedBy"
+      | "status"
+      | "statusChangedAt"
+      | "stripePaymentIntentId"
+      | "stripeRefundId"
+      | "submittedAt"
+      | "ticketIds";
+    indexes: {
+      by_id: ["_id"];
+      by_creation_time: ["_creationTime"];
+      by_connectedAccountId_and_status: [
+        "connectedAccountId",
+        "status",
+        "_creationTime",
+      ];
+      by_eventId_and_status: ["eventId", "status", "_creationTime"];
+      by_listingId: ["listingId", "_creationTime"];
+      by_orderId: ["orderId", "_creationTime"];
+      by_status_and_statusChangedAt: [
+        "status",
+        "statusChangedAt",
+        "_creationTime",
+      ];
     };
     searchIndexes: {};
     vectorIndexes: {};

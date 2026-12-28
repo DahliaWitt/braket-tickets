@@ -20,6 +20,10 @@ type ImportTicketBatchArgs = FunctionArgs<
 export type BulkGuestRow = BulkAddGuestsArgs['rows'][number];
 export type ImportTicketRow = ImportTicketBatchArgs['rows'][number];
 
+type RefundStatus = FunctionReturnType<
+  typeof api.payments.refunds.refund
+>['status'];
+
 export type ResaleSettingsUpdate = Pick<
   FunctionArgs<typeof api.events.management.update>,
   'resaleEnabled' | 'resaleFeePct'
@@ -114,13 +118,13 @@ export class AdminEventsService {
    * paid order contains a mix of valid and used tickets.
    *
    * @param orderId - The ID of the order to refund.
-   * @returns Whether the refund succeeded.
+   * @returns `pending` if Stripe has not paid the refund yet.
    */
-  async refundPayment(orderId: string): Promise<boolean> {
+  async refundPayment(orderId: string): Promise<RefundStatus> {
     const result = await this.convex.action(api.payments.refunds.refund, {
       orderId: orderId as Id<'ticket_orders'>,
     });
-    return result.success;
+    return result.status;
   }
 
   /**
@@ -130,13 +134,13 @@ export class AdminEventsService {
    * per-ticket amount and marks only the selected ticket as refunded.
    *
    * @param ticketId - The ID of the ticket to refund.
-   * @returns Whether the single-ticket refund succeeded.
+   * @returns `pending` if Stripe has not paid the refund yet.
    */
-  async refundTicket(ticketId: string): Promise<boolean> {
+  async refundTicket(ticketId: string): Promise<RefundStatus> {
     const result = await this.convex.action(api.payments.refunds.refundTicket, {
       ticketId: ticketId as Id<'tickets'>,
     });
-    return result.success;
+    return result.status;
   }
 
   /**
@@ -146,16 +150,16 @@ export class AdminEventsService {
    * must also be invalidated and refunded.
    *
    * @param orderId - The ID of the order to fully refund.
-   * @returns Whether the force refund succeeded.
+   * @returns `pending` if Stripe has not paid the refund yet.
    */
-  async forceRefundAll(orderId: string): Promise<boolean> {
+  async forceRefundAll(orderId: string): Promise<RefundStatus> {
     const result = await this.convex.action(
       api.payments.refunds.forceRefundAll,
       {
         orderId: orderId as Id<'ticket_orders'>,
       },
     );
-    return result.success;
+    return result.status;
   }
 
   /**

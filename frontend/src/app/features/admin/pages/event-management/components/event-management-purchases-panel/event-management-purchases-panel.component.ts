@@ -29,6 +29,7 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
+import {extractConvexErrorMessage} from '@/core/utils/error-message.utils';
 import {logger} from '@/utils/logger';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {formatEventDate} from '@/utils/event-date-format';
@@ -46,6 +47,8 @@ export interface ImportedBatchGroup {
   readonly entries: readonly ImportedTicketHolder[];
   readonly checkedInCount: number;
 }
+
+type PurchaseTicket = EventManagementPurchase['tickets'][number];
 
 @Component({
   selector: 'app-event-management-purchases-panel',
@@ -71,7 +74,7 @@ export class EventManagementPurchasesPanelComponent {
   /** Shared admin datetime format for both desktop and mobile timestamps. */
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
 
-  protected readonly ticketStatusVariants = {
+  private readonly ticketStatusVariants = {
     valid: 'success',
     used: 'muted',
     refunded: 'destructive',
@@ -296,8 +299,8 @@ export class EventManagementPurchasesPanelComponent {
   ): number {
     if (purchase.tickets.length === 0) return 0;
 
-    const validTicketCount = purchase.tickets.filter(
-      (ticket) => ticket.status === 'valid',
+    const validTicketCount = purchase.tickets.filter((ticket) =>
+      this.canRefundTicket(ticket),
     ).length;
     return Math.min(
       Math.round(
@@ -307,21 +310,50 @@ export class EventManagementPurchasesPanelComponent {
     );
   }
 
-  canRefundPayment(purchase: EventManagementPurchase): boolean {
-    if (purchase.amount === 0) {
-      return purchase.tickets.some((ticket) => ticket.status === 'valid');
-    }
+  protected canRefundTicket(ticket: PurchaseTicket): boolean {
+    return ticket.status === 'valid' && ticket.refundState !== 'pending';
+  }
 
+  canRefundPayment(purchase: EventManagementPurchase): boolean {
     return (
-      this.getStandardRefundAmountCents(purchase) > 0 &&
-      purchase.tickets.some((ticket) => ticket.status === 'valid')
+      purchase.tickets.some((ticket) => this.canRefundTicket(ticket)) &&
+      (purchase.amount === 0 || this.getStandardRefundAmountCents(purchase) > 0)
     );
   }
 
   canForceRefundAll(purchase: EventManagementPurchase): boolean {
     return (
-      purchase.amount > 0 && this.getRemainingRefundableCents(purchase) > 0
+      purchase.amount > 0 &&
+      this.getRemainingRefundableCents(purchase) > 0 &&
+      !purchase.tickets.some((ticket) => ticket.refundState === 'pending')
     );
+  }
+
+  protected ticketStatusLabel(ticket: PurchaseTicket): string {
+    return ticket.refundState ? `refund ${ticket.refundState}` : ticket.status;
+  }
+
+  protected ticketStatusVariant(
+    ticket: PurchaseTicket,
+  ): NonNullable<BraStatusBadgeVariants['status']> {
+    if (ticket.refundState === 'pending') return 'warning';
+    if (ticket.refundState === 'failed') return 'destructive';
+    return this.ticketStatusVariants[ticket.status];
+  }
+
+  protected isRefundedOrFailed(purchase: EventManagementPurchase): boolean {
+    return (
+      purchase.status === 'refunded' ||
+      purchase.tickets.some((ticket) => ticket.refundState === 'failed')
+    );
+  }
+
+  protected purchaseStatusLabel(purchase: EventManagementPurchase): string {
+    const unpaid =
+      purchase.tickets.find((ticket) => ticket.refundState === 'failed') ??
+      purchase.tickets.find((ticket) => ticket.refundState);
+    if (unpaid) return this.ticketStatusLabel(unpaid);
+    return purchase.status === 'refunded' ? 'refunded' : purchase.tierName;
   }
 
   buyerActionLabel(purchase: EventManagementPurchase): string {
@@ -410,6 +442,20 @@ export class EventManagementPurchasesPanelComponent {
     });
   }
 
+  private announceRefund(
+    status: Awaited<ReturnType<AdminEventsService['refundPayment']>>,
+    paidMessage: string,
+  ): void {
+    if (status === 'pending') {
+      toast.info('refund pending', {
+        description:
+          "stripe hasn't paid it yet. the ticket can't be used until it does.",
+      });
+      return;
+    }
+    toast.success(paidMessage);
+  }
+
   private async performRefund(
     purchase: EventManagementPurchase,
     isFree: boolean,
@@ -419,13 +465,17 @@ export class EventManagementPurchasesPanelComponent {
     this.startPurchaseRefund(purchase.id);
     this.isRefunding.set(purchase.id);
     try {
-      await this.adminEventsService.refundPayment(purchase.id);
-      toast.success(isFree ? 'tickets cancelled' : 'payment refunded');
+      const status = await this.adminEventsService.refundPayment(purchase.id);
+      this.announceRefund(
+        status,
+        isFree ? 'tickets cancelled' : 'payment refunded',
+      );
       this.dataChanged.emit();
     } catch (error) {
       logger.error('Failed to refund payment', error);
       toast.error(
-        isFree ? 'failed to cancel tickets' : 'failed to refund payment',
+        extractConvexErrorMessage(error) ??
+          (isFree ? 'failed to cancel tickets' : 'failed to refund payment'),
       );
     } finally {
       this.isRefunding.set(null);
@@ -441,12 +491,14 @@ export class EventManagementPurchasesPanelComponent {
     this.startPurchaseRefund(purchase.id);
     this.isRefunding.set(purchase.id);
     try {
-      await this.adminEventsService.forceRefundAll(purchase.id);
-      toast.success('full payment refunded');
+      const status = await this.adminEventsService.forceRefundAll(purchase.id);
+      this.announceRefund(status, 'full payment refunded');
       this.dataChanged.emit();
     } catch (error) {
       logger.error('Failed to force refund payment', error);
-      toast.error('failed to force refund payment');
+      toast.error(
+        extractConvexErrorMessage(error) ?? 'failed to force refund payment',
+      );
     } finally {
       this.isRefunding.set(null);
       this.finishPurchaseRefund(purchase.id);
@@ -457,7 +509,7 @@ export class EventManagementPurchasesPanelComponent {
     purchase: EventManagementPurchase,
     ticket: EventManagementPurchase['tickets'][number],
   ): void {
-    if (ticket.status !== 'valid' || this.isPurchaseRefunding(purchase.id))
+    if (!this.canRefundTicket(ticket) || this.isPurchaseRefunding(purchase.id))
       return;
 
     const perTicketAmount =
@@ -495,12 +547,17 @@ export class EventManagementPurchasesPanelComponent {
     this.startPurchaseRefund(purchaseId);
     this.isRefundingTicket.set(ticketId);
     try {
-      await this.adminEventsService.refundTicket(ticketId);
-      toast.success(isFree ? 'ticket cancelled' : 'ticket refunded');
+      const status = await this.adminEventsService.refundTicket(ticketId);
+      this.announceRefund(
+        status,
+        isFree ? 'ticket cancelled' : 'ticket refunded',
+      );
       this.dataChanged.emit();
     } catch (error) {
       logger.error('Single ticket refund failed', error);
-      toast.error('failed to refund ticket');
+      toast.error(
+        extractConvexErrorMessage(error) ?? 'failed to refund ticket',
+      );
     } finally {
       this.isRefundingTicket.set(null);
       this.finishPurchaseRefund(purchaseId);

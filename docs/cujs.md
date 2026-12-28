@@ -857,7 +857,7 @@ Event cancellation is not part of the current canonical release coverage. The ba
    - **Force**: refunds all remaining balance regardless of used tickets.
    - **Single ticket**: refunds one ticket from a multi-ticket order.
 3. The system validates that the payment is refundable and there is balance to refund.
-4. Stripe processes the refund. Refunded tickets are cancelled. Inventory is updated.
+4. Stripe pays the refund. Refunded tickets are cancelled. Inventory is updated. If Stripe can't pay it yet, the ticket shows **refund pending** and can't be used or resold.
 5. The customer is emailed confirmation.
 
 **Failure modes**

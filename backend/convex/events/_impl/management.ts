@@ -27,6 +27,7 @@ import {
   loadEventFinancialEvents,
   summarizeEventOrderFinancials,
 } from '../../lib/orders/financial_reporting';
+import {getEventTicketRefundStates} from '../../lib/payments/refund_requests';
 import {toEventDocShape} from '../../lib/events/read_models';
 import {
   isActiveTicketStatus,
@@ -286,6 +287,7 @@ export async function buildManagementPurchases(
     PurchaseTicketWithCreation[]
   >();
 
+  const refundStates = await getEventTicketRefundStates(ctx.db, args.eventId);
   for (const ticket of tickets) {
     if (!ticket.orderId) continue;
 
@@ -293,6 +295,7 @@ export async function buildManagementPurchases(
     orderTickets.push({
       id: ticket._id,
       status: ticket.status,
+      refundState: refundStates.get(ticket._id),
       tier: ticket.tier,
       tierName: getTicketTierListName(ticketTiers, ticket.tier),
       createdAt: ticket._creationTime,
@@ -314,8 +317,7 @@ export async function buildManagementPurchases(
       userEmail: buyer?.email ?? undefined,
       quantity: order.quantity,
       amount: order.capturedAmountCents,
-      refundedAmountCents:
-        order.refundedAmountCents > 0 ? order.refundedAmountCents : undefined,
+      refundedAmountCents: order.refundedAmountCents,
       tier: order.tier,
       tierName: getTicketTierListName(ticketTiers, order.tier),
       status: order.status,

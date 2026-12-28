@@ -85,6 +85,8 @@ const KIND_TO_CATEGORY: Record<
 > = {
   payment_captured: 'captured',
   payment_refunded: 'refunded',
+  // Carries a positive net: Stripe put the money back.
+  payment_refund_failed: 'refunded',
   dispute_funds_withdrawn: 'disputed',
   dispute_funds_reinstated: 'disputed',
   dispute_opened: null,

@@ -152,7 +152,9 @@ export interface CreateAccountSessionResult {
  *   (manual via our cron). Without this, promoters could trigger payouts
  *   that break the settlement ledger.
  * - `payments` enables `dispute_management` so promoters can respond to
- *   disputes directly from their dashboard-in-app.
+ *   disputes directly from their dashboard-in-app. It turns off
+ *   `refund_management`, which Stripe leaves on by default, because refunds
+ *   have to go through the app to cancel the right ticket.
  */
 export async function createAccountSession(
   args: CreateAccountSessionArgs,
@@ -178,7 +180,7 @@ export async function createAccountSession(
       ...(components.payments && {
         payments: {
           enabled: true,
-          features: {dispute_management: true},
+          features: {dispute_management: true, refund_management: false},
         },
       }),
       ...(components.balances && {

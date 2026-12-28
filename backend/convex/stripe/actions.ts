@@ -17,7 +17,6 @@ import {
   createConnectedAccountImpl,
   ingestExternalPayoutByIdImpl,
   processScheduledPayoutsImpl,
-  processStripeRefundImpl,
   reconcileCheckoutSessionImpl,
   refreshConnectedAccountStatusImpl,
   startTicketOrderCheckoutSessionImpl,
@@ -26,6 +25,10 @@ import {
   verifyAndProcessV2EventNotificationImpl,
   verifyAndProcessWebhookImpl,
 } from './_impl/actions';
+import {
+  reconcileOrderRefundsImpl,
+  submitRefundRequestImpl,
+} from './_impl/refunds';
 
 export const startTicketOrderCheckoutSession = internalAction({
   args: {
@@ -62,26 +65,17 @@ export const syncTicketOrderCheckoutSession = internalAction({
   },
 });
 
-export const processStripeRefund = internalAction({
-  args: {
-    paymentIntentId: v.string(),
-    amountCents: v.number(),
-    reason: v.optional(v.string()),
-    idempotencyKey: v.string(),
-    connectedAccountId: v.optional(v.string()),
-    refundApplicationFee: v.optional(v.boolean()),
-    ticketIds: v.optional(v.array(v.id('tickets'))),
-  },
-  returns: v.object({
-    success: v.boolean(),
-    refundId: v.string(),
-    processorFeeCents: v.optional(v.number()),
-    platformFeeCents: v.optional(v.number()),
-    connectedAccountNetCents: v.optional(v.number()),
-  }),
-  handler: async (ctx, args) => {
-    return await processStripeRefundImpl(ctx, args);
-  },
+export const submitRefundRequest = internalAction({
+  args: {requestId: v.id('refund_requests')},
+  returns: v.null(),
+  handler: submitRefundRequestImpl,
+});
+
+/** Applies every refund Stripe has for an order's payment. Safe to repeat. */
+export const reconcileOrderRefunds = internalAction({
+  args: {orderId: v.id('ticket_orders')},
+  returns: v.null(),
+  handler: reconcileOrderRefundsImpl,
 });
 
 export const createConnectedAccount = action({
