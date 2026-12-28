@@ -1,5 +1,5 @@
 import {convexTest} from '../../setup.testing';
-import {describe, it, expect} from 'vitest';
+import {afterEach, beforeEach, describe, it, expect, vi} from 'vitest';
 import {api} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
@@ -21,6 +21,15 @@ async function insertOrganizer(
     ...organizer,
   });
 }
+
+// The limiter starts its window at a random moment. With the clock still,
+// the window cannot end halfway through a test.
+beforeEach(() => {
+  vi.useFakeTimers({toFake: ['Date']});
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('community_admins rate limiting', () => {
   /**
