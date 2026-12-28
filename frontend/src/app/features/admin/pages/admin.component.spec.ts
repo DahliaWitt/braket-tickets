@@ -55,10 +55,10 @@ describe('AdminComponent', () => {
     expect(await harness.hasCommunityList()).toBe(true);
   });
 
-  it('falls back to communities tab when an invalid tab is provided', async () => {
+  it('falls back to the overview tab when an invalid tab is provided', async () => {
     fixture.componentRef.setInput('tab', 'nonexistent');
     await fixture.whenStable();
 
-    expect(fixture.componentInstance.activeTab()).toBe('communities');
+    expect(fixture.componentInstance.activeTab()).toBe('overview');
   });
 });

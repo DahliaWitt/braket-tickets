@@ -192,7 +192,7 @@ describe('app.routes', () => {
       ) => boolean;
     }
 
-    it.each(['communities'])('allows valid tab "%s"', (tab) => {
+    it.each(['overview', 'communities'])('allows valid tab "%s"', (tab) => {
       const guard = getAdminTabGuard();
       expect(guard({}, [{path: tab}])).toBe(true);
     });

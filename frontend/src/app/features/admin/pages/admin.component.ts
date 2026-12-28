@@ -1,13 +1,20 @@
-import { Component, computed, ChangeDetectionStrategy, input } from '@angular/core';
-import { AdminCommunityListComponent } from './communities/community-list/community-list.component';
-import { DashboardShellComponent } from '@ui/components/composites/dashboard-shell/dashboard-shell.component';
+import {
+  Component,
+  computed,
+  ChangeDetectionStrategy,
+  input,
+} from '@angular/core';
+import {AdminCommunityListComponent} from './communities/community-list/community-list.component';
+import {AdminOverviewComponent} from './overview/overview.component';
+import {DashboardShellComponent} from '@ui/components/composites/dashboard-shell/dashboard-shell.component';
 
-type AdminTab = 'communities';
+type AdminTab = 'overview' | 'communities';
 
-const VALID_TABS = new Set<AdminTab>(['communities']);
+const VALID_TABS = new Set<AdminTab>(['overview', 'communities']);
 
-const ADMIN_TABS: { id: AdminTab; label: string; path: string }[] = [
-  { id: 'communities', label: 'Communities', path: '/admin/communities' },
+const ADMIN_TABS: {id: AdminTab; label: string; path: string}[] = [
+  {id: 'overview', label: 'Overview', path: '/admin/overview'},
+  {id: 'communities', label: 'Communities', path: '/admin/communities'},
 ];
 
 @Component({
@@ -16,6 +23,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; path: string }[] = [
   imports: [
     DashboardShellComponent,
     AdminCommunityListComponent,
+    AdminOverviewComponent,
   ],
   template: `
     <app-dashboard-shell
@@ -24,6 +32,9 @@ const ADMIN_TABS: { id: AdminTab; label: string; path: string }[] = [
       [tabs]="tabs"
     >
       @switch (activeTab()) {
+        @case ('overview') {
+          <app-admin-overview />
+        }
         @case ('communities') {
           <app-admin-community-list />
         }
@@ -41,6 +52,6 @@ export class AdminComponent {
     if (tab && VALID_TABS.has(tab as AdminTab)) {
       return tab as AdminTab;
     }
-    return 'communities';
+    return 'overview';
   });
 }
