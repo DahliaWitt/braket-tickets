@@ -8,7 +8,7 @@ import {
 } from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {AuthService} from '@/core/services/auth.service';
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 import {routes} from './app.routes';
 import {ADMIN_ROUTES} from '@/features/admin/admin.routes';
 import {COMMUNITY_ADMIN_ROUTES} from '@/features/admin/community-admin.routes';
@@ -49,11 +49,6 @@ describe('app.routes', () => {
     peekCachedSession: Mock;
     scheduleOptimisticReconciliation: Mock;
   };
-  let mockToastService: {
-    error: Mock;
-    show: Mock;
-    success: Mock;
-  };
 
   beforeEach(() => {
     vi.useRealTimers();
@@ -85,17 +80,12 @@ describe('app.routes', () => {
       }),
     };
 
-    mockToastService = {
-      error: vi.fn(),
-      show: vi.fn(),
-      success: vi.fn(),
-    };
+    vi.spyOn(toast, 'error').mockClear();
 
     TestBed.configureTestingModule({
       providers: [
         {provide: Router, useValue: mockRouter},
         {provide: AuthService, useValue: mockAuthService},
-        {provide: BraToastService, useValue: mockToastService},
       ],
     });
   });
@@ -244,7 +234,7 @@ describe('app.routes', () => {
       });
 
       expect(result).toEqual({path: '/'});
-      expect(mockToastService.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/don't have access/i),
       );
       expect(mockRouter.createUrlTree).toHaveBeenCalledWith(['/']);
@@ -325,7 +315,7 @@ describe('app.routes', () => {
       });
 
       expect(result).toEqual({path: '/'});
-      expect(mockToastService.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/don't have access/i),
       );
       expect(mockRouter.createUrlTree).toHaveBeenCalledWith(['/']);

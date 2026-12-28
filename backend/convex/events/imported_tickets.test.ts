@@ -473,6 +473,7 @@ describe('importedTickets.importBatch', () => {
           {name: 'Valid2', externalRef: 'z'.repeat(101)},
           {name: 'Valid3', purchaseDateRaw: 'd'.repeat(51)},
           {name: 'Valid4', email: `${'e'.repeat(250)}@example.com`},
+          {name: 'Valid5', orderRef: 'o'.repeat(101)},
           {name: 'Fine'},
         ],
       },
@@ -481,7 +482,7 @@ describe('importedTickets.importBatch', () => {
     const invalidIndexes = result.outcomes
       .filter((o) => o.status === 'invalid')
       .map((o) => o.rowIndex);
-    expect(invalidIndexes).toEqual([0, 1, 2, 3, 4]);
+    expect(invalidIndexes).toEqual([0, 1, 2, 3, 4, 5]);
   });
 
   it('imported email matching a native user creates no account linkage', async () => {

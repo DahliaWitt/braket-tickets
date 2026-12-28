@@ -41,7 +41,6 @@ export const eventDocFields = {
   inventoryId: v.optional(v.id('event_inventory')),
   checkedInCount: v.optional(v.number()),
   lastCheckInAt: v.optional(v.nullable(v.number())),
-  paidOutAt: v.optional(v.number()),
 };
 
 export const eventDocValidator = v.object(eventDocFields);
@@ -56,7 +55,6 @@ export const eventWithPosterUrlValidator = v.object({
   ...canonicalEventFields,
   posterUrl: v.nullable(v.string()),
   isSoldOut: v.optional(v.boolean()),
-  soldCount: v.optional(v.number()),
 });
 
 export const adminEventListItemValidator = v.object({
@@ -226,7 +224,10 @@ export const tierPricingStatsValidator = v.array(
 );
 
 export const managementSummaryValidator = v.object({
-  event: canonicalEventDocValidator,
+  event: v.object({
+    ...canonicalEventFields,
+    paidOutAt: v.optional(v.number()),
+  }),
   soldCount: v.number(),
   heldCount: v.number(),
   remainingCount: v.number(),

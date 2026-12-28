@@ -42,7 +42,6 @@ export const publicEventCardValidator = v.object({
   location: v.optional(v.string()),
   ticketTiers: v.array(publicTicketTierValidator),
   totalTickets: v.number(),
-  soldCount: v.number(),
   isSoldOut: v.boolean(),
   soldOutTierIds: v.optional(v.array(v.string())),
   ticketSalesStatus: v.optional(

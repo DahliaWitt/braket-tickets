@@ -10,8 +10,8 @@ import {
   adminAuditActionValidator,
   adminAuditCheckInActionValidator,
 } from '../../lib/admin_audit_actions';
-import {cleanupOldAuditLogsState} from './_impl/cleanup';
 import {
+  deleteExpiredAuditLogBatch,
   listAuditLogs as listAuditLogsImpl,
   logAdminAccess as logAdminAccessImpl,
   recordCheckInLog as recordCheckInLogImpl,
@@ -90,7 +90,7 @@ export const cleanupOldAuditLogs = internalMutation({
   },
   returns: v.number(),
   handler: async (ctx, args) => {
-    const result = await cleanupOldAuditLogsState(ctx, args.cutoffTimestamp);
+    const result = await deleteExpiredAuditLogBatch(ctx, args.cutoffTimestamp);
     if (result.shouldContinue) {
       await ctx.scheduler.runAfter(
         0,

@@ -28,10 +28,6 @@ export function collectChangedFiles(
   );
 }
 
-export function checkConvexGeneratedFreshness(run: CommandRunner): {
-  ok: boolean;
-  changedFiles: string[];
-};
 export function checkConvexGeneratedFreshness(
   run: CommandRunner,
   readFile: FileReader,

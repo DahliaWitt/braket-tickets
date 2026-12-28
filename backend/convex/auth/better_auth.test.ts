@@ -202,6 +202,65 @@ describe('auth password reset callback', () => {
     expect(payload?.subject?.length).toBeGreaterThan(0);
     expect(payload?.html).toContain('new@example.com');
   });
+
+  it('asks for a new sign-in after a password reset', async () => {
+    const [{createAuth}, {betterAuth}, {memoryAdapter}] = await Promise.all([
+      vi.importActual<typeof import('../lib/better_auth')>(
+        '../lib/better_auth',
+      ),
+      vi.importActual<typeof import('better-auth')>('better-auth'),
+      vi.importActual<typeof import('better-auth/adapters/memory')>(
+        'better-auth/adapters/memory',
+      ),
+    ]);
+    const config = createAuth({runAction: runActionMock} as never) as Omit<
+      BetterAuthOptions,
+      'database'
+    >;
+    delete config.emailAndPassword?.password;
+    const auth = betterAuth({
+      ...config,
+      secret: 'test-secret-at-least-32-characters-long',
+      database: memoryAdapter({
+        user: [],
+        session: [],
+        account: [],
+        verification: [],
+      }),
+      logger: {disabled: true},
+    });
+    const post = (path: string, body: object) =>
+      auth.handler(
+        new Request(`http://127.0.0.1:3210/api/auth${path}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: 'http://localhost:4200',
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const email = 'reset@example.com';
+    const password = 'old-password';
+    await post('/sign-up/email', {email, password, name: 'Reset User'});
+    const {internalAdapter} = await auth.$context;
+    await internalAdapter.updateUserByEmail(email, {emailVerified: true});
+
+    const signIn = await post('/sign-in/email', {email, password});
+    const headers = new Headers({
+      cookie: signIn.headers.get('set-cookie')?.split(';')[0] ?? '',
+    });
+    expect(await auth.api.getSession({headers})).not.toBeNull();
+
+    await post('/request-password-reset', {email});
+    const {html} = runActionMock.mock.lastCall?.[1] as {html: string};
+    const reset = await post('/reset-password', {
+      newPassword: 'new-password',
+      token: /reset-password\/(\w+)/.exec(html)?.[1],
+    });
+    expect(reset.status).toBe(200);
+    expect(await auth.api.getSession({headers})).toBeNull();
+  });
 });
 
 type CapturedEmail = {

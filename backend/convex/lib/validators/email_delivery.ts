@@ -1,4 +1,5 @@
 import {v, type Infer} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import type {AssertEqual} from '../type_utils';
 
 export const EMAIL_DELIVERY_SOURCES = [
@@ -21,21 +22,7 @@ export const EMAIL_DELIVERY_SOURCES = [
 ] as const;
 export type EmailDeliverySource = (typeof EMAIL_DELIVERY_SOURCES)[number];
 
-export const emailDeliverySourceValidator = v.union(
-  v.literal(EMAIL_DELIVERY_SOURCES[0]),
-  v.literal(EMAIL_DELIVERY_SOURCES[1]),
-  v.literal(EMAIL_DELIVERY_SOURCES[2]),
-  v.literal(EMAIL_DELIVERY_SOURCES[3]),
-  v.literal(EMAIL_DELIVERY_SOURCES[4]),
-  v.literal(EMAIL_DELIVERY_SOURCES[5]),
-  v.literal(EMAIL_DELIVERY_SOURCES[6]),
-  v.literal(EMAIL_DELIVERY_SOURCES[7]),
-  v.literal(EMAIL_DELIVERY_SOURCES[8]),
-  v.literal(EMAIL_DELIVERY_SOURCES[9]),
-  v.literal(EMAIL_DELIVERY_SOURCES[10]),
-  v.literal(EMAIL_DELIVERY_SOURCES[11]),
-  v.literal(EMAIL_DELIVERY_SOURCES[12]),
-);
+export const emailDeliverySourceValidator = literals(...EMAIL_DELIVERY_SOURCES);
 
 const _emailDeliverySourceValidatorMatchesType: AssertEqual<
   Infer<typeof emailDeliverySourceValidator>,

@@ -792,12 +792,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -1308,7 +1306,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1395,7 +1392,6 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1445,7 +1441,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -1510,7 +1505,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -1728,7 +1722,6 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1809,7 +1802,6 @@ export declare const api: {
           } | null;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1990,12 +1982,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -2042,12 +2032,10 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             posterUrl: string | null;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            soldCount?: number;
             status: "draft" | "published" | "cancelled";
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
@@ -2094,12 +2082,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -3043,7 +3029,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -3646,7 +3631,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -4628,7 +4612,6 @@ export declare const internal: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -4686,7 +4669,6 @@ export declare const internal: {
           location?: string;
           organizerId?: Id<"organizers"> | null;
           posterUrl: string | null;
-          soldCount: number;
           soldOutTierIds?: Array<string>;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
