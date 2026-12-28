@@ -66,4 +66,17 @@ export const applicationListPageValidator = v.object({
   page: v.array(applicationListRowValidator),
   isDone: v.boolean(),
   continueCursor: v.string(),
+  splitCursor: v.optional(v.union(v.string(), v.null())),
+  pageStatus: v.optional(
+    v.union(
+      v.literal('SplitRecommended'),
+      v.literal('SplitRequired'),
+      v.null(),
+    ),
+  ),
+});
+
+export const applicationSearchResultValidator = v.object({
+  results: v.array(applicationListRowValidator),
+  searchCapped: v.boolean(),
 });

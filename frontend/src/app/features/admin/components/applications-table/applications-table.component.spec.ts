@@ -12,8 +12,10 @@ import type {BraDialogOptions} from '@ui/components/composites/dialog/dialog.com
 import {signal} from '@angular/core';
 import {of} from 'rxjs';
 import {type Application} from '@/features/vetting/models/application.model';
+import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {ReasonDialogComponent} from '@/features/admin/components/reason-dialog/reason-dialog.component';
+import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
 import {
   createMockConvexClient,
   type MockConvexClient,
@@ -44,7 +46,14 @@ describe('AdminApplicationsTableComponent', () => {
   let convexClientMock: MockConvexClient;
   let authServiceMock: AuthServiceMock;
   let braDialogMock: BraDialogMock;
-  let latestOnData: ((apps: Application[]) => void) | null = null;
+  let latestOnData:
+    | ((page: {
+        results: Application[];
+        status: 'Exhausted' | 'CanLoadMore';
+        loadMore: ReturnType<typeof vi.fn>;
+      }) => void)
+    | null = null;
+  let defaultLoadMore: ReturnType<typeof vi.fn>;
 
   const appId = '1' as Id<'applications'>;
   const userId = 'u1' as Id<'users'>;
@@ -98,22 +107,32 @@ describe('AdminApplicationsTableComponent', () => {
       reinstate: vi.fn().mockResolvedValue(null),
     };
 
-    const onUpdate = vi
+    defaultLoadMore = vi.fn().mockReturnValue(false);
+    const onPaginatedUpdate = vi
       .fn()
       .mockImplementation(
         (
           _query: unknown,
           _args: unknown,
-          onData: (apps: Application[]) => void,
+          _options: unknown,
+          onData: (page: {
+            results: Application[];
+            status: 'Exhausted' | 'CanLoadMore';
+            loadMore: ReturnType<typeof vi.fn>;
+          }) => void,
         ) => {
           latestOnData = onData;
-          onData(mockApps);
+          onData({
+            results: mockApps,
+            status: 'Exhausted',
+            loadMore: defaultLoadMore,
+          });
           return () => void 0;
         },
       );
     convexClientMock = createMockConvexClient();
-    convexClientMock.client.onUpdate = onUpdate;
-    convexClientMock.onUpdate = onUpdate;
+    convexClientMock.client.onPaginatedUpdate_experimental = onPaginatedUpdate;
+    convexClientMock.onPaginatedUpdate_experimental = onPaginatedUpdate;
 
     authServiceMock = {
       currentUser: vi.fn().mockReturnValue({_id: adminId}),
@@ -164,12 +183,19 @@ describe('AdminApplicationsTableComponent', () => {
   });
 
   it('shows the whole leading emoji as the avatar initial', async () => {
-    latestOnData?.([
-      {
-        ...mockApps[0],
-        user: {...mockApps[0].user, name: '👩‍🎤 Ziggy'} as Application['user'],
-      },
-    ]);
+    latestOnData?.({
+      results: [
+        {
+          ...mockApps[0],
+          user: {
+            ...mockApps[0].user,
+            name: '👩‍🎤 Ziggy',
+          } as Application['user'],
+        },
+      ],
+      status: 'Exhausted',
+      loadMore: defaultLoadMore,
+    });
     await fixture.whenStable();
 
     expect((await harness.getRowTexts())[0]).toMatch(/^👩‍🎤\s+👩‍🎤 Ziggy/);
@@ -252,14 +278,28 @@ describe('AdminApplicationsTableComponent', () => {
     fixture.componentRef.setInput('organizerId', organizerId);
     await fixture.whenStable();
 
-    // Find the applications.list query call by looking for args with 'status' field
-    const allCalls = convexClientMock.client.onUpdate.mock.calls;
+    const allCalls =
+      convexClientMock.client.onPaginatedUpdate_experimental.mock.calls;
     const listCalls = allCalls.filter((call: unknown[]) => {
       const args = call[1] as Record<string, unknown> | undefined;
       return args && typeof args === 'object' && 'status' in args;
     });
     const lastListCall = listCalls.at(-1);
     expect(lastListCall?.[1]).toMatchObject({organizerId, status: 'pending'});
+  });
+
+  it('shows load more button and requests the next page when clicked', async () => {
+    const loadMoreSpy = vi.fn().mockReturnValue(true);
+    latestOnData?.({
+      results: mockApps,
+      status: 'CanLoadMore',
+      loadMore: loadMoreSpy,
+    });
+    await fixture.whenStable();
+
+    expect(await harness.hasLoadMoreButton()).toBe(true);
+    await harness.clickLoadMore();
+    expect(loadMoreSpy).toHaveBeenCalledWith(25);
   });
 
   it('should correctly map dynamic answers using organizer questions', () => {
@@ -296,13 +336,22 @@ describe('AdminApplicationsTableComponent', () => {
       organizer: null,
     };
 
-    convexClientMock.client.onUpdate.mockImplementation(
+    convexClientMock.client.onPaginatedUpdate_experimental.mockImplementation(
       (
         _query: unknown,
         _args: unknown,
-        onData: (apps: Application[]) => void,
+        _options: unknown,
+        onData: (page: {
+          results: Application[];
+          status: 'Exhausted';
+          loadMore: ReturnType<typeof vi.fn>;
+        }) => void,
       ) => {
-        onData([sourceOnlyApp]);
+        onData({
+          results: [sourceOnlyApp],
+          status: 'Exhausted',
+          loadMore: defaultLoadMore,
+        });
         return () => void 0;
       },
     );
@@ -327,13 +376,22 @@ describe('AdminApplicationsTableComponent', () => {
   ] as const)(
     'names the %s table in its empty state',
     async (tableType, expected) => {
-      convexClientMock.client.onUpdate.mockImplementation(
+      convexClientMock.client.onPaginatedUpdate_experimental.mockImplementation(
         (
           _query: unknown,
           _args: unknown,
-          onData: (apps: Application[]) => void,
+          _options: unknown,
+          onData: (page: {
+            results: Application[];
+            status: 'Exhausted';
+            loadMore: ReturnType<typeof vi.fn>;
+          }) => void,
         ) => {
-          onData([]);
+          onData({
+            results: [],
+            status: 'Exhausted',
+            loadMore: defaultLoadMore,
+          });
           return () => void 0;
         },
       );
@@ -401,41 +459,114 @@ describe('AdminApplicationsTableComponent', () => {
       },
     ];
 
+    let searchResponse: {results: Application[]; searchCapped: boolean} = {
+      results: [],
+      searchCapped: false,
+    };
+    let lastSearchArgs: Record<string, unknown> | null = null;
+
+    async function searchAndWait(value: string): Promise<void> {
+      await harness.setSearchValue(value);
+      await vi.advanceTimersByTimeAsync(350);
+    }
+
     beforeEach(async () => {
-      // Push multi-app data through the existing subscription
-      latestOnData?.(multiApps);
+      searchResponse = {results: [], searchCapped: false};
+      lastSearchArgs = null;
+      const onUpdate = vi.fn(
+        (
+          queryRef: unknown,
+          args: Record<string, unknown>,
+          onData: (value: unknown) => void,
+        ) => {
+          if (
+            functionReferenceMatches(
+              queryRef,
+              api.communities.applications.search,
+            )
+          ) {
+            lastSearchArgs = args;
+            onData(searchResponse);
+          }
+          return () => void 0;
+        },
+      );
+      convexClientMock.onUpdate = onUpdate;
+      convexClientMock.client.onUpdate = onUpdate;
+      const paginatedMock = vi.fn(
+        (
+          _query: unknown,
+          _args: unknown,
+          _options: unknown,
+          onData: (page: {
+            results: Application[];
+            status: 'Exhausted' | 'CanLoadMore';
+            loadMore: ReturnType<typeof vi.fn>;
+          }) => void,
+        ) => {
+          latestOnData = onData;
+          onData({
+            results: multiApps,
+            status: 'CanLoadMore',
+            loadMore: defaultLoadMore,
+          });
+          return () => void 0;
+        },
+      );
+      convexClientMock.onPaginatedUpdate_experimental = paginatedMock;
+      convexClientMock.client.onPaginatedUpdate_experimental = paginatedMock;
+
+      // Push multi-app data through the existing paginated subscription
+      latestOnData?.({
+        results: multiApps,
+        status: 'CanLoadMore',
+        loadMore: defaultLoadMore,
+      });
       await fixture.whenStable();
+      vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
     });
 
-    it('should filter applications by email', async () => {
-      await harness.setSearchValue('bob@test');
-      await fixture.whenStable();
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
+    it('queries backend search across the full tab and hides load more', async () => {
+      searchResponse = {results: [multiApps[1]], searchCapped: false};
+      await searchAndWait('bob@test');
+
+      expect(lastSearchArgs).toEqual({
+        status: 'pending',
+        searchTerm: 'bob@test',
+      });
       expect(await harness.getRowCount()).toBe(1);
       expect(await harness.getNameAt(0)).toBe('Bob Jones');
+      expect(await harness.hasLoadMoreButton()).toBe(false);
+      expect(await harness.hasSearchCappedNotice()).toBe(false);
     });
 
-    it('should show all applications when search is cleared', async () => {
-      await harness.setSearchValue('Alice');
-      await fixture.whenStable();
+    it('restores paginated applications when search is cleared', async () => {
+      searchResponse = {results: [multiApps[0]], searchCapped: false};
+      await searchAndWait('Alice');
       expect(await harness.getRowCount()).toBe(1);
 
-      await harness.setSearchValue('');
-      await fixture.whenStable();
+      await searchAndWait('');
       expect(await harness.getRowCount()).toBe(3);
+      expect(await harness.hasLoadMoreButton()).toBe(true);
     });
 
-    it('should filter case-insensitively', async () => {
-      await harness.setSearchValue('aLiCe');
-      await fixture.whenStable();
+    it('shows the search-capped notice when backend search stops early', async () => {
+      searchResponse = {results: [multiApps[0]], searchCapped: true};
+      await searchAndWait('a');
 
-      expect(await harness.getRowCount()).toBe(1);
-      expect(await harness.getNameAt(0)).toBe('Alice Smith');
+      expect(await harness.hasSearchCappedNotice()).toBe(true);
+      expect(await harness.getSearchCappedNoticeText()).toMatch(
+        /fuller name or exact email/i,
+      );
     });
 
     it('should show no-results empty state when search has no matches', async () => {
-      await harness.setSearchValue('nonexistent');
-      await fixture.whenStable();
+      searchResponse = {results: [], searchCapped: false};
+      await searchAndWait('nonexistent');
 
       expect(await harness.getRowCount()).toBe(0);
       expect(await harness.hasNoResultsState()).toBe(true);
@@ -480,13 +611,22 @@ describe('AdminApplicationsTableComponent', () => {
       app: Application,
       tableType: 'pending' | 'history',
     ): Promise<AdminApplicationsTableHarness> {
-      convexClientMock.client.onUpdate.mockImplementation(
+      convexClientMock.client.onPaginatedUpdate_experimental.mockImplementation(
         (
           _query: unknown,
           _args: unknown,
-          onData: (apps: Application[]) => void,
+          _options: unknown,
+          onData: (page: {
+            results: Application[];
+            status: 'Exhausted';
+            loadMore: ReturnType<typeof vi.fn>;
+          }) => void,
         ) => {
-          onData([app]);
+          onData({
+            results: [app],
+            status: 'Exhausted',
+            loadMore: defaultLoadMore,
+          });
           return () => void 0;
         },
       );

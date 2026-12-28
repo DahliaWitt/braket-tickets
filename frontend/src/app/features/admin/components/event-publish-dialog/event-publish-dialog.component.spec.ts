@@ -24,15 +24,23 @@ function makeConvexClientMock() {
       onData: (v: unknown) => void,
       _onError: (e: Error) => void,
     ) => {
-      onData({count: 5, cappedAt500: false});
+      onData(null);
       return () => undefined;
     },
   );
+  const action = vi.fn().mockResolvedValue({
+    count: 5,
+    cappedAt500: false,
+    directCount: 5,
+    trustLinkedCount: 0,
+    totalCount: 5,
+  });
 
   convexMock.onUpdate = onUpdate;
   convexMock.client.onUpdate = onUpdate;
   convexMock.mutation = vi.fn().mockResolvedValue(undefined);
-  convexMock.action = vi.fn().mockResolvedValue(undefined);
+  convexMock.action = action;
+  convexMock.client.action = action;
   return convexMock;
 }
 
@@ -90,8 +98,6 @@ describe('EventPublishDialogComponent', () => {
     ) => {
       if (getFunctionName(queryFn).endsWith(':getAnnouncementStatus')) {
         pushStatus = onData;
-      } else {
-        onData({count: 5, cappedAt500: false});
       }
       return () => undefined;
     }) as never);
@@ -131,8 +137,6 @@ describe('EventPublishDialogComponent', () => {
     ) => {
       if (getFunctionName(queryFn).endsWith(':getAnnouncementStatus')) {
         onError(new Error('Server Error'));
-      } else {
-        onData({count: 5, cappedAt500: false});
       }
       return () => undefined;
     }) as never);

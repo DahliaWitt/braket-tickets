@@ -431,11 +431,13 @@ export type DataModel = {
       adminId: Id<"users">;
       audienceScope?: "community" | "community_and_trusted";
       eventId: Id<"events">;
+      failedBatchCount?: number;
+      lastFailureError?: string;
       recipientCount?: number;
       scheduledFor: number;
       schedulerJobId?: Id<"_scheduled_functions">;
       sentAt?: number;
-      status: "scheduled" | "sent" | "cancelled";
+      status: "scheduled" | "sending" | "sent" | "partial" | "cancelled";
       _id: Id<"eventMarketingEmails">;
       _creationTime: number;
     };
@@ -445,6 +447,8 @@ export type DataModel = {
       | "adminId"
       | "audienceScope"
       | "eventId"
+      | "failedBatchCount"
+      | "lastFailureError"
       | "recipientCount"
       | "scheduledFor"
       | "schedulerJobId"
@@ -866,6 +870,11 @@ export type DataModel = {
       by_click_token: ["clickToken", "_creationTime"];
       by_click_tokenDigest: ["clickTokenDigest", "_creationTime"];
       by_eventMarketingEmail: ["eventMarketingEmailId", "_creationTime"];
+      by_eventMarketingEmail_and_recipient: [
+        "eventMarketingEmailId",
+        "recipient",
+        "_creationTime",
+      ];
       by_open_token: ["openToken", "_creationTime"];
       by_open_tokenDigest: ["openTokenDigest", "_creationTime"];
     };

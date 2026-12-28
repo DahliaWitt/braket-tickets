@@ -199,9 +199,8 @@ export async function summarizeMarketingDeliveryStats(
   db: DeliveryReader,
   eventMarketingEmailId: Id<'eventMarketingEmails'>,
 ): Promise<MarketingDeliveryStats> {
-  // Deliberate full scan: migration/drift-repair aggregation for one campaign
-  // (bounded by MAX_MARKETING_AUDIENCE_USERS); must read every delivery row
-  // for exact open/click totals.
+  // Deliberate full scan: migration/drift-repair aggregation for one campaign;
+  // must read every delivery row for exact open/click totals.
   const deliveries = await collectAllQueryUnsafe(
     db
       .query('marketingEmailDeliveries')

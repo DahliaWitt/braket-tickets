@@ -10,6 +10,7 @@ import {auditLog} from '../lib/audit_log';
 import {addMember, authz, authzUserId, isCommunityMember} from '../lib/authz';
 import {MAX_IMMEDIATE_NOTIFICATION_RECIPIENTS} from '../lib/applications/queries';
 import {insertSeedApplicationsOnly} from '../testing/applications';
+import {insertSeedUsers} from '../testing/users';
 
 // Reviews can enqueue notification emails through workpool; drain those
 // callbacks between tests so edge-runtime teardown has no pending console RPC.
@@ -1305,6 +1306,8 @@ describe('applications.reinstate', () => {
 });
 
 describe('applications.list', () => {
+  const DEFAULT_PAGE = {cursor: null, numItems: 50};
+
   it('lists all applications for admin', async () => {
     const t = convexTest();
 
@@ -1332,7 +1335,10 @@ describe('applications.list', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.communities.applications.list, {});
+    const {page: results} = await asAdmin.query(
+      api.communities.applications.list,
+      {paginationOpts: DEFAULT_PAGE},
+    );
 
     expect(results.length).toBe(2);
     // Should have user data joined
@@ -1368,15 +1374,23 @@ describe('applications.list', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    const pending = await asAdmin.query(api.communities.applications.list, {
-      status: 'pending',
-    });
+    const {page: pending} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        status: 'pending',
+      },
+    );
     expect(pending.length).toBe(1);
     expect(pending[0].status).toBe('pending');
 
-    const approved = await asAdmin.query(api.communities.applications.list, {
-      status: 'approved',
-    });
+    const {page: approved} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        status: 'approved',
+      },
+    );
     expect(approved.length).toBe(1);
     expect(approved[0].status).toBe('approved');
   });
@@ -1396,16 +1410,22 @@ describe('applications.list', () => {
     });
 
     const asUser = t.withIdentity({subject: userId});
-    const results = await asUser.query(api.communities.applications.list, {});
+    const results = await asUser.query(api.communities.applications.list, {
+      paginationOpts: DEFAULT_PAGE,
+    });
 
-    expect(results).toEqual([]);
+    expect(results.page).toEqual([]);
+    expect(results.isDone).toBe(true);
   });
 
   it('returns empty for unauthenticated user', async () => {
     const t = convexTest();
 
-    const results = await t.query(api.communities.applications.list, {});
-    expect(results).toEqual([]);
+    const results = await t.query(api.communities.applications.list, {
+      paginationOpts: DEFAULT_PAGE,
+    });
+    expect(results.page).toEqual([]);
+    expect(results.isDone).toBe(true);
   });
 
   it('joins processor data when present', async () => {
@@ -1426,7 +1446,10 @@ describe('applications.list', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.communities.applications.list, {});
+    const {page: results} = await asAdmin.query(
+      api.communities.applications.list,
+      {paginationOpts: DEFAULT_PAGE},
+    );
 
     expect(results[0].processor?.name).toBe('Admin');
   });
@@ -1457,7 +1480,10 @@ describe('applications.list', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.communities.applications.list, {});
+    const {page: results} = await asAdmin.query(
+      api.communities.applications.list,
+      {paginationOpts: DEFAULT_PAGE},
+    );
 
     expect(results[0].organizer?.name).toBe('Test Org');
     expect(results[0].organizer?.email).toBe('org@example.com');
@@ -1496,15 +1522,23 @@ describe('applications.list', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    const org1Results = await asAdmin.query(api.communities.applications.list, {
-      organizerId: org1Id,
-    });
+    const {page: org1Results} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        organizerId: org1Id,
+      },
+    );
     expect(org1Results.length).toBe(1);
     expect(org1Results[0].organizerId).toBe(org1Id);
 
-    const org2Results = await asAdmin.query(api.communities.applications.list, {
-      organizerId: org2Id,
-    });
+    const {page: org2Results} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        organizerId: org2Id,
+      },
+    );
     expect(org2Results.length).toBe(1);
     expect(org2Results[0].organizerId).toBe(org2Id);
   });
@@ -1538,17 +1572,25 @@ describe('applications.list', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    const pending = await asAdmin.query(api.communities.applications.list, {
-      organizerId: orgId,
-      status: 'pending',
-    });
+    const {page: pending} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        organizerId: orgId,
+        status: 'pending',
+      },
+    );
     expect(pending.length).toBe(1);
     expect(pending[0].status).toBe('pending');
 
-    const approved = await asAdmin.query(api.communities.applications.list, {
-      organizerId: orgId,
-      status: 'approved',
-    });
+    const {page: approved} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: DEFAULT_PAGE,
+        organizerId: orgId,
+        status: 'approved',
+      },
+    );
     expect(approved.length).toBe(1);
     expect(approved[0].status).toBe('approved');
   });
@@ -1596,9 +1638,10 @@ describe('applications.list', () => {
 
     const asCommunityAdmin = t.withIdentity({subject: communityAdminId});
 
-    const org1Results = await asCommunityAdmin.query(
+    const {page: org1Results} = await asCommunityAdmin.query(
       api.communities.applications.list,
       {
+        paginationOpts: DEFAULT_PAGE,
         organizerId: org1Id,
       },
     );
@@ -1650,10 +1693,359 @@ describe('applications.list', () => {
     const results = await asCommunityAdmin.query(
       api.communities.applications.list,
       {
+        paginationOpts: DEFAULT_PAGE,
         organizerId: otherOrgId,
       },
     );
-    expect(results).toEqual([]);
+    expect(results.page).toEqual([]);
+    expect(results.isDone).toBe(true);
+  });
+
+  it('paginates history newest-first with excludeStatus without dropping rejected or revoked apps past 500 approved rows', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Large History Org',
+    })) as Id<'organizers'>;
+    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Applicant',
+      email: 'large-history@test.com',
+    })) as Id<'users'>;
+
+    // Seed 505 approved apps (exceeding the former silent .take(500) cap),
+    // plus a pending app (must be excluded by excludeStatus: 'pending') and a
+    // newer revoked app (must surface at the top of page 1).
+    await t.run(async (ctx) => {
+      await insertSeedApplicationsOnly(ctx, [
+        ...Array.from({length: 505}, (_, index) => ({
+          userId,
+          organizerId: orgId,
+          status: 'approved' as const,
+          answers: {index},
+        })),
+        {
+          userId,
+          organizerId: orgId,
+          status: 'pending' as const,
+          answers: {},
+        },
+        {
+          userId,
+          organizerId: orgId,
+          status: 'revoked' as const,
+          answers: {},
+        },
+      ]);
+    });
+
+    const asAdmin = t.withIdentity({subject: adminId});
+    const collected: Array<{status: string}> = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    while (true) {
+      const result: {
+        page: Array<{status: string}>;
+        isDone: boolean;
+        continueCursor: string;
+      } = await asAdmin.query(api.communities.applications.list, {
+        paginationOpts: {cursor, numItems: 200},
+        organizerId: orgId,
+        excludeStatus: 'pending',
+      });
+      collected.push(...result.page);
+      pages += 1;
+      if (result.isDone) break;
+      cursor = result.continueCursor;
+    }
+
+    expect(pages).toBe(3);
+    expect(collected).toHaveLength(506);
+    expect(collected[0]?.status).toBe('revoked');
+    expect(collected.some((row) => row.status === 'pending')).toBe(false);
+  });
+});
+
+describe('applications.search', () => {
+  it('finds an applicant across 250 applications by name, email, or mid-string substring without paging', async () => {
+    const t = convexTest();
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Searchable Community',
+    })) as Id<'organizers'>;
+    const otherOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Other Community'},
+    )) as Id<'organizers'>;
+    const communityAdminId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Community Admin', email: 'search-admin@test.com'},
+    )) as Id<'users'>;
+    await assignCommunityAdmin(t, communityAdminId, orgId);
+
+    // Seed an older target applicant first so they sit far past page 1 (25).
+    const targetUserId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
+        name: 'Zelda Vanguard',
+        email: 'zelda@unique-domain.example',
+      },
+    )) as Id<'users'>;
+    const otherOrgUserId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
+        name: 'Zelda OtherOrg',
+        email: 'zelda-other@unique-domain.example',
+      },
+    )) as Id<'users'>;
+
+    await t.run(async (ctx) => {
+      const fillerUserIds = await insertSeedUsers(
+        ctx,
+        Array.from({length: 250}, (_, index) => ({
+          name: `Applicant ${index}`,
+          email: `applicant-${index}@filler.test`,
+        })),
+      );
+      await insertSeedApplicationsOnly(ctx, [
+        {
+          userId: targetUserId,
+          organizerId: orgId,
+          status: 'approved',
+          answers: {},
+        },
+        {
+          userId: otherOrgUserId,
+          organizerId: otherOrgId,
+          status: 'approved',
+          answers: {},
+        },
+        ...fillerUserIds.map((fillerUserId) => ({
+          userId: fillerUserId,
+          organizerId: orgId,
+          status: 'approved' as const,
+          answers: {},
+        })),
+        // Also seed a pending application for Zelda to verify tab filtering.
+        {
+          userId: targetUserId,
+          organizerId: orgId,
+          status: 'pending',
+          answers: {},
+        },
+      ]);
+    });
+
+    const asCommunityAdmin = t.withIdentity({subject: communityAdminId});
+
+    // Exact email lookup in history tab reaches past all 250 newer rows.
+    const byEmail = await asCommunityAdmin.query(
+      api.communities.applications.search,
+      {
+        searchTerm: 'zelda@unique-domain.example',
+        organizerId: orgId,
+        excludeStatus: 'pending',
+      },
+    );
+    expect(byEmail.searchCapped).toBe(false);
+    expect(byEmail.results).toHaveLength(1);
+    expect(byEmail.results[0]?.status).toBe('approved');
+    expect(byEmail.results[0]?.user?.name).toBe('Zelda Vanguard');
+
+    // Mid-string substring (domain suffix) falls back to exact scan <= 500 apps
+    // and never leaks applications from otherOrgId.
+    const byDomain = await asCommunityAdmin.query(
+      api.communities.applications.search,
+      {
+        searchTerm: '@unique-domain.example',
+        organizerId: orgId,
+        excludeStatus: 'pending',
+      },
+    );
+    expect(byDomain.searchCapped).toBe(false);
+    expect(byDomain.results).toHaveLength(1);
+    expect(byDomain.results[0]?.user?.email).toBe(
+      'zelda@unique-domain.example',
+    );
+
+    // Pending tab search returns only the pending row.
+    const pendingSearch = await asCommunityAdmin.query(
+      api.communities.applications.search,
+      {
+        searchTerm: 'Zelda',
+        organizerId: orgId,
+        status: 'pending',
+      },
+    );
+    expect(pendingSearch.searchCapped).toBe(false);
+    expect(pendingSearch.results).toHaveLength(1);
+    expect(pendingSearch.results[0]?.status).toBe('pending');
+  });
+
+  it('sets searchCapped when matching applications exceed the requested limit', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Capped Limit Community',
+    })) as Id<'organizers'>;
+
+    await t.run(async (ctx) => {
+      const userIds = await insertSeedUsers(
+        ctx,
+        Array.from({length: 15}, (_, index) => ({
+          name: `Applicant ${index}`,
+          email: `applicant-${index}@limit.test`,
+        })),
+      );
+      await insertSeedApplicationsOnly(
+        ctx,
+        userIds.map((userId) => ({
+          userId,
+          organizerId: orgId,
+          status: 'approved' as const,
+          answers: {},
+        })),
+      );
+    });
+
+    const capped = await t
+      .withIdentity({subject: adminId})
+      .query(api.communities.applications.search, {
+        searchTerm: 'Applicant',
+        organizerId: orgId,
+        excludeStatus: 'pending',
+        limit: 10,
+      });
+    expect(capped.results).toHaveLength(10);
+    expect(capped.searchCapped).toBe(true);
+  });
+
+  it('prevents a community admin from searching an unmanaged community', async () => {
+    const t = convexTest();
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Managed Search Org',
+    })) as Id<'organizers'>;
+    const otherOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Unmanaged Search Org'},
+    )) as Id<'organizers'>;
+    const communityAdminId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Scoped Admin', email: 'scoped-search-admin@test.com'},
+    )) as Id<'users'>;
+    await assignCommunityAdmin(t, communityAdminId, orgId);
+
+    const otherOrgUserId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Zelda OtherOrg', email: 'zelda-unmanaged@example.com'},
+    )) as Id<'users'>;
+    await t.run(async (ctx) => {
+      await insertSeedApplicationsOnly(ctx, [
+        {
+          userId: otherOrgUserId,
+          organizerId: otherOrgId,
+          status: 'approved',
+          answers: {},
+        },
+      ]);
+    });
+
+    const unauthorized = await t
+      .withIdentity({subject: communityAdminId})
+      .query(api.communities.applications.search, {
+        searchTerm: 'Zelda',
+        organizerId: otherOrgId,
+        excludeStatus: 'pending',
+      });
+    expect(unauthorized).toEqual({results: [], searchCapped: false});
+  });
+
+  it('finds every substring match in name or email when a tab has 500 or fewer applications', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Substring Search Community',
+    })) as Id<'organizers'>;
+
+    await t.run(async (ctx) => {
+      const [annId, joannaId, hannahId, bobId] = await insertSeedUsers(ctx, [
+        {name: 'Ann Lee', email: 'lee@x.test'},
+        {name: 'Joanna Cruz', email: 'cruz@x.test'},
+        {name: 'H. Park', email: 'hannah@x.test'},
+        {name: 'Bob Other', email: 'bob@x.test'},
+      ]);
+      await insertSeedApplicationsOnly(ctx, [
+        {userId: annId!, organizerId: orgId, status: 'pending', answers: {}},
+        {userId: joannaId!, organizerId: orgId, status: 'pending', answers: {}},
+        {userId: hannahId!, organizerId: orgId, status: 'pending', answers: {}},
+        {userId: bobId!, organizerId: orgId, status: 'pending', answers: {}},
+      ]);
+    });
+
+    const asAdmin = t.withIdentity({subject: adminId});
+    const result = await asAdmin.query(api.communities.applications.search, {
+      searchTerm: 'ann',
+      organizerId: orgId,
+      status: 'pending',
+    });
+
+    expect(result.searchCapped).toBe(false);
+    expect(result.results.map((row) => row.user?.email).sort()).toEqual([
+      'cruz@x.test',
+      'hannah@x.test',
+      'lee@x.test',
+    ]);
+  });
+
+  it('flags searchCapped when a tab exceeds 500 applications and indexed search could miss substring matches', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Large Tab Search Community',
+    })) as Id<'organizers'>;
+
+    await t.run(async (ctx) => {
+      const [smithId, ...fillerIds] = await insertSeedUsers(ctx, [
+        {name: 'Jordan S.', email: 'jsmith@x.test'},
+        ...Array.from({length: 520}, (_, index) => ({
+          name: `Member ${index}`,
+          email: `member-${index}@filler.test`,
+        })),
+      ]);
+      await insertSeedApplicationsOnly(ctx, [
+        {
+          userId: smithId!,
+          organizerId: orgId,
+          status: 'approved',
+          answers: {},
+        },
+        ...fillerIds.map((userId) => ({
+          userId,
+          organizerId: orgId,
+          status: 'approved' as const,
+          answers: {},
+        })),
+      ]);
+    });
+
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    // Mid-string substring cannot be exhaustively checked past 500 rows -> must warn loudly.
+    const midString = await asAdmin.query(api.communities.applications.search, {
+      searchTerm: 'smith',
+      organizerId: orgId,
+      excludeStatus: 'pending',
+    });
+    expect(midString.searchCapped).toBe(true);
+
+    // Email prefix still locates jsmith@x.test past 500 rows.
+    const byPrefix = await asAdmin.query(api.communities.applications.search, {
+      searchTerm: 'jsmith',
+      organizerId: orgId,
+      excludeStatus: 'pending',
+    });
+    expect(byPrefix.results.map((row) => row.user?.email)).toEqual([
+      'jsmith@x.test',
+    ]);
+    expect(byPrefix.searchCapped).toBe(true);
   });
 });
 
@@ -1936,9 +2328,13 @@ describe('applications.list security', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    const apps = await asAdmin.query(api.communities.applications.list, {
-      status: 'approved',
-    });
+    const {page: apps} = await asAdmin.query(
+      api.communities.applications.list,
+      {
+        paginationOpts: {cursor: null, numItems: 50},
+        status: 'approved',
+      },
+    );
 
     expect(apps.length).toBeGreaterThan(0);
     for (const app of apps) {

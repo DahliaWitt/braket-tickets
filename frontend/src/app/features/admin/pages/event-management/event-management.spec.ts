@@ -493,15 +493,6 @@ describe('EventManagement', () => {
             onData(marketingAnnouncementStatus);
             return;
           }
-          if (
-            functionReferenceMatches(
-              queryFn,
-              api.marketing.emails.getRecipientCount,
-            )
-          ) {
-            onData(marketingRecipientCount);
-            return;
-          }
           onData(null);
         });
 
@@ -511,13 +502,31 @@ describe('EventManagement', () => {
       },
     );
 
+    const action = vi.fn((actionFn: unknown) => {
+      if (
+        functionReferenceMatches(
+          actionFn,
+          api.marketing.emails.getRecipientCount,
+        )
+      ) {
+        return Promise.resolve({
+          ...marketingRecipientCount,
+          directCount: marketingRecipientCount.count,
+          trustLinkedCount: 0,
+          totalCount: marketingRecipientCount.count,
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
     convexMock = createMockConvexClient();
     convexMock.query = query;
     convexMock.client.query = query;
     convexMock.onUpdate = onUpdate;
     convexMock.client.onUpdate = onUpdate;
     convexMock.mutation.mockResolvedValue({success: true, recipientCount: 3});
-    convexMock.action.mockResolvedValue(undefined);
+    convexMock.action = action;
+    convexMock.client.action = action;
     convexMock.connectionState.mockReturnValue({
       hasInflightRequests: false,
       isWebSocketConnected: true,

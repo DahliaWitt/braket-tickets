@@ -2,6 +2,7 @@ import {
   Component,
   ChangeDetectionStrategy,
   type ElementRef,
+  effect,
   signal,
   computed,
   inject,
@@ -11,7 +12,8 @@ import {
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
-import {injectQuery, skipToken} from 'convex-angular';
+import {type FunctionReturnType} from 'convex/server';
+import {injectAction, injectQuery, skipToken} from 'convex-angular';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
 import {readInputValue} from '@ui/utils/dom-event';
@@ -243,21 +245,57 @@ export class EventPublishDialogComponent {
   });
 
   // ── Convex ──────────────────────────────────────────────────────────
-  readonly recipientCount = injectQuery(
+  private readonly getRecipientCountAction = injectAction(
     api.marketing.emails.getRecipientCount,
-    () => {
-      if (!this.convexAuthSettled()) return skipToken;
-      const {eventId, communityId} = this.data;
-      if (eventId) {
-        return {eventId};
+  );
+  private readonly recipientCountData = signal<FunctionReturnType<
+    typeof api.marketing.emails.getRecipientCount
+  > | null>(null);
+  private readonly isLoadingRecipientCount = signal(true);
+
+  readonly recipientCount = {
+    data: this.recipientCountData.asReadonly(),
+    isLoading: this.isLoadingRecipientCount.asReadonly(),
+  };
+
+  constructor() {
+    effect((onCleanup) => {
+      if (!this.convexAuthSettled()) {
+        this.isLoadingRecipientCount.set(true);
+        return;
       }
 
-      if (!communityId) return skipToken;
-      return {
-        organizerId: communityId as Id<'organizers'>,
-      };
-    },
-  );
+      const {eventId, communityId} = this.data;
+      const args = eventId
+        ? {eventId}
+        : communityId
+          ? {organizerId: communityId as Id<'organizers'>}
+          : null;
+      if (!args) {
+        this.recipientCountData.set(null);
+        this.isLoadingRecipientCount.set(false);
+        return;
+      }
+
+      let active = true;
+      onCleanup(() => {
+        active = false;
+      });
+      this.isLoadingRecipientCount.set(true);
+      void this.getRecipientCountAction
+        .run(args)
+        .then((result) => {
+          if (!active) return;
+          this.recipientCountData.set(result);
+          this.isLoadingRecipientCount.set(false);
+        })
+        .catch(() => {
+          if (!active) return;
+          this.recipientCountData.set(null);
+          this.isLoadingRecipientCount.set(false);
+        });
+    });
+  }
 
   confirmPublish(): void {
     const choice = this.announcementChoice();

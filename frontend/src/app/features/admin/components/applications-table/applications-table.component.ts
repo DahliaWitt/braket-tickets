@@ -1,6 +1,8 @@
 import {DatePipe} from '@angular/common';
 import {
   Component,
+  DestroyRef,
+  effect,
   inject,
   input,
   signal,
@@ -8,7 +10,7 @@ import {
   ChangeDetectionStrategy,
 } from '@angular/core';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {injectQuery} from 'convex-angular';
+import {injectPaginatedQuery, injectQuery, skipToken} from 'convex-angular';
 import {type Application} from '@/features/vetting/models/application.model';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
@@ -57,38 +59,70 @@ const STATUS_BADGE_VARIANTS: Record<string, StatusBadgeVariant> = {
 export class AdminApplicationsTableComponent {
   private appsService = inject(ApplicationsService);
   private dialog = inject(BraDialogService);
+  private readonly destroyRef = inject(DestroyRef);
 
   // Inputs
   readonly tableType = input<'pending' | 'history'>('pending');
   readonly organizerId = input<Id<'organizers'> | undefined>(undefined);
 
+  private readonly pageSize = 25;
+  private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  readonly searchQuery = signal('');
+  private readonly debouncedSearch = signal<string | undefined>(undefined);
+  readonly isSearching = computed(() => this.debouncedSearch() !== undefined);
+
   // State
-  private readonly applicationsQuery = injectQuery(
+  private readonly applicationsQuery = injectPaginatedQuery(
     api.communities.applications.list,
     () => {
+      if (this.isSearching()) return skipToken;
       const base =
-        this.tableType() === 'pending' ? {status: 'pending' as const} : {};
+        this.tableType() === 'pending'
+          ? {status: 'pending' as const}
+          : {excludeStatus: 'pending' as const};
       const orgId = this.organizerId();
       return orgId ? {...base, organizerId: orgId} : base;
     },
     {
+      initialNumItems: this.pageSize,
       onError: (error) => {
         logger.error('Operation failed', error);
         toast.error('failed to load applications');
       },
     },
   );
+
+  private readonly applicationsSearchQuery = injectQuery(
+    api.communities.applications.search,
+    () => {
+      const searchTerm = this.debouncedSearch();
+      if (!searchTerm) return skipToken;
+      const base =
+        this.tableType() === 'pending'
+          ? {status: 'pending' as const}
+          : {excludeStatus: 'pending' as const};
+      const orgId = this.organizerId();
+      return orgId
+        ? {...base, organizerId: orgId, searchTerm}
+        : {...base, searchTerm};
+    },
+  );
+
   readonly allApplications = computed<Application[]>(() => {
-    const docs = this.applicationsQuery.data();
-    if (!docs) return [];
+    const docs = this.isSearching()
+      ? (this.applicationsSearchQuery.data()?.results ?? [])
+      : this.applicationsQuery.results();
     return this.tableType() === 'pending'
       ? docs
-      : docs
-          .filter((app) => app.status !== 'pending')
-          .toSorted((a, b) => b._creationTime - a._creationTime);
+      : docs.filter((app) => app.status !== 'pending');
   });
 
-  readonly searchQuery = signal('');
+  readonly searchCapped = computed(
+    () =>
+      this.isSearching() &&
+      this.applicationsSearchQuery.data()?.searchCapped === true,
+  );
 
   /** Shared admin datetime format for both desktop and mobile timestamps. */
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
@@ -103,10 +137,13 @@ export class AdminApplicationsTableComponent {
   >(new Map());
 
   readonly emptyStateMessage = computed(() => {
-    if (this.applicationsQuery.error()) {
+    const activeError = this.isSearching()
+      ? this.applicationsSearchQuery.error()
+      : this.applicationsQuery.error();
+    if (activeError) {
       return "couldn't load applications. refresh to try again";
     }
-    const query = this.searchQuery();
+    const query = this.searchQuery().trim();
     return query
       ? `no results for “${query}”`
       : this.tableType() === 'history'
@@ -114,18 +151,40 @@ export class AdminApplicationsTableComponent {
         : 'no pending applications right now';
   });
 
-  readonly filteredApplications = computed<Application[]>(() => {
-    const apps = this.allApplications();
-    const query = this.searchQuery().trim().toLowerCase();
-    if (!query) return apps;
-    return apps.filter((app) => {
-      const name = app.user?.name?.toLowerCase() ?? '';
-      const email = app.user?.email?.toLowerCase() ?? '';
-      return name.includes(query) || email.includes(query);
-    });
-  });
+  readonly filteredApplications = this.allApplications;
 
-  isLoading = this.applicationsQuery.isLoading;
+  readonly isLoading = computed(() =>
+    this.isSearching()
+      ? this.applicationsSearchQuery.isLoading()
+      : this.applicationsQuery.isLoadingFirstPage(),
+  );
+  readonly canLoadMore = computed(
+    () => !this.isSearching() && this.applicationsQuery.canLoadMore(),
+  );
+  readonly isLoadingMore = computed(
+    () => !this.isSearching() && this.applicationsQuery.isLoadingMore(),
+  );
+  readonly isDone = computed(
+    () => this.isSearching() || this.applicationsQuery.isExhausted(),
+  );
+
+  constructor() {
+    effect(() => {
+      const searchError = this.applicationsSearchQuery.error();
+      if (searchError) {
+        logger.error('Application search failed', searchError);
+        toast.error('failed to search applications');
+      }
+    });
+    this.destroyRef.onDestroy(() => {
+      if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
+    });
+  }
+
+  loadMore(): void {
+    if (this.isLoadingMore() || this.isDone()) return;
+    this.applicationsQuery.loadMore(this.pageSize);
+  }
 
   readonly vettingAnswersMap = computed<Map<string, VettingAnswer[]>>(() => {
     const apps = this.allApplications();
@@ -205,6 +264,16 @@ export class AdminApplicationsTableComponent {
   onSearchInput(event: Event): void {
     const target = event.target as HTMLInputElement;
     this.searchQuery.set(target.value);
+
+    if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
+    const trimmed = target.value.trim();
+    if (!trimmed) {
+      this.debouncedSearch.set(undefined);
+      return;
+    }
+    this.searchDebounceTimer = setTimeout(() => {
+      this.debouncedSearch.set(trimmed);
+    }, 300);
   }
 
   statusBadgeVariant(status: string): StatusBadgeVariant {
