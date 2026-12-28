@@ -183,7 +183,6 @@ const authServiceMock = {
   user: userSignal,
   userRole: userRoleSignal,
   authSettled: authSettledSignal,
-  isCommunityAdmin: signal(false),
   isScannerStaff: signal(false),
   isScannerStaffLoading: signal(false),
   isSyncingUser: signal(false),
