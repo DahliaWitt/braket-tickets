@@ -51,7 +51,7 @@ export type RichTextImageUploadFn = (
 
 /** Toolbar button styling, keyed on whether its formatting mark is active. */
 const toolbarButtonVariants = cva(
-  'rounded-sm px-2 py-1 font-mono text-2xs tracking-wider uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+  'rounded-sm px-2 py-1 font-mono text-2xs tracking-wider lowercase transition-colors disabled:cursor-not-allowed disabled:opacity-40',
   {
     variants: {
       active: {
@@ -216,7 +216,7 @@ const toolbarButtonVariants = cva(
           <button
             type="button"
             data-testid="rich-text-link-apply"
-            class="rounded-sm bg-primary px-2 py-1 font-mono text-xs tracking-wider text-primary-foreground uppercase"
+            class="rounded-sm bg-primary px-2 py-1 font-mono text-xs tracking-wider text-primary-foreground lowercase"
             (click)="applyLink()"
           >
             apply
@@ -224,7 +224,7 @@ const toolbarButtonVariants = cva(
           <button
             type="button"
             data-testid="rich-text-link-remove"
-            class="rounded-sm border border-border px-2 py-1 font-mono text-xs tracking-wider text-foreground/80 uppercase"
+            class="rounded-sm border border-border px-2 py-1 font-mono text-xs tracking-wider text-foreground/80 lowercase"
             (click)="removeLink()"
           >
             remove
@@ -232,7 +232,7 @@ const toolbarButtonVariants = cva(
           <button
             type="button"
             data-testid="rich-text-link-cancel"
-            class="rounded-sm px-2 py-1 font-mono text-xs tracking-wider text-muted-foreground uppercase"
+            class="rounded-sm px-2 py-1 font-mono text-xs tracking-wider text-muted-foreground lowercase"
             (click)="cancelLink()"
           >
             cancel
@@ -244,7 +244,7 @@ const toolbarButtonVariants = cva(
         <div
           data-testid="rich-text-upload-progress"
           role="status"
-          class="flex items-center gap-2 border-b border-border bg-muted/20 px-3 py-1.5 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="flex items-center gap-2 border-b border-border bg-muted/20 px-3 py-1.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           <z-icon zType="upload-cloud" class="h-3.5 w-3.5" />
           <span>uploading image… {{ uploadProgress() }}%</span>

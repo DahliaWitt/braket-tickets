@@ -20,7 +20,7 @@ import {BraAlertDialogService} from './alert-dialog.service';
       >
         <div class="space-y-1">
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             App-proven confirm flow
           </p>
@@ -74,7 +74,7 @@ class AlertDialogUnsavedChangesComponent {
       >
         <div class="space-y-1">
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             App-proven confirm flow
           </p>
@@ -127,7 +127,7 @@ class AlertDialogRefundPaymentComponent {
       >
         <div class="space-y-1">
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             App-proven info flow
           </p>

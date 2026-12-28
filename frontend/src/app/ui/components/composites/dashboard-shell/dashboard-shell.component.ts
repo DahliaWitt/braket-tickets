@@ -70,14 +70,14 @@ export interface DashboardTab {
         >
           <label
             [attr.for]="mobileSectionSelectId"
-            class="mb-2 block font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="mb-2 block font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             Dashboard sections
           </label>
           <select
             [id]="mobileSectionSelectId"
             data-testid="mobile-section-select"
-            class="native-select h-12 w-full rounded border border-border bg-card px-3 py-2 font-mono text-xs tracking-widest text-foreground uppercase shadow-none transition-colors hover:border-ring focus-visible:border-ring"
+            class="native-select h-12 w-full rounded border border-border bg-card px-3 py-2 font-mono text-xs tracking-widest text-foreground lowercase shadow-none transition-colors hover:border-ring focus-visible:border-ring"
             (change)="onMobileSectionChange($event)"
           >
             @for (tab of tabs(); track tab.id) {

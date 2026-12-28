@@ -100,7 +100,7 @@ type CommunityListItem = FunctionReturnType<
               data-testid="community-directory-retry"
               type="button"
               (click)="retryDirectoryLoad()"
-              class="inline-flex min-h-6 cursor-pointer items-center font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+              class="inline-flex min-h-6 cursor-pointer items-center font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
             >
               &#8635; Try Again
             </button>
@@ -190,7 +190,7 @@ type CommunityListItem = FunctionReturnType<
                     [routerLink]="['/events']"
                     [queryParams]="{community: community.slug}"
                     [attr.aria-label]="'View events for ' + community.name"
-                    class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+                    class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
                   >
                     View Events
                     <span aria-hidden="true">&rarr;</span>
@@ -205,7 +205,7 @@ type CommunityListItem = FunctionReturnType<
                     } @else if (hasRelationshipError()) {
                       <span
                         data-testid="community-relationship-error"
-                        class="inline-flex min-h-6 items-center rounded bg-muted/40 px-2 py-1 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+                        class="inline-flex min-h-6 items-center rounded bg-muted/40 px-2 py-1 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                       >
                         status unavailable
                       </span>
@@ -253,7 +253,7 @@ type CommunityListItem = FunctionReturnType<
                             [attr.aria-label]="
                               'Revise application for ' + community.name
                             "
-                            class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+                            class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
                           >
                             Revise
                             <span aria-hidden="true">&rarr;</span>
@@ -268,7 +268,7 @@ type CommunityListItem = FunctionReturnType<
                           community.slug ?? community._id,
                         ]"
                         [attr.aria-label]="'Apply to ' + community.name"
-                        class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+                        class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
                       >
                         Apply
                         <span aria-hidden="true">&rarr;</span>
@@ -287,7 +287,7 @@ type CommunityListItem = FunctionReturnType<
           >
             <a
               routerLink="/"
-              class="mt-2 inline-flex min-h-6 items-center font-mono text-sm tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+              class="mt-2 inline-flex min-h-6 items-center font-mono text-sm tracking-widest text-primary lowercase transition-colors hover:text-foreground"
             >
               &larr; back home
             </a>

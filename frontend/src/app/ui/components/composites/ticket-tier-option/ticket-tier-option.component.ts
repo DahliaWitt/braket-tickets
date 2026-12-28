@@ -62,7 +62,7 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
             <span
               data-slot="tier-option-price-label"
               [attr.data-testid]="testIdPrefix() + '-price-label'"
-              class="block text-2xs tracking-wider text-muted-foreground uppercase"
+              class="block text-2xs tracking-wider text-muted-foreground lowercase"
               >{{ priceLabel }}</span
             >
           }
@@ -71,7 +71,7 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
               <span
                 data-slot="tier-option-sales-stopped"
                 [attr.data-testid]="testIdPrefix() + '-sales-stopped'"
-                class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+                class="block font-mono text-2xs tracking-wider text-muted-foreground lowercase"
                 >Sales ended</span
               >
             }
@@ -79,7 +79,7 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
               <span
                 data-slot="tier-option-sold-out"
                 [attr.data-testid]="testIdPrefix() + '-sold-out'"
-                class="block font-mono text-2xs tracking-wider text-destructive-text uppercase"
+                class="block font-mono text-2xs tracking-wider text-destructive-text lowercase"
                 >Sold Out</span
               >
             }
@@ -87,7 +87,7 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
               <span
                 data-slot="tier-option-locked"
                 [attr.data-testid]="testIdPrefix() + '-locked'"
-                class="flex items-center justify-end gap-1 font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+                class="flex items-center justify-end gap-1 font-mono text-2xs tracking-wider text-muted-foreground lowercase"
                 ><z-icon zType="lock" zSize="sm" />vetted only</span
               >
             }
@@ -98,7 +98,7 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
         <span
           data-slot="tier-option-description"
           [attr.data-testid]="testIdPrefix() + '-description'"
-          class="mt-1 block text-2xs tracking-wider wrap-break-word text-muted-foreground uppercase"
+          class="mt-1 block text-2xs tracking-wider wrap-break-word text-muted-foreground lowercase"
           >{{ tier().description }}</span
         >
       }

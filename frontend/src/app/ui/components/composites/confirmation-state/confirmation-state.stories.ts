@@ -98,7 +98,7 @@ export const EmailChangePending: Story = {
         <a
           z-button
           zType="ghost"
-          class="w-full font-mono uppercase tracking-widest text-xs border border-border text-muted-foreground"
+          class="w-full font-mono lowercase tracking-widest text-xs border border-border text-muted-foreground"
         >
           Back to Account
         </a>
@@ -130,7 +130,7 @@ export const SocialSigninError: Story = {
         <a
           z-button
           zType="ghost"
-          class="w-full font-mono uppercase tracking-widest text-xs border border-border text-muted-foreground"
+          class="w-full font-mono lowercase tracking-widest text-xs border border-border text-muted-foreground"
         >
           Back to Auth
         </a>

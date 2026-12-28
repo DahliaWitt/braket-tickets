@@ -31,7 +31,7 @@ import {COMMUNITY_ADMIN_TABS} from './community-admin-tabs';
     >
       <div dashboardHeader class="flex min-w-0 flex-col gap-4">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           Community Admin
         </p>

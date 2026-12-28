@@ -74,7 +74,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
             type="button"
             z-button
             zType="outline"
-            class="font-mono text-2xs tracking-widest uppercase"
+            class="font-mono text-2xs tracking-widest lowercase"
             data-testid="create-trust-link"
             (click)="openCreateDialog()"
           >
@@ -91,7 +91,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
           >
             <table class="min-w-full border-collapse text-left">
               <thead
-                class="bg-muted/50 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="bg-muted/50 font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 <tr>
                   <th class="border-b border-border p-5 font-medium">
@@ -146,7 +146,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
             <div class="overflow-x-auto">
               <table class="min-w-full border-collapse text-left">
                 <thead
-                  class="bg-muted/50 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                  class="bg-muted/50 font-mono text-xs tracking-widest text-muted-foreground lowercase"
                 >
                   <tr>
                     <th class="border-b border-border p-5 font-medium">
@@ -222,7 +222,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
                 <div class="grid grid-cols-2 gap-2 text-sm">
                   <div>
                     <span
-                      class="font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+                      class="font-mono text-2xs tracking-wider text-muted-foreground lowercase"
                     >
                       Trusted Members
                     </span>

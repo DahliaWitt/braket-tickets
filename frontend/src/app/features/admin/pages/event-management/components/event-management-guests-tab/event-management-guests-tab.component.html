@@ -1,13 +1,13 @@
 <div class="ph-no-capture space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-y-2">
     <h2
-      class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+      class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
     >
       guest list
     </h2>
     <div class="flex flex-wrap items-center gap-3">
       <span
-        class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+        class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
         data-testid="guest-count"
       >
         {{ guests().length }} records
@@ -114,25 +114,25 @@
         <tr>
           <th
             scope="col"
-            class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Guest
           </th>
           <th
             scope="col"
-            class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Type
           </th>
           <th
             scope="col"
-            class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Notes
           </th>
           <th
             scope="col"
-            class="px-6 py-4 text-right font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="px-6 py-4 text-right font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             Actions
           </th>
@@ -302,11 +302,11 @@
               class="grid grid-cols-2 gap-3 font-mono text-xs text-foreground/80"
             >
               <div>
-                <div class="mb-1 text-muted-foreground uppercase">Type</div>
-                <div class="uppercase">{{ guest.type }}</div>
+                <div class="mb-1 text-muted-foreground lowercase">Type</div>
+                <div class="lowercase">{{ guest.type }}</div>
               </div>
               <div>
-                <div class="mb-1 text-muted-foreground uppercase">Notes</div>
+                <div class="mb-1 text-muted-foreground lowercase">Notes</div>
                 <div>{{ guest.notes || '—' }}</div>
               </div>
             </div>

@@ -106,7 +106,7 @@ export const IconButtons: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Button composition
           </p>
           <h3 class="text-lg font-semibold">Pair icons with labels, or make the label the aria name</h3>
@@ -144,7 +144,7 @@ export const StatusIcons: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Status messaging
           </p>
           <h3 class="text-lg font-semibold">Icons support alerts and chips when the label carries the meaning</h3>
@@ -159,7 +159,7 @@ export const StatusIcons: Story = {
           />
 
           <div class="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-4">
-            <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+            <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
               Event badge
             </p>
             <div class="flex flex-wrap gap-2">
@@ -197,7 +197,7 @@ export const AppIconGallery: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             App icon set
           </p>
           <h3 class="text-lg font-semibold">Common icons used across Braket</h3>

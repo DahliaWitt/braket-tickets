@@ -1,7 +1,7 @@
 /**
  * Shared outline-mono CTA treatment. One deliberate look: primary border,
- * Space Mono micro label (uppercase, widest tracking), foreground text on a
- * flat transparent base that fills with the primary token on hover.
+ * lowercase monospace label, foreground text on a flat transparent base that
+ * fills with the primary token on hover.
  *
  * Surfaces that consume it:
  * - the public pages (landing, about, not-found) via `OUTLINE_MONO_CTA_CLASS`
@@ -48,7 +48,7 @@ export function outlineMonoCta({
     trigger === 'group'
       ? 'group-hover:bg-primary group-hover:text-primary-foreground'
       : 'hover:bg-primary hover:text-primary-foreground';
-  return `${OUTLINE_MONO_CTA_SIZE[size]} border-primary font-mono text-2xs tracking-widest text-foreground uppercase transition-colors ${fill}`;
+  return `${OUTLINE_MONO_CTA_SIZE[size]} border-primary font-mono text-2xs tracking-widest text-foreground lowercase transition-colors ${fill}`;
 }
 
 /**

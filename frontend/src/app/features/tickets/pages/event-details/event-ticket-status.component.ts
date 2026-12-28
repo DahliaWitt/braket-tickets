@@ -25,11 +25,11 @@ export type EventTicketSalesStatus = TicketSalesStatus | null;
         role="status"
         aria-live="polite"
         data-testid="resale-available-banner"
-        class="flex items-center gap-2 rounded border border-primary/30 bg-primary/10 px-4 py-3 font-mono text-xs tracking-wider text-primary uppercase"
+        class="flex items-center gap-2 rounded border border-primary/30 bg-primary/10 px-4 py-3 font-mono text-xs tracking-wider text-primary lowercase"
       >
         <z-icon zType="repeat" />
         <div>
-          <span class="font-display tracking-wide"
+          <span class="font-display tracking-wide uppercase"
             >{{ resaleAvailable()
             }}{{ resaleAvailableCapped() ? '+' : '' }} Resale Ticket{{
               resaleAvailable() > 1 || resaleAvailableCapped() ? 's' : ''
@@ -54,14 +54,14 @@ export type EventTicketSalesStatus = TicketSalesStatus | null;
             <z-icon zType="circle-alert" class="mt-0.5 h-4 w-4 shrink-0" />
             <div class="min-w-0 flex-1">
               @if (salesEnded()) {
-                <p class="font-mono text-xs tracking-widest uppercase">
+                <p class="font-mono text-xs tracking-widest lowercase">
                   Sales Ended
                 </p>
                 <p class="mt-1 text-sm leading-relaxed text-foreground/75">
                   The organizer stopped ticket sales.
                 </p>
               } @else {
-                <p class="font-mono text-xs tracking-widest uppercase">
+                <p class="font-mono text-xs tracking-widest lowercase">
                   Sold Out
                 </p>
                 <p class="mt-1 text-sm leading-relaxed text-foreground/75">
@@ -109,7 +109,7 @@ export type EventTicketSalesStatus = TicketSalesStatus | null;
             class="flex items-center justify-between gap-3 rounded border border-success/30 bg-success/10 px-4 py-3 text-success"
           >
             <span
-              class="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs tracking-wider uppercase"
+              class="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs tracking-wider lowercase"
             >
               <z-icon zType="bell-ring" />
               You'll be notified when a resale ticket becomes available
@@ -141,7 +141,7 @@ export type EventTicketSalesStatus = TicketSalesStatus | null;
         data-testid="paused-sales-banner"
       >
         <div
-          class="flex items-center gap-2 font-mono text-xs tracking-wider text-foreground uppercase dark:text-warning"
+          class="flex items-center gap-2 font-mono text-xs tracking-wider text-foreground lowercase dark:text-warning"
         >
           <z-icon zType="clock" />
           Ticket Sales Are Paused
@@ -152,7 +152,7 @@ export type EventTicketSalesStatus = TicketSalesStatus | null;
       </div>
     } @else if (ticketSalesStatus() === 'ended') {
       <div
-        class="flex items-center gap-2 rounded border border-destructive/20 bg-destructive/10 px-4 py-3 font-mono text-xs tracking-wider text-destructive-text uppercase"
+        class="flex items-center gap-2 rounded border border-destructive/20 bg-destructive/10 px-4 py-3 font-mono text-xs tracking-wider text-destructive-text lowercase"
       >
         <z-icon zType="circle-alert" />
         Ticket Sales Have Ended

@@ -38,7 +38,7 @@
         </div>
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <div class="font-mono text-xs text-muted-foreground uppercase">
+            <div class="font-mono text-xs text-muted-foreground lowercase">
               Gross
             </div>
             <div class="font-display text-2xl text-foreground">
@@ -49,7 +49,7 @@
             </div>
           </div>
           <div>
-            <div class="font-mono text-xs text-muted-foreground uppercase">
+            <div class="font-mono text-xs text-muted-foreground lowercase">
               Net
             </div>
             <div class="font-display text-2xl text-success">
@@ -64,15 +64,18 @@
           class="space-y-2 rounded-lg border border-border/60 bg-muted/40 p-4 font-mono text-xs text-muted-foreground"
         >
           @if (data().revenue.processingFeeCents > 0) {
-            <div class="flex items-center justify-between">
-              <span>Processing fee (2.9% + $0.30)</span>
+            <div class="flex items-center justify-between gap-3 lowercase">
+              <span
+                >Processing fee
+                <span class="whitespace-nowrap">(2.9% + $0.30)</span></span
+              >
               <span class="text-foreground">{{
                 data().revenue.processingFeeCents / 100
                   | currency: 'USD' : 'symbol' : '1.2-2'
               }}</span>
             </div>
           }
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-3 lowercase">
             <span>Platform fee (2%)</span>
             <span class="text-foreground">{{
               data().revenue.platformFeeCents / 100
@@ -81,7 +84,7 @@
           </div>
           @if (data().revenue.refundedCents > 0) {
             <div
-              class="flex items-center justify-between text-destructive-text"
+              class="flex items-center justify-between text-destructive-text lowercase"
               data-testid="revenue-refunds"
             >
               <span>Refunds</span>
@@ -110,17 +113,17 @@
             >
               <div class="min-w-0 space-y-1">
                 <div
-                  class="truncate text-muted-foreground uppercase"
+                  class="mono-label-tight truncate text-muted-foreground"
                   data-testid="revenue-tier-name"
                   [attr.title]="tier.name"
                 >
                   {{ tier.name }}
                 </div>
-                <div class="text-2xs text-muted-foreground">
+                <div class="text-2xs text-muted-foreground lowercase">
                   Qty {{ tier.quantity }}
                 </div>
               </div>
-              <div class="shrink-0 text-right">
+              <div class="shrink-0 text-right lowercase">
                 <div class="text-foreground">
                   Gross
                   {{
@@ -151,23 +154,23 @@
         <div class="flex items-center gap-2">
           @if (!canControlTicketSales() && ticketSalesUnavailableLabel()) {
             <span
-              class="rounded-full border border-muted-foreground/30 bg-muted/40 px-2 py-0.5 font-mono text-2xs text-muted-foreground uppercase"
+              class="rounded-full border border-muted-foreground/30 bg-muted/40 px-2 py-0.5 font-mono text-2xs text-muted-foreground lowercase"
               data-testid="ticket-sales-unavailable-label"
               >{{ ticketSalesUnavailableLabel() }}</span
             >
           } @else if (ticketSalesStatus() === 'active') {
             <span
-              class="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-2xs text-success uppercase"
+              class="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-2xs text-success lowercase"
               >Active</span
             >
           } @else if (ticketSalesStatus() === 'paused') {
             <span
-              class="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 font-mono text-2xs text-warning uppercase"
+              class="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 font-mono text-2xs text-warning lowercase"
               >Paused</span
             >
           } @else if (ticketSalesStatus() === 'ended') {
             <span
-              class="rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-mono text-2xs text-destructive-text uppercase"
+              class="rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-mono text-2xs text-destructive-text lowercase"
               >Ended</span
             >
           }
@@ -261,7 +264,7 @@
 
   <z-card class="border-border bg-card/80">
     <div class="space-y-4">
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-x-3">
         <p class="mono-label text-xs text-muted-foreground">Sales per day</p>
         <span class="mono-label text-2xs text-muted-foreground"
           >Timezone: {{ platformTimeZone }}</span
@@ -357,32 +360,42 @@
               </div>
               <div class="grid grid-cols-2 gap-x-4 gap-y-2 font-mono text-sm">
                 <div>
-                  <span class="text-xs text-muted-foreground">Min</span>
+                  <span class="text-xs text-muted-foreground lowercase"
+                    >Min</span
+                  >
                   <p class="text-foreground" data-testid="tier-stat-min">
                     {{ tier.min / 100 | currency: 'USD' }}
                   </p>
                 </div>
                 <div>
-                  <span class="text-xs text-muted-foreground">Max</span>
+                  <span class="text-xs text-muted-foreground lowercase"
+                    >Max</span
+                  >
                   <p class="text-foreground" data-testid="tier-stat-max">
                     {{ tier.max / 100 | currency: 'USD' }}
                   </p>
                 </div>
                 <div>
-                  <span class="text-xs text-muted-foreground">Mean</span>
+                  <span class="text-xs text-muted-foreground lowercase"
+                    >Mean</span
+                  >
                   <p class="text-foreground" data-testid="tier-stat-mean">
                     {{ tier.mean / 100 | currency: 'USD' }}
                   </p>
                 </div>
                 <div>
-                  <span class="text-xs text-muted-foreground">Median</span>
+                  <span class="text-xs text-muted-foreground lowercase"
+                    >Median</span
+                  >
                   <p class="text-foreground" data-testid="tier-stat-median">
                     {{ tier.median / 100 | currency: 'USD' }}
                   </p>
                 </div>
               </div>
               <div class="font-mono text-sm">
-                <span class="text-xs text-muted-foreground">Mode</span>
+                <span class="text-xs text-muted-foreground lowercase"
+                  >Mode</span
+                >
                 <p class="text-foreground" data-testid="tier-stat-mode">
                   @for (m of tier.mode; track m; let last = $last) {
                     {{ m / 100 | currency: 'USD' }}
@@ -422,7 +435,7 @@
           data-testid="checkin-pre-event-state"
         >
           <span
-            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           >
             WAITING FOR DOORS
           </span>

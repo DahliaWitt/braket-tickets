@@ -50,7 +50,7 @@ function forceOfflineBannerState(online: boolean): () => void {
 
       <div class="space-y-3 pt-8">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           Network state
         </p>

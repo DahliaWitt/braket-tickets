@@ -14,7 +14,7 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
     <section class="space-y-4 rounded-2xl border border-border bg-card p-6">
       <div class="space-y-1">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           App-proven patterns
         </p>
@@ -72,7 +72,7 @@ class ToastAppFlowsComponent {
     <section class="space-y-4 rounded-2xl border border-border bg-card p-6">
       <div class="space-y-1">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           App-proven detail
         </p>
@@ -108,7 +108,7 @@ class ToastDescriptionComponent {
     <section class="space-y-4 rounded-2xl border border-border bg-card p-6">
       <div class="space-y-1">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           Library reference
         </p>
@@ -148,7 +148,7 @@ class ToastReferenceActionComponent {
     <section class="space-y-4 rounded-2xl border border-border bg-card p-6">
       <div class="space-y-1">
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
         >
           Library reference
         </p>

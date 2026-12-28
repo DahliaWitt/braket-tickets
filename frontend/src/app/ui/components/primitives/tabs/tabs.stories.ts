@@ -24,7 +24,7 @@ const meta: Meta = {
               type="button"
               ngTab
               [value]="tab"
-              class="border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+              class="border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
             >{{ tab }}</button>
           }
         </div>

@@ -13,7 +13,7 @@ import {RouterLink} from '@angular/router';
       >
         <div class="flex min-w-0 items-center gap-3">
           <span
-            class="font-mono text-2xs tracking-widest text-warning uppercase"
+            class="font-mono text-2xs tracking-widest text-warning lowercase"
           >
             ADMIN OVERRIDE
           </span>
@@ -28,7 +28,7 @@ import {RouterLink} from '@angular/router';
         <a
           data-testid="admin-portal-link"
           routerLink="/admin/communities"
-          class="font-mono text-2xs tracking-widest text-warning uppercase transition-colors hover:underline"
+          class="font-mono text-2xs tracking-widest text-warning lowercase transition-colors hover:underline"
         >
           ← ADMIN PORTAL
         </a>
