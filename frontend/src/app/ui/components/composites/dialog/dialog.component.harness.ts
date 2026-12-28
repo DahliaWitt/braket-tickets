@@ -18,7 +18,6 @@ export class BraDialogHarness extends ComponentHarness {
   private readonly closeHeaderButton = this.locatorForOptional(
     '[data-testid="z-close-header-button"]',
   );
-  private readonly body = this.locatorFor('[data-testid="z-body"]');
   private readonly cancelButton = this.locatorForOptional(
     '[data-testid="z-cancel-button"]',
   );
@@ -33,39 +32,6 @@ export class BraDialogHarness extends ComponentHarness {
   /** `default` (centered) or `sheet` (bottom sheet on phones). */
   async getVariant(): Promise<string | null> {
     return (await this.host()).getAttribute('data-variant');
-  }
-
-  /** The sheet variant anchors to the bottom edge below the `sm` breakpoint. */
-  async isBottomAnchoredOnPhones(): Promise<boolean> {
-    const tokens = await this.getHostClassTokens();
-    return (
-      tokens.includes('bottom-0') &&
-      tokens.includes('inset-x-0') &&
-      !tokens.includes('top-[50%]')
-    );
-  }
-
-  private async getHostClassTokens(): Promise<string[]> {
-    const className = (await (await this.host()).getAttribute('class')) ?? '';
-    return className.split(/\s+/);
-  }
-
-  /** The dialog panel must never grow past the viewport. */
-  async hasViewportMaxHeight(): Promise<boolean> {
-    const tokens = await this.getHostClassTokens();
-    if ((await this.getVariant()) === 'sheet') {
-      return (
-        tokens.includes('max-h-[85dvh]') &&
-        tokens.includes('sm:max-h-[calc(100dvh-2rem)]')
-      );
-    }
-    return tokens.includes('max-h-[calc(100dvh-2rem)]');
-  }
-
-  /** The body region scrolls while header/footer stay visible. */
-  async hasScrollableBody(): Promise<boolean> {
-    const className = (await (await this.body()).getAttribute('class')) ?? '';
-    return className.split(/\s+/).includes('overflow-y-auto');
   }
 
   /** Whether everything behind the dialog is hidden from assistive technology. */
