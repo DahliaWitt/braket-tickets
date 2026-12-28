@@ -44,6 +44,17 @@
   font-display: swap;
 }
 
+/* Bold's dots get lost in prices like $20.00, so take them from Black. */
+@font-face {
+  font-family: 'Minimal Mono';
+  src: url('./fonts/Minimal-Mono-Black.woff2') format('woff2');
+  font-weight: 700;
+  ascent-override: 106%;
+  descent-override: 27%;
+  unicode-range: U+2E, U+3A, U+B7, U+2026;
+  font-display: swap;
+}
+
 @theme {
   /* Typography: Font Families */
   --font-display: 'Syne', sans-serif;
@@ -55,9 +66,7 @@
     monospace;
 
   --tracking-mono: -0.125em;
-  --tracking-mono-label: -0.04em;
-  --tracking-mono-tight: -0.07em;
-  --tracking-mono-wide: -0.1em;
+  --tracking-mono-label: -0.1em;
   --mono-stroke: 0.2px;
 
   /* Typography: Extended Text Scale */
@@ -193,9 +202,7 @@
   th:not(.font-normal, .font-medium) {
     --mono-stroke: 0px;
     --tracking-mono: -0.08em;
-    --tracking-mono-label: -0.02em;
-    --tracking-mono-tight: -0.05em;
-    --tracking-mono-wide: -0.06em;
+    --tracking-mono-label: -0.07em;
     -webkit-text-stroke-width: 0;
   }
 
@@ -203,9 +210,7 @@
   .font-medium {
     --mono-stroke: 0.2px;
     --tracking-mono: -0.125em;
-    --tracking-mono-label: -0.04em;
-    --tracking-mono-tight: -0.07em;
-    --tracking-mono-wide: -0.1em;
+    --tracking-mono-label: -0.1em;
   }
 
   /* Keep inherited tracking proportional when a child changes font size. */
@@ -234,16 +239,12 @@
   .mono-label,
   .mono-label-tight {
     --tracking-widest: var(--tracking-mono-label);
-    --tracking-wider: var(--tracking-mono-tight);
-    --tracking-wide: var(--tracking-mono-wide);
+    --tracking-wider: var(--tracking-mono-label);
+    --tracking-wide: var(--tracking-mono-label);
     --tracking-tight: var(--tracking-mono);
     --tracking-tighter: var(--tracking-mono);
     letter-spacing: var(--tracking-mono);
     -webkit-text-stroke-width: var(--mono-stroke);
-  }
-
-  .font-mono.uppercase {
-    letter-spacing: var(--tracking-mono-tight);
   }
 
   /* The page layout sets font-mono, so restore normal spacing, tracking
@@ -327,14 +328,14 @@
 @layer utilities {
   .mono-label {
     font-family: var(--font-mono);
-    text-transform: uppercase;
+    text-transform: lowercase;
     letter-spacing: var(--tracking-mono-label);
   }
 
   .mono-label-tight {
     font-family: var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-mono-tight);
+    text-transform: lowercase;
+    letter-spacing: var(--tracking-mono);
   }
 
   .native-select {

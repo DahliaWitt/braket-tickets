@@ -3,19 +3,19 @@
     <div class="space-y-4">
       <div class="flex items-center justify-between">
         <p
-          class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
         >
           Resale Settings
         </p>
         @if (resaleEnabled()) {
           <span
-            class="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-2xs text-success uppercase"
+            class="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-2xs text-success lowercase"
           >
             Active
           </span>
         } @else {
           <span
-            class="rounded-full border border-border bg-muted px-2 py-0.5 font-mono text-2xs text-muted-foreground uppercase"
+            class="rounded-full border border-border bg-muted px-2 py-0.5 font-mono text-2xs text-muted-foreground lowercase"
           >
             Off
           </span>
@@ -43,7 +43,7 @@
           "
           data-testid="resale-toggle"
         >
-          <span class="font-mono text-sm font-normal text-foreground"
+          <span class="font-mono text-sm font-normal text-foreground lowercase"
             >Enable Resale</span
           >
         </z-switch>
@@ -54,7 +54,10 @@
           <div
             class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
           >
-            <label for="resale-fee" class="font-mono text-sm text-foreground">
+            <label
+              for="resale-fee"
+              class="font-mono text-sm text-foreground lowercase"
+            >
               Resale Fee
             </label>
             <div class="flex items-center gap-1">
@@ -86,12 +89,12 @@
     <div class="space-y-4">
       <div class="flex items-center justify-between">
         <p
-          class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
         >
           Resale Queue
         </p>
         <span
-          class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
           data-testid="resale-queue-count"
         >
           {{ resaleListingCount() }} active
@@ -106,25 +109,25 @@
             <tr>
               <th
                 scope="col"
-                class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Date Listed
               </th>
               <th
                 scope="col"
-                class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Seller
               </th>
               <th
                 scope="col"
-                class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="px-6 py-4 font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Status
               </th>
               <th
                 scope="col"
-                class="px-6 py-4 text-right font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="px-6 py-4 text-right font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Actions
               </th>
@@ -137,7 +140,9 @@
                 data-testid="resale-listing-row"
                 [attr.data-resale-listing-id]="listing._id"
               >
-                <td class="px-6 py-4 font-mono text-sm text-muted-foreground">
+                <td
+                  class="px-6 py-4 font-mono text-sm text-muted-foreground lowercase"
+                >
                   {{ listing._creationTime | date: ADMIN_DATETIME }}
                 </td>
                 <td class="px-6 py-4">
@@ -158,7 +163,7 @@
                 </td>
                 <td class="px-6 py-4">
                   <span
-                    class="rounded border px-2 py-0.5 font-mono text-2xs tracking-widest uppercase"
+                    class="rounded border px-2 py-0.5 font-mono text-2xs tracking-widest lowercase"
                     [class.bg-info/10]="listing.status === 'listed'"
                     [class.text-info-text]="listing.status === 'listed'"
                     [class.border-info/30]="listing.status === 'listed'"
@@ -231,7 +236,7 @@
                   }
                 </div>
                 <span
-                  class="shrink-0 rounded border px-2 py-0.5 font-mono text-2xs tracking-widest uppercase"
+                  class="shrink-0 rounded border px-2 py-0.5 font-mono text-2xs tracking-widest lowercase"
                   [class.bg-info/10]="listing.status === 'listed'"
                   [class.text-info-text]="listing.status === 'listed'"
                   [class.border-info/30]="listing.status === 'listed'"
@@ -252,8 +257,10 @@
                 class="grid grid-cols-2 gap-3 font-mono text-xs text-foreground/80"
               >
                 <div>
-                  <div class="mb-1 text-muted-foreground uppercase">Listed</div>
-                  <div>{{ listing._creationTime | date: ADMIN_DATETIME }}</div>
+                  <div class="mb-1 text-muted-foreground lowercase">Listed</div>
+                  <div class="lowercase">
+                    {{ listing._creationTime | date: ADMIN_DATETIME }}
+                  </div>
                 </div>
               </div>
               @if (
@@ -288,14 +295,14 @@
   <z-card class="border-border bg-card/80">
     <div class="space-y-4">
       <p
-        class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+        class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
       >
         Resale Metrics
       </p>
 
       <div class="grid grid-cols-2 gap-4">
         <div>
-          <div class="font-mono text-xs text-muted-foreground uppercase">
+          <div class="font-mono text-xs text-muted-foreground lowercase">
             Total Resales
           </div>
           <div
@@ -306,7 +313,7 @@
           </div>
         </div>
         <div>
-          <div class="font-mono text-xs text-muted-foreground uppercase">
+          <div class="font-mono text-xs text-muted-foreground lowercase">
             Notification Subs
           </div>
           <div
@@ -321,7 +328,7 @@
       <div
         class="space-y-2 rounded-lg border border-border/60 bg-muted/40 p-4 font-mono text-xs text-muted-foreground"
       >
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between lowercase">
           <span>Seller refunds</span>
           <span class="text-foreground">
             {{
@@ -330,7 +337,7 @@
             }}
           </span>
         </div>
-        <div class="flex items-center justify-between text-success">
+        <div class="flex items-center justify-between text-success lowercase">
           <span>Resale fees collected</span>
           <span>
             {{
@@ -340,7 +347,7 @@
           </span>
         </div>
         <div
-          class="flex items-center justify-between text-destructive-text"
+          class="flex items-center justify-between text-destructive-text lowercase"
           data-testid="resale-lost-processing-fees"
         >
           <span>Lost processing fees</span>

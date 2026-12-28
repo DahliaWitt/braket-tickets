@@ -95,7 +95,7 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
             role="menuitemradio"
             [value]="option.mode"
             [attr.aria-checked]="darkMode.theme() === option.mode"
-            class="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 font-mono text-xs tracking-widest uppercase outline-none focus:bg-primary/10"
+            class="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 font-mono text-xs tracking-widest lowercase outline-none focus:bg-primary/10"
           >
             <z-icon [zType]="option.icon" class="size-4" />
             <span class="grow text-left">{{ option.label }}</span>

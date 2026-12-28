@@ -15,7 +15,7 @@
     <!-- Top row: context label + community switcher -->
     <div class="flex items-center justify-between gap-4">
       <p
-        class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+        class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
       >
         Community Admin
       </p>
@@ -252,7 +252,7 @@
               z-button
               zType="default"
               (click)="openCreateDialog()"
-              class="shrink-0 self-start font-mono text-2xs tracking-widest uppercase md:self-center"
+              class="shrink-0 self-start font-mono text-2xs tracking-widest lowercase md:self-center"
             >
               <z-icon zType="plus" class="mr-2 h-4 w-4" />
               create link
@@ -304,7 +304,7 @@
               zSize="sm"
               data-testid="magic-links-filter-active"
               (click)="linksFilter.set('active')"
-              class="font-mono text-xs tracking-widest uppercase"
+              class="font-mono text-xs tracking-widest lowercase"
             >
               Active
             </button>
@@ -315,7 +315,7 @@
               zSize="sm"
               data-testid="magic-links-filter-past"
               (click)="linksFilter.set('past')"
-              class="font-mono text-xs tracking-widest uppercase"
+              class="font-mono text-xs tracking-widest lowercase"
             >
               Past
               @if (pastLinksCount() > 0) {
@@ -376,7 +376,7 @@
             >
               <table class="w-full border-collapse text-left">
                 <thead
-                  class="bg-muted/50 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                  class="bg-muted/50 font-mono text-xs tracking-widest text-muted-foreground lowercase"
                 >
                   <tr>
                     <th class="border-b border-border p-5 font-medium">
@@ -470,19 +470,19 @@
                           >
                         } @else {
                           <span
-                            class="text-xs text-muted-foreground"
+                            class="text-xs text-muted-foreground lowercase"
                             data-testid="max-unlimited"
                             >/&nbsp;Unlimited</span
                           >
                         }
                       </td>
                       <td
-                        class="p-5 align-middle font-mono text-xs text-muted-foreground"
+                        class="p-5 align-middle font-mono text-xs text-muted-foreground lowercase"
                       >
                         {{ link._creationTime | date: ADMIN_DATE }}
                       </td>
                       <td
-                        class="p-5 align-middle font-mono text-xs text-muted-foreground"
+                        class="p-5 align-middle font-mono text-xs text-muted-foreground lowercase"
                       >
                         @if (link.lastUsedAt) {
                           {{ link.lastUsedAt | date: ADMIN_DATE }}
@@ -491,7 +491,7 @@
                         }
                       </td>
                       <td
-                        class="p-5 align-middle font-mono text-xs text-muted-foreground"
+                        class="p-5 align-middle font-mono text-xs text-muted-foreground lowercase"
                       >
                         @if (link.expiresAt) {
                           {{ link.expiresAt | date: ADMIN_DATE }}
@@ -667,7 +667,7 @@
                           >
                         } @else {
                           <span
-                            class="text-xs text-muted-foreground"
+                            class="text-xs text-muted-foreground lowercase"
                             data-testid="max-unlimited"
                             >/&nbsp;Unlimited</span
                           >
@@ -680,7 +680,9 @@
                       >
                         Created
                       </p>
-                      <p class="font-mono text-sm text-muted-foreground">
+                      <p
+                        class="font-mono text-sm text-muted-foreground lowercase"
+                      >
                         {{ link._creationTime | date: ADMIN_DATE }}
                       </p>
                     </div>
@@ -690,7 +692,9 @@
                       >
                         Last Used
                       </p>
-                      <p class="font-mono text-sm text-muted-foreground">
+                      <p
+                        class="font-mono text-sm text-muted-foreground lowercase"
+                      >
                         @if (link.lastUsedAt) {
                           {{ link.lastUsedAt | date: ADMIN_DATE }}
                         } @else {
@@ -704,7 +708,9 @@
                       >
                         Expires
                       </p>
-                      <p class="font-mono text-sm text-muted-foreground">
+                      <p
+                        class="font-mono text-sm text-muted-foreground lowercase"
+                      >
                         @if (link.expiresAt) {
                           {{ link.expiresAt | date: ADMIN_DATE }}
                         } @else {
@@ -800,7 +806,7 @@
             >
               <table class="w-full border-collapse text-left">
                 <thead
-                  class="bg-muted/50 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                  class="bg-muted/50 font-mono text-xs tracking-widest text-muted-foreground lowercase"
                 >
                   <tr>
                     <th class="border-b border-border p-5 font-medium">
@@ -863,12 +869,12 @@
                         {{ link.redemptionCount }}
                       </td>
                       <td
-                        class="p-5 align-middle font-mono text-xs text-muted-foreground"
+                        class="p-5 align-middle font-mono text-xs text-muted-foreground lowercase"
                       >
                         {{ link._creationTime | date: ADMIN_DATE }}
                       </td>
                       <td
-                        class="p-5 align-middle font-mono text-xs text-muted-foreground"
+                        class="p-5 align-middle font-mono text-xs text-muted-foreground lowercase"
                       >
                         @if (link.lastUsedAt) {
                           {{ link.lastUsedAt | date: ADMIN_DATE }}
@@ -877,7 +883,7 @@
                         }
                       </td>
                       <td
-                        class="p-5 align-middle font-mono text-xs text-muted-foreground"
+                        class="p-5 align-middle font-mono text-xs text-muted-foreground lowercase"
                       >
                         @if (link.expiresAt) {
                           {{ link.expiresAt | date: ADMIN_DATE }}
@@ -886,7 +892,7 @@
                         }
                       </td>
                       <td
-                        class="p-5 align-middle font-mono text-xs text-muted-foreground"
+                        class="p-5 align-middle font-mono text-xs text-muted-foreground lowercase"
                       >
                         {{ link.deletedAt | date: ADMIN_DATE }}
                       </td>
@@ -949,7 +955,9 @@
                       >
                         Created
                       </p>
-                      <p class="font-mono text-sm text-muted-foreground">
+                      <p
+                        class="font-mono text-sm text-muted-foreground lowercase"
+                      >
                         {{ link._creationTime | date: ADMIN_DATE }}
                       </p>
                     </div>
@@ -959,7 +967,9 @@
                       >
                         Deleted
                       </p>
-                      <p class="font-mono text-sm text-muted-foreground">
+                      <p
+                        class="font-mono text-sm text-muted-foreground lowercase"
+                      >
                         {{ link.deletedAt | date: ADMIN_DATE }}
                       </p>
                     </div>
@@ -969,7 +979,9 @@
                       >
                         Last Used
                       </p>
-                      <p class="font-mono text-sm text-muted-foreground">
+                      <p
+                        class="font-mono text-sm text-muted-foreground lowercase"
+                      >
                         @if (link.lastUsedAt) {
                           {{ link.lastUsedAt | date: ADMIN_DATE }}
                         } @else {

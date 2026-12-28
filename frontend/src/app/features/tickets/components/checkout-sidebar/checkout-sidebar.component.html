@@ -29,9 +29,7 @@
         {{ event().title }}
       </p>
       @if (isResalePurchase()) {
-        <span
-          class="font-mono text-2xs tracking-widest text-primary uppercase"
-        >
+        <span class="font-mono text-2xs tracking-widest text-primary lowercase">
           Resale Purchase
         </span>
       }
@@ -90,7 +88,7 @@
             @if (isGuestEmailInvalid()) {
               <p
                 id="guest-sidebar-email-error"
-                class="font-mono text-xs tracking-wide text-destructive-text uppercase"
+                class="font-mono text-xs tracking-wide text-destructive-text lowercase"
                 role="alert"
               >
                 enter a valid email address
@@ -112,7 +110,7 @@
           <div class="flex items-center gap-4">
             <div class="h-px flex-1 bg-border"></div>
             <span
-              class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+              class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
               >or</span
             >
             <div class="h-px flex-1 bg-border"></div>
@@ -171,7 +169,7 @@
                   <a
                     routerLink="/tickets"
                     data-testid="checkout-prior-purchase-link"
-                    class="shrink-0 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                    class="shrink-0 font-mono text-2xs tracking-widest text-secondary-text lowercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
                   >
                     view tickets
                   </a>
@@ -239,7 +237,7 @@
                 class="rounded-lg border border-primary/40 bg-primary/10 p-3 font-sans text-xs leading-relaxed text-primary"
               >
                 <span
-                  class="font-mono text-2xs tracking-wider text-primary uppercase"
+                  class="font-mono text-2xs tracking-wider text-primary lowercase"
                   >Resale:</span
                 >
                 Resale checkout is limited to one ticket per purchase.
@@ -254,7 +252,7 @@
                 class="rounded-lg border border-warning/40 bg-warning/10 p-3 font-sans text-xs leading-relaxed text-foreground dark:text-warning"
               >
                 <span
-                  class="font-mono text-2xs tracking-wider text-warning uppercase"
+                  class="font-mono text-2xs tracking-wider text-warning lowercase"
                   >Notice:</span
                 >
                 {{ maxTicketsNotice() }}
@@ -299,7 +297,7 @@
                       [attr.data-testid]="
                         'checkout-tier-action-' + option.tier.id
                       "
-                      class="inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                      class="inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text lowercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
                     >
                       {{ isGuest() ? 'sign in' : 'apply for vetting' }}
                       <z-icon zType="arrow-right" class="h-3 w-3" />
@@ -347,7 +345,7 @@
                       <p
                         id="checkout-amount-error"
                         data-testid="checkout-amount-error"
-                        class="ml-1 font-mono text-xs tracking-wide text-destructive-text uppercase"
+                        class="ml-1 font-mono text-xs tracking-wide text-destructive-text lowercase"
                       >
                         {{ amountError() }}
                       </p>
@@ -365,7 +363,7 @@
             @if (checkoutLocked()) {
               <div class="rounded-lg border border-info/30 bg-info/10 p-3">
                 <p
-                  class="font-mono text-2xs tracking-widest text-info-text uppercase"
+                  class="font-mono text-2xs tracking-widest text-info-text lowercase"
                 >
                   Reservation locked while checkout is active. To change your
                   tickets, close checkout and start again.
@@ -424,7 +422,7 @@
                 />
                 <div>
                   <p
-                    class="mb-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase"
+                    class="mb-1.5 font-mono text-2xs tracking-widest text-secondary-text lowercase"
                   >
                     vetted community
                   </p>
@@ -435,7 +433,7 @@
                     <a
                       routerLink="/login"
                       [queryParams]="loginQueryParams()"
-                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text lowercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
                       data-testid="checkout-vetting-sign-in"
                     >
                       sign in to get started
@@ -447,7 +445,7 @@
                         '/vetting',
                         event().organizer?.slug ?? event().organizerId,
                       ]"
-                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text lowercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
                       data-testid="checkout-apply-for-vetting"
                     >
                       apply for vetting
@@ -501,7 +499,7 @@
               <p
                 role="alert"
                 data-testid="checkout-amount-invalid-message"
-                class="text-center font-mono text-xs tracking-wide text-destructive-text uppercase"
+                class="text-center font-mono text-xs tracking-wide text-destructive-text lowercase"
               >
                 {{ amountError() }}
               </p>
@@ -570,7 +568,7 @@
           ></div>
         </div>
         <p
-          class="animate-pulse text-center font-mono text-xs tracking-widest text-secondary-text uppercase"
+          class="animate-pulse text-center font-mono text-xs tracking-widest text-secondary-text lowercase"
         >
           {{
             paymentStatus() === 'checking'
@@ -614,7 +612,7 @@
           <z-button
             data-testid="checkout-check-status"
             (click)="checkPaymentStatus.emit()"
-            class="w-full"
+            class="w-full tracking-widest lowercase"
             >CHECK PAYMENT STATUS</z-button
           >
           @if (!isGuest()) {
@@ -622,14 +620,14 @@
               data-testid="checkout-view-tickets"
               routerLink="/tickets"
               zType="outline"
-              class="w-full"
+              class="w-full tracking-widest lowercase"
               >VIEW TICKETS</z-button
             >
           }
           <button
             type="button"
             (click)="closeRequested.emit()"
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
           >
             Close
           </button>
@@ -674,14 +672,14 @@
             <z-button
               data-testid="checkout-view-tickets"
               routerLink="/tickets"
-              class="w-full"
+              class="w-full tracking-widest lowercase"
               >VIEW TICKETS</z-button
             >
           }
           <button
             type="button"
             (click)="closeRequested.emit()"
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
           >
             Close
           </button>
@@ -711,7 +709,7 @@
         <z-button
           data-testid="checkout-retry"
           (click)="retryPayment.emit()"
-          class="mt-8 w-full"
+          class="mt-8 w-full tracking-widest lowercase"
           >TRY AGAIN</z-button
         >
       </div>

@@ -87,7 +87,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 <p class="mono-label text-xs font-bold text-muted-foreground">
                   Camera Off
                 </p>
-                <p class="mt-2 text-2xs text-muted-foreground uppercase">
+                <p class="mt-2 text-2xs text-muted-foreground lowercase">
                   tap the button to start scanning
                 </p>
               </div>
@@ -132,7 +132,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 zSize="lg"
                 (click)="startScanning()"
                 [zDisabled]="!hasCamera() || isStarting()"
-                class="flex-1 py-6 font-mono tracking-widest"
+                class="flex-1 py-6 font-mono tracking-widest lowercase"
               >
                 START SCANNER
               </z-button>
@@ -141,7 +141,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 zType="destructive"
                 zSize="lg"
                 (click)="stopScanning()"
-                class="flex-1 py-6 font-mono tracking-widest"
+                class="flex-1 py-6 font-mono tracking-widest lowercase"
               >
                 STOP SCANNER
               </z-button>
@@ -158,7 +158,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                   : 'Enable scanner sounds'
               "
               (click)="soundToggleRequested.emit()"
-              class="inline-flex min-h-9 items-center gap-2 rounded-full border border-border/70 bg-muted/25 px-3 py-1.5 font-mono text-2xs tracking-widest text-muted-foreground uppercase transition-colors hover:border-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
+              class="inline-flex min-h-9 items-center gap-2 rounded-full border border-border/70 bg-muted/25 px-3 py-1.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase transition-colors hover:border-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -191,7 +191,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 data-testid="enable-sound-button"
                 aria-label="Enable scanner sounds"
                 (click)="soundEnableRequested.emit()"
-                class="inline-flex min-h-9 items-center rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:border-primary/30 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+                class="inline-flex min-h-9 items-center rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:border-primary/30 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
               >
                 Tap for Sound
               </button>
@@ -225,12 +225,12 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 </svg>
                 <div class="space-y-1">
                   <p
-                    class="font-mono text-xs font-bold text-destructive-text uppercase"
+                    class="font-mono text-xs font-bold text-destructive-text lowercase"
                   >
                     {{ cameraError() }}
                   </p>
                   <p
-                    class="text-2xs leading-relaxed text-destructive-text uppercase"
+                    class="text-2xs leading-relaxed text-destructive-text lowercase"
                   >
                     Check browser camera permission, close other apps using the
                     camera, then try again.
@@ -275,11 +275,11 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                       </div>
                       <div>
                         <span
-                          class="block font-mono text-sm font-bold tracking-tighter text-success uppercase"
+                          class="block font-mono text-sm font-bold tracking-tighter text-success lowercase"
                           >VALID</span
                         >
                         <span
-                          class="text-2xs font-bold tracking-widest text-success uppercase"
+                          class="text-2xs font-bold tracking-widest text-success lowercase"
                           >Checked in</span
                         >
                       </div>
@@ -305,11 +305,11 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                       </div>
                       <div>
                         <span
-                          class="block font-mono text-sm font-bold tracking-tighter text-destructive-text uppercase"
+                          class="block font-mono text-sm font-bold tracking-tighter text-destructive-text lowercase"
                           >INVALID</span
                         >
                         <span
-                          class="text-2xs font-bold tracking-widest text-destructive-text uppercase"
+                          class="text-2xs font-bold tracking-widest text-destructive-text lowercase"
                           >Not checked in</span
                         >
                       </div>
@@ -350,7 +350,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                   >
                     <div class="flex flex-col">
                       <span
-                        class="mb-1 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+                        class="mb-1 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                         >Name</span
                       >
                       <span class="truncate font-bold text-foreground">{{
@@ -369,7 +369,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                           >Tier</span
                         >
                         <span
-                          class="truncate font-mono text-xs font-bold text-primary uppercase"
+                          class="truncate font-mono text-xs font-bold text-primary lowercase"
                           data-testid="scan-result-tier"
                           [attr.title]="t.tierName"
                           >{{ t.tierName }}</span
@@ -401,7 +401,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                   >
                     <div class="flex flex-col">
                       <span
-                        class="mb-1 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+                        class="mb-1 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                         >Name</span
                       >
                       <span
@@ -419,7 +419,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                           >Source</span
                         >
                         <span
-                          class="w-fit rounded border border-border/70 bg-background/60 px-2 py-0.5 font-mono text-2xs tracking-widest text-foreground uppercase"
+                          class="w-fit rounded border border-border/70 bg-background/60 px-2 py-0.5 font-mono text-2xs tracking-widest text-foreground lowercase"
                           data-testid="scan-result-imported-source"
                           >{{ m.sourceLabel }}</span
                         >
@@ -430,7 +430,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                           >Ticket Type</span
                         >
                         <span
-                          class="font-mono text-xs font-bold text-primary uppercase"
+                          class="font-mono text-xs font-bold text-primary lowercase"
                           data-testid="scan-result-imported-type"
                           >{{ m.ticketTypeLabel || 'external ticket' }}</span
                         >

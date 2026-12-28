@@ -36,8 +36,9 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
             </h2>
             <p class="text-muted-foreground">
               tickets, set times, door, venue details: that's the organizer's
-              world. <strong>reach out to them directly</strong> and they'll
-              sort you out.
+              world.
+              <strong class="font-mono">reach out to them directly</strong> and
+              they'll sort you out.
             </p>
           </div>
 
@@ -60,7 +61,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
               zSize="lg"
               (click)="openContactDialog()"
               data-testid="email-support-button"
-              class="w-full"
+              class="w-full tracking-widest lowercase"
             >
               EMAIL SUPPORT
             </button>

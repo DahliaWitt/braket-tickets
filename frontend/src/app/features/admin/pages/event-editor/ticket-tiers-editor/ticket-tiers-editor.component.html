@@ -3,7 +3,7 @@
     <div>
       <h3
         id="ticket-tiers-heading"
-        class="flex items-center gap-2 font-mono text-xs tracking-wider text-muted-foreground uppercase"
+        class="flex items-center gap-2 font-mono text-xs tracking-wider text-muted-foreground lowercase"
       >
         <span
           class="inline-block size-2 rounded-full bg-primary"
@@ -23,7 +23,7 @@
       data-testid="ticket-tier-add"
       [zDisabled]="!canAddTier()"
       (click)="addTier()"
-      class="font-mono text-xs tracking-widest uppercase"
+      class="font-mono text-xs tracking-widest lowercase"
     >
       [ add tier ]
     </button>
@@ -83,7 +83,7 @@
             ) {
               <span
                 data-testid="ticket-tier-row-error"
-                class="text-destructive-text uppercase"
+                class="text-destructive-text lowercase"
                 ><span class="sr-only">problem: </span
                 >{{ row.error.message }}</span
               >
@@ -166,7 +166,7 @@
         [attr.aria-label]="'undo deleting ' + removed.label"
         [zDisabled]="!canAddTier()"
         (click)="undoRemove()"
-        class="font-mono text-xs tracking-widest uppercase"
+        class="font-mono text-xs tracking-widest lowercase"
       >
         [ undo ]
       </button>
@@ -194,7 +194,7 @@
   @if (listError(); as message) {
     <p
       data-testid="ticket-tiers-error"
-      class="text-xs text-destructive-text uppercase"
+      class="text-xs text-destructive-text lowercase"
     >
       {{ message }}
     </p>

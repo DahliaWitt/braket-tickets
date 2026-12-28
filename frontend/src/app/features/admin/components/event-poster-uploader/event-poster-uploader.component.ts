@@ -82,7 +82,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
               class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-background/0 text-foreground/0 transition-all duration-150 group-focus-within:bg-background/60 group-focus-within:text-foreground group-hover:bg-background/60 group-hover:text-foreground"
             >
               <z-icon zType="upload-cloud" class="h-6 w-6" />
-              <span class="font-mono text-2xs tracking-widest uppercase"
+              <span class="font-mono text-2xs tracking-widest lowercase"
                 >Change poster</span
               >
             </div>
@@ -104,7 +104,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
             />
             <span
               [class]="
-                'font-mono text-2xs leading-tight tracking-widest uppercase ' +
+                'font-mono text-2xs leading-tight tracking-widest lowercase ' +
                 (isDragOver() ? 'text-primary' : 'text-muted-foreground')
               "
             >
@@ -133,7 +133,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
             class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/80"
           >
             <span
-              class="font-mono text-xs tracking-widest text-foreground uppercase"
+              class="font-mono text-xs tracking-widest text-foreground lowercase"
               >Uploading...</span
             >
             <div
@@ -156,7 +156,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
           type="button"
           data-testid="poster-clear-btn"
           (click)="clearFile(); $event.stopPropagation()"
-          class="min-h-6 shrink-0 font-mono text-xs text-destructive-text uppercase hover:text-destructive-text"
+          class="min-h-6 shrink-0 font-mono text-xs text-destructive-text lowercase hover:text-destructive-text"
           aria-label="Cancel file upload"
         >
           [ cancel ]
@@ -186,14 +186,14 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
         <div class="grow space-y-4">
           <div class="space-y-2">
             <span
-              class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
+              class="block font-mono text-xs tracking-wider text-muted-foreground lowercase"
               data-testid="poster-controls-label"
               >{{ effectivePosterUrl() ? 'Replace Flyer' : 'Add Flyer' }}</span
             >
             <div class="flex items-center gap-4">
               <label
                 for="posterUpload"
-                class="cursor-pointer rounded-sm border border-border bg-muted px-4 py-2 font-mono text-xs tracking-widest text-foreground/80 uppercase transition-colors hover:border-primary/30 hover:bg-accent/10"
+                class="cursor-pointer rounded-sm border border-border bg-muted px-4 py-2 font-mono text-xs tracking-widest text-foreground/80 lowercase transition-colors hover:border-primary/30 hover:bg-accent/10"
               >
                 [ choose file ]
               </label>

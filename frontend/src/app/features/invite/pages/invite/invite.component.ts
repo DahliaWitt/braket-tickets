@@ -64,7 +64,7 @@ const MAXED_LINK_MESSAGE = 'This link has reached its maximum uses.';
           </p>
           <a
             routerLink="/"
-            class="mt-4 inline-flex min-h-11 items-center gap-2 font-mono text-sm tracking-wider text-primary uppercase hover:underline"
+            class="mt-4 inline-flex min-h-11 items-center gap-2 font-mono text-sm tracking-wider text-primary lowercase hover:underline"
           >
             <z-icon zType="arrow-left" class="h-4 w-4" /> Back to Home
           </a>
@@ -107,7 +107,7 @@ const MAXED_LINK_MESSAGE = 'This link has reached its maximum uses.';
               [routerLink]="['/login']"
               [queryParams]="{returnUrl: '/invite/' + token()}"
               z-button
-              class="w-full font-mono text-sm tracking-wider uppercase sm:w-auto"
+              class="w-full font-mono text-sm tracking-wider lowercase sm:w-auto"
             >
               Sign In
             </a>
@@ -117,7 +117,7 @@ const MAXED_LINK_MESSAGE = 'This link has reached its maximum uses.';
               [queryParams]="{signup: 'true', returnUrl: '/invite/' + token()}"
               z-button
               zType="outline"
-              class="w-full font-mono text-sm tracking-wider uppercase sm:w-auto"
+              class="w-full font-mono text-sm tracking-wider lowercase sm:w-auto"
             >
               Create Account
             </a>
@@ -164,7 +164,7 @@ const MAXED_LINK_MESSAGE = 'This link has reached its maximum uses.';
           </p>
           <a
             routerLink="/"
-            class="mt-4 inline-flex min-h-11 items-center gap-2 font-mono text-sm tracking-wider text-primary uppercase hover:underline"
+            class="mt-4 inline-flex min-h-11 items-center gap-2 font-mono text-sm tracking-wider text-primary lowercase hover:underline"
           >
             Go to Home <z-icon zType="arrow-right" class="h-4 w-4" />
           </a>

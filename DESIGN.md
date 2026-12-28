@@ -50,11 +50,13 @@ Exact token values live in `frontend/src/styles.css`.
 
 - **Syne (display and headings).** Geometric with an off-kilter edge. Max weight is 800; `font-black` (900) does not exist for Syne.
 - **Uncut Sans (body).** Neutral and readable so display and monospace carry the character. Keep its default capital Y, which looks like a tall lowercase y. Self-hosted in `frontend/src/fonts/`; the heaviest weight is 700.
-- **Minimal Mono (labels, data, code).** Use Regular for text and Bold for emphasis. Both run at full size.
+- **Minimal Mono (labels, data, code).** Use Regular for text and Bold for emphasis. Both run at full size. Black supplies punctuation only.
 
 ### Monospace signature
 
-Use `font-mono` for body text and data (−125 tracking, with a 0.2px optical stroke on Regular and Bold `. : · …` punctuation). Use `mono-label text-2xs` for small uppercase labels (−40) and `mono-label-tight` when space is tight (−70).
+Set mono labels, dates, statuses, table headers, and buttons in lowercase. Minimal Mono's character is in its lowercase; its capitals look thin next to Syne. Let Syne carry the capitals. Leave full sentences and text people typed in their own case.
+
+Use `font-mono` for body text and data (−125 tracking, with a 0.2px optical stroke on Regular). The `. : · …` glyphs come from one weight heavier. Use `mono-label text-2xs` for small labels, which sets lowercase and slightly looser tracking (−100). Use `mono-label-tight` when space is tight (−125). Elsewhere, add the `lowercase` class.
 
 ## Layout
 

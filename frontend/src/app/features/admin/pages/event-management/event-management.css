@@ -18,13 +18,14 @@
   color: hsl(var(--muted-foreground)) !important;
   font-family: var(--font-mono) !important;
   font-size: 10px !important;
-  text-transform: uppercase !important;
+  text-transform: lowercase !important;
   letter-spacing: var(--tracking-mono-label) !important;
 }
 
 :host ::ng-deep .apexcharts-text {
   fill: hsl(var(--muted-foreground)) !important;
   letter-spacing: var(--tracking-mono) !important;
+  text-transform: lowercase;
   stroke: hsl(var(--muted-foreground));
   stroke-width: var(--mono-stroke);
   paint-order: stroke fill;

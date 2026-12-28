@@ -9,7 +9,7 @@
           zType="arrow-left"
           class="h-4 w-4 transition-transform group-hover:-translate-x-1"
         />
-        <span class="font-mono text-xs tracking-widest uppercase">Back</span>
+        <span class="font-mono text-xs tracking-widest lowercase">Back</span>
       </a>
       <h1
         class="font-display text-2xl font-bold tracking-tight text-foreground uppercase sm:text-3xl lg:text-4xl"
@@ -64,7 +64,7 @@
             <div class="space-y-1">
               <label
                 for="profile-name"
-                class="font-mono text-2xs tracking-widest text-foreground uppercase"
+                class="font-mono text-2xs tracking-widest text-foreground lowercase"
                 >Display Name</label
               >
               <input
@@ -111,14 +111,14 @@
                 type="submit"
                 [zLoading]="profileLoading()"
                 [zDisabled]="profileForm().invalid() || profileLoading()"
-                class="focus-ring transition-smooth w-full font-mono text-2xs"
+                class="focus-ring transition-smooth mono-label w-full text-2xs"
               >
                 SAVE PROFILE
               </button>
               <div role="status" aria-live="polite">
                 @if (profileMessage()) {
                   <p
-                    class="mt-2 font-mono text-2xs tracking-widest text-success uppercase"
+                    class="mt-2 font-mono text-2xs tracking-widest text-success lowercase"
                   >
                     {{ profileMessage() }}
                   </p>
@@ -149,7 +149,7 @@
           <div class="flex flex-1 flex-col space-y-6">
             <div class="space-y-1">
               <p
-                class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+                class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
               >
                 Current Email
               </p>
@@ -167,7 +167,7 @@
                 class="space-y-2 rounded border border-warning/30 bg-warning/10 p-3"
               >
                 <p
-                  class="font-mono text-2xs tracking-widest text-warning uppercase"
+                  class="font-mono text-2xs tracking-widest text-warning lowercase"
                 >
                   PENDING VERIFICATION
                 </p>
@@ -190,7 +190,7 @@
                   [zLoading]="cancelEmailLoading()"
                   [zDisabled]="cancelEmailLoading()"
                   (click)="onCancelEmailChange()"
-                  class="font-mono text-2xs text-destructive-text hover:text-destructive-text"
+                  class="mono-label text-2xs text-destructive-text hover:text-destructive-text"
                 >
                   CANCEL REQUEST
                 </button>
@@ -211,7 +211,7 @@
                 <div class="space-y-1">
                   <label
                     for="new-email"
-                    class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+                    class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
                     >Request New Email</label
                   >
                   <input
@@ -275,14 +275,14 @@
                       emailSameAsCurrent() ||
                       emailLoading()
                     "
-                    class="focus-ring transition-smooth w-full font-mono text-2xs"
+                    class="focus-ring transition-smooth mono-label w-full text-2xs"
                   >
                     REQUEST CHANGE
                   </button>
                   <div role="status" aria-live="polite">
                     @if (emailMessage()) {
                       <p
-                        class="mt-2 font-mono text-2xs tracking-widest text-success uppercase"
+                        class="mt-2 font-mono text-2xs tracking-widest text-success lowercase"
                       >
                         {{ emailMessage() }}
                       </p>
@@ -346,7 +346,7 @@
                         }}</span>
                       </div>
                       <p
-                        class="provider-status-text font-mono text-xs tracking-widest uppercase"
+                        class="provider-status-text font-mono text-xs tracking-widest lowercase"
                         [class.text-success]="
                           providerStatusFor(provider.provider).state ===
                           'linked'
@@ -408,7 +408,7 @@
                           [attr.data-provider-action]="provider.provider"
                           [attr.data-provider-state]="'unavailable'"
                           aria-label="Provider unavailable"
-                          class="font-mono text-2xs"
+                          class="mono-label text-2xs"
                         >
                           UNAVAILABLE
                         </button>
@@ -429,7 +429,7 @@
                           [attr.data-provider-state]="
                             providerStatusFor(provider.provider).state
                           "
-                          class="font-mono text-2xs"
+                          class="mono-label text-2xs"
                         >
                           DISCONNECT
                         </button>
@@ -445,7 +445,7 @@
                           [attr.data-provider-action]="provider.provider"
                           data-provider-action-type="connect"
                           data-provider-state="unlinked"
-                          class="font-mono text-2xs"
+                          class="mono-label text-2xs"
                         >
                           CONNECT
                         </button>
@@ -561,7 +561,7 @@
                 [zDisabled]="
                   f().invalid() || passwordsMismatch() || passwordLoading()
                 "
-                class="focus-ring transition-smooth w-full font-mono text-2xs"
+                class="focus-ring transition-smooth mono-label w-full text-2xs"
                 aria-label="Update password"
               >
                 UPDATE PASSWORD
@@ -656,7 +656,7 @@
                   setPasswordPasswordsMismatch() ||
                   setPasswordLoading()
                 "
-                class="focus-ring transition-smooth w-full font-mono text-2xs"
+                class="focus-ring transition-smooth mono-label w-full text-2xs"
                 aria-label="Set password"
               >
                 SET PASSWORD
@@ -674,7 +674,7 @@
                 @if (setPasswordMessage()) {
                   <p
                     data-testid="set-password-message"
-                    class="mt-2 font-mono text-2xs tracking-widest text-success uppercase"
+                    class="mt-2 font-mono text-2xs tracking-widest text-success lowercase"
                   >
                     {{ setPasswordMessage() }}
                   </p>
@@ -834,7 +834,7 @@
                         "
                       />
                       <span
-                        class="font-mono text-2xs text-muted-foreground uppercase"
+                        class="font-mono text-2xs text-muted-foreground lowercase"
                         [attr.data-testid]="
                           'pref-toggle-label-' + pref.organizerId
                         "

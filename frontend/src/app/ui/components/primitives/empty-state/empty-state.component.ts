@@ -20,7 +20,7 @@ import {
       @if (title()) {
         <p
           data-testid="empty-state-title"
-          class="font-mono tracking-widest text-muted-foreground uppercase"
+          class="font-mono tracking-widest text-muted-foreground lowercase"
         >
           {{ title() }}
         </p>

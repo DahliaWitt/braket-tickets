@@ -400,7 +400,7 @@
                 for="logoUpload"
                 [class.pointer-events-none]="isSaving()"
                 [class.opacity-50]="isSaving()"
-                class="inline-block cursor-pointer rounded-lg border border-border bg-muted px-4 py-2 font-mono text-xs tracking-widest text-foreground/80 uppercase transition-all hover:border-primary/30 hover:bg-accent/10"
+                class="inline-block cursor-pointer rounded-lg border border-border bg-muted px-4 py-2 font-mono text-xs tracking-widest text-foreground/80 lowercase transition-all hover:border-primary/30 hover:bg-accent/10"
               >
                 [ {{ logoFileName() || 'choose file' }} ]
               </label>
@@ -419,7 +419,7 @@
                   data-testid="remove-logo"
                   [disabled]="isSaving()"
                   (click)="removeLogo()"
-                  class="text-left font-mono text-xs tracking-widest text-muted-foreground uppercase transition-colors hover:text-destructive-text disabled:cursor-not-allowed disabled:opacity-50"
+                  class="text-left font-mono text-xs tracking-widest text-muted-foreground lowercase transition-colors hover:text-destructive-text disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Remove Logo
                 </button>

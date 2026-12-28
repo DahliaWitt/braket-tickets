@@ -313,25 +313,25 @@ import type {
                   <tr>
                     <th
                       scope="col"
-                      class="mono-label px-3 py-2 text-left text-2xs text-muted-foreground"
+                      class="mono-label px-3 py-2 text-left text-2xs font-medium text-muted-foreground"
                     >
                       row
                     </th>
                     <th
                       scope="col"
-                      class="mono-label px-3 py-2 text-left text-2xs text-muted-foreground"
+                      class="mono-label px-3 py-2 text-left text-2xs font-medium text-muted-foreground"
                     >
                       name
                     </th>
                     <th
                       scope="col"
-                      class="mono-label px-3 py-2 text-left text-2xs text-muted-foreground"
+                      class="mono-label px-3 py-2 text-left text-2xs font-medium text-muted-foreground"
                     >
                       state
                     </th>
                     <th
                       scope="col"
-                      class="mono-label px-3 py-2 text-left text-2xs text-muted-foreground"
+                      class="mono-label px-3 py-2 text-left text-2xs font-medium text-muted-foreground"
                     >
                       reason
                     </th>

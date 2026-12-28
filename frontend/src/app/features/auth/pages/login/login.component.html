@@ -10,7 +10,7 @@
         <a
           routerLink="/"
           aria-label="Return to home page"
-          class="inline-flex min-h-11 items-center gap-2 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+          class="inline-flex min-h-11 items-center gap-2 font-mono text-xs tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground"
         >
           <z-icon zType="arrow-left" class="h-3 w-3" /> Back
         </a>
@@ -71,7 +71,7 @@
                 zType="outline"
                 (click)="loginWithProvider(provider.provider)"
                 [zDisabled]="loading()"
-                class="w-full border-border/80 font-mono text-xs tracking-widest text-foreground uppercase transition-colors hover:border-primary/40 hover:text-foreground"
+                class="w-full border-border/80 font-mono text-xs tracking-widest text-foreground lowercase transition-colors hover:border-primary/40 hover:text-foreground"
               >
                 @if (provider.provider === 'discord') {
                   <z-icon
@@ -96,9 +96,9 @@
               <div class="absolute inset-0 flex items-center">
                 <span class="w-full border-t border-border"></span>
               </div>
-              <div class="relative flex justify-center text-xs uppercase">
+              <div class="relative flex justify-center text-xs lowercase">
                 <span
-                  class="bg-card px-2 font-mono text-muted-foreground uppercase"
+                  class="bg-card px-2 font-mono text-muted-foreground lowercase"
                   >OR USE EMAIL</span
                 >
               </div>
@@ -156,7 +156,7 @@
                 (click)="enterResetMode()"
                 aria-label="Recover forgotten password"
                 data-testid="forgot-password-btn"
-                class="inline-flex items-center px-0 py-2 font-mono text-2xs tracking-widest text-primary uppercase hover:text-foreground"
+                class="inline-flex items-center px-0 py-2 font-mono text-2xs tracking-widest text-primary lowercase hover:text-foreground"
               >
                 Forgot?
               </button>
@@ -194,7 +194,7 @@
                       loading() ||
                       resendCooldown() > 0
                     "
-                    class="inline-flex min-h-11 items-center font-mono text-2xs tracking-widest text-primary uppercase underline hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    class="inline-flex min-h-11 items-center font-mono text-2xs tracking-widest text-primary lowercase underline hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     @if (resendingVerification()) {
                       Sending...
@@ -243,7 +243,7 @@
                 zType="outline"
                 (click)="loginWithProvider(provider.provider)"
                 [zDisabled]="loading()"
-                class="w-full border-border/80 font-mono text-xs tracking-widest text-foreground uppercase transition-colors hover:border-primary/40 hover:text-foreground"
+                class="w-full border-border/80 font-mono text-xs tracking-widest text-foreground lowercase transition-colors hover:border-primary/40 hover:text-foreground"
               >
                 @if (provider.provider === 'discord') {
                   <z-icon
@@ -268,8 +268,9 @@
               <div class="absolute inset-0 flex items-center">
                 <span class="w-full border-t border-border"></span>
               </div>
-              <div class="relative flex justify-center text-xs uppercase">
-                <span class="bg-card px-2 font-mono text-muted-foreground"
+              <div class="relative flex justify-center text-xs lowercase">
+                <span
+                  class="bg-card px-2 font-mono text-muted-foreground lowercase"
                   >OR CREATE ACCOUNT</span
                 >
               </div>
@@ -452,7 +453,7 @@
                       loading() ||
                       resendCooldown() > 0
                     "
-                    class="inline-flex min-h-11 items-center font-mono text-2xs tracking-widest text-primary uppercase underline hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    class="inline-flex min-h-11 items-center font-mono text-2xs tracking-widest text-primary lowercase underline hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     @if (resendingVerification()) {
                       Sending...
@@ -514,7 +515,7 @@
               type="button"
               zType="outline"
               (click)="exitResetMode()"
-              class="w-full font-mono text-xs tracking-widest uppercase"
+              class="w-full font-mono text-xs tracking-widest lowercase"
             >
               Back to login
             </button>
@@ -586,7 +587,7 @@
                 zType="outline"
                 (click)="exitResetMode()"
                 [zDisabled]="loading()"
-                class="flex-1 font-mono text-xs tracking-widest uppercase"
+                class="flex-1 font-mono text-xs tracking-widest lowercase"
               >
                 Cancel
               </button>

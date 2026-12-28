@@ -1,4 +1,4 @@
-import {DatePipe, UpperCasePipe} from '@angular/common';
+import {DatePipe} from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -42,7 +42,6 @@ type MemberRowAction = 'approved' | 'rejected' | 'revoke';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe,
-    UpperCasePipe,
     ZardButtonComponent,
     ZardCardComponent,
     ZardInputDirective,

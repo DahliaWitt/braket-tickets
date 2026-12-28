@@ -71,7 +71,7 @@ const STORY_ROUTES: Routes = [
       <button
         type="button"
         dashboardActions
-        class="inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-card px-4 font-mono text-xs tracking-widest text-foreground uppercase transition-colors hover:bg-muted"
+        class="inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-card px-4 font-mono text-xs tracking-widest text-foreground lowercase transition-colors hover:bg-muted"
       >
         Refresh view
       </button>
@@ -84,7 +84,7 @@ const STORY_ROUTES: Routes = [
           class="rounded-xl border border-border/50 bg-card/80 p-6 shadow-sm"
         >
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             Communities
           </p>
@@ -104,18 +104,18 @@ const STORY_ROUTES: Routes = [
           class="rounded-xl border border-border/50 bg-card/80 p-6 shadow-sm"
         >
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             Quick actions
           </p>
           <div class="mt-4 flex flex-wrap gap-3">
             <span
-              class="inline-flex items-center rounded-full border border-border bg-muted px-3 py-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              class="inline-flex items-center rounded-full border border-border bg-muted px-3 py-1.5 font-mono text-xs tracking-widest text-muted-foreground lowercase"
             >
               Review reminders
             </span>
             <span
-              class="inline-flex items-center rounded-full border border-border bg-muted px-3 py-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase"
+              class="inline-flex items-center rounded-full border border-border bg-muted px-3 py-1.5 font-mono text-xs tracking-widest text-muted-foreground lowercase"
             >
               Triage communities
             </span>
@@ -156,12 +156,12 @@ class DashboardShellAdminStoryComponent implements OnInit {
       >
         <div class="flex items-center justify-between gap-4">
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             Community Admin
           </p>
           <span
-            class="inline-flex items-center rounded bg-success/10 px-2 py-0.5 font-mono text-2xs tracking-widest text-success uppercase"
+            class="inline-flex items-center rounded bg-success/10 px-2 py-0.5 font-mono text-2xs tracking-widest text-success lowercase"
           >
             Published
           </span>
@@ -198,12 +198,12 @@ class DashboardShellAdminStoryComponent implements OnInit {
         >
           <div class="flex items-center gap-3">
             <p
-              class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+              class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
             >
               Magic Links
             </p>
             <span
-              class="inline-flex items-center rounded bg-warning/10 px-2 py-0.5 font-mono text-2xs tracking-widest text-warning uppercase"
+              class="inline-flex items-center rounded bg-warning/10 px-2 py-0.5 font-mono text-2xs tracking-widest text-warning lowercase"
             >
               Active tab
             </span>
@@ -224,26 +224,26 @@ class DashboardShellAdminStoryComponent implements OnInit {
           class="rounded-xl border border-border/50 bg-card/80 p-6 shadow-sm"
         >
           <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             Header context
           </p>
           <ul class="mt-4 space-y-3 text-sm text-muted-foreground">
             <li class="flex items-center justify-between gap-4">
               <span>Community</span>
-              <span class="font-mono tracking-widest text-foreground uppercase"
+              <span class="font-mono tracking-widest text-foreground lowercase"
                 >Dancefloor</span
               >
             </li>
             <li class="flex items-center justify-between gap-4">
               <span>Status</span>
-              <span class="font-mono tracking-widest text-foreground uppercase"
+              <span class="font-mono tracking-widest text-foreground lowercase"
                 >Published</span
               >
             </li>
             <li class="flex items-center justify-between gap-4">
               <span>Active section</span>
-              <span class="font-mono tracking-widest text-foreground uppercase"
+              <span class="font-mono tracking-widest text-foreground lowercase"
                 >Magic Links</span
               >
             </li>

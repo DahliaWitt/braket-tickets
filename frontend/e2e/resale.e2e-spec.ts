@@ -144,7 +144,7 @@ test.describe('Resale: Buyer Purchase Flow', () => {
       (await buyerTicketsHarness.getTicketCardByEventTitle(eventTitle))!;
     await expect
       .poll(() => buyerTicketCard.getStatusBadgeText(), {timeout: 10000})
-      .toBe('VALID');
+      .toBe('valid');
   });
 
   test('buyer sees notification option on sold-out event with no resale listings', async ({
@@ -316,7 +316,7 @@ test.describe('Resale: Seller Listing Flow', () => {
     // Verify listing status appears (blue "LISTED" badge) via harness
     await expect
       .poll(() => listTicketCard.getStatusBadgeText(), {timeout: 10000})
-      .toBe('LISTED');
+      .toBe('listed');
     // Cancel button should now be visible via harness
     await expect
       .poll(() => listTicketCard.hasCancelListingButton(), {timeout: 10000})
@@ -342,7 +342,7 @@ test.describe('Resale: Seller Listing Flow', () => {
       (await reloadedTicketsHarness.getTicketCardByEventTitle(eventTitle))!;
     await expect
       .poll(() => listedTicketCard.getStatusBadgeText(), {timeout: 10000})
-      .toBe('LISTED');
+      .toBe('listed');
 
     await listedTicketCard.clickCancelListing();
 

@@ -165,7 +165,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
                 [queryParams]="{returnUrl: returnUrl()}"
                 z-button
                 zType="ghost"
-                class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Back to Login
               </a>

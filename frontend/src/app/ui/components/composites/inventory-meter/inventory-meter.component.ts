@@ -36,7 +36,7 @@ import {
       <div class="flex items-start justify-between gap-4">
         <div class="min-w-0">
           <p
-            class="mb-1 font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+            class="mb-1 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
           >
             {{ label() }}
           </p>
@@ -92,7 +92,7 @@ import {
 
       <!-- Below-meter status line: context-dependent copy -->
       <p
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-2xs tracking-widest uppercase"
+        class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-2xs tracking-widest lowercase"
         [attr.data-testid]="testid() + '-status'"
       >
         @if (remainingCount() > 0) {
@@ -122,7 +122,7 @@ import {
            external (imported) entries exist. -->
       @if (externalCount() > 0) {
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase tabular-nums"
+          class="font-mono text-2xs tracking-widest text-muted-foreground lowercase tabular-nums"
           [attr.data-testid]="testid() + '-external'"
         >
           + {{ externalCount() }} external · {{ combinedTotal() }} total
