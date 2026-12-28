@@ -52,7 +52,6 @@ import {ActivatedRoute, Router} from '@angular/router';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
-import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
@@ -81,6 +80,7 @@ import {
   buildRemoveRoleDialogOptions,
   buildStripeEmbeddedComponents,
   COMMUNITY_SLUG_ERROR,
+  NOTIFICATION_MODE_OPTIONS,
   type CommunityProfileFormValue,
   DebounceTimer,
   getMatchedOrganizer,
@@ -124,7 +124,6 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
     ZardButtonComponent,
     ZardIconComponent,
     ZardSelectComponent,
-    ZardSelectItemComponent,
     ZardSwitchComponent,
     ZardInputDirective,
     ZardTooltipDirective,
@@ -391,7 +390,8 @@ export class CommunityAdminSettingsComponent {
   protected readonly notifDigestHour = signal<number>(9);
   protected readonly notifSaving = this.saveNotificationPrefMutation.isLoading;
 
-  protected readonly digestHourOptions = computed(buildDigestHourOptions);
+  protected readonly notifModeOptions = NOTIFICATION_MODE_OPTIONS;
+  protected readonly digestHourOptions = buildDigestHourOptions();
 
   // Platform organizer state (root admin only)
   readonly isRootAdmin = computed(() => this.auth.userRole() === 'root_admin');
@@ -809,12 +809,12 @@ export class CommunityAdminSettingsComponent {
     }
   }
 
-  protected onNotifModeChange(value: string | string[]): void {
+  protected onNotifModeChange(value: string): void {
     const mode = parseNotificationMode(value);
     if (mode !== null) this.notifMode.set(mode);
   }
 
-  protected onDigestHourChange(value: string | string[]): void {
+  protected onDigestHourChange(value: string): void {
     const hour = parseDigestHour(value);
     if (hour !== null) this.notifDigestHour.set(hour);
   }

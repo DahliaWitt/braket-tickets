@@ -1309,7 +1309,7 @@ describe('CommunityAdminSettingsComponent', () => {
       );
 
       // Short text hides the options input, so its leftovers cannot block.
-      await harness.selectQuestionTypeByValue(0, 'text');
+      await harness.selectQuestionType(0, 'Short Text');
       await fixture.whenStable();
       expect(await harness.getQuestionProblems()).toEqual([]);
       expect(await harness.isSaveVettingDisabled()).toBe(false);
@@ -1378,7 +1378,7 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // Change question type — previously this created a new object via spread,
       // stripping Signal Forms identity tracking → orphan error
-      await harness.selectQuestionTypeByValue(0, 'select');
+      await harness.selectQuestionType(0, 'Dropdown');
       await fixture.whenStable();
 
       // Question should still be rendered and type updated

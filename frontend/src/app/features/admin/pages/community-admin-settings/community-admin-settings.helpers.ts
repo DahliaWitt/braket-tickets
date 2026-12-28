@@ -160,7 +160,13 @@ export function isProfileDirty(
   );
 }
 
-export function buildDigestHourOptions(): {utcHour: number; label: string}[] {
+export const NOTIFICATION_MODE_OPTIONS = [
+  {value: 'off', label: 'Off'},
+  {value: 'all', label: 'All (immediate)'},
+  {value: 'digest', label: 'Daily digest'},
+] as const;
+
+export function buildDigestHourOptions(): {value: string; label: string}[] {
   return Array.from({length: 24}, (_, i) => {
     const date = new Date();
     date.setUTCHours(i, 0, 0, 0);
@@ -168,7 +174,7 @@ export function buildDigestHourOptions(): {utcHour: number; label: string}[] {
       hour: 'numeric',
       minute: '2-digit',
     });
-    return {utcHour: i, label: localHour};
+    return {value: i.toString(), label: localHour};
   });
 }
 
@@ -490,15 +496,14 @@ export function getOrganizerStatus<T extends string>(
 }
 
 export function parseNotificationMode(
-  value: string | string[],
+  value: string,
 ): 'off' | 'all' | 'digest' | null {
   return value === 'off' || value === 'all' || value === 'digest'
     ? value
     : null;
 }
 
-export function parseDigestHour(value: string | string[]): number | null {
-  if (typeof value !== 'string') return null;
+export function parseDigestHour(value: string): number | null {
   const hour = Number(value);
   return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : null;
 }
