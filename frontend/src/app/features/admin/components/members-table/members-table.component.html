@@ -32,12 +32,14 @@
     <select
       aria-label="Trusted community"
       data-testid="trusted-community-select"
-      [value]="activeTrustedOrganizerId() ?? ''"
       (change)="onTrustedOrganizerChange($event)"
       class="h-9 rounded-sm border border-border bg-card px-3 font-mono text-xs text-foreground"
     >
       @for (link of outgoingTrustLinks(); track link.trustedOrganizerId) {
-        <option [value]="link.trustedOrganizerId">
+        <option
+          [value]="link.trustedOrganizerId"
+          [selected]="link.trustedOrganizerId === activeTrustedOrganizerId()"
+        >
           {{ link.trustedOrganizerName }}
         </option>
       }
