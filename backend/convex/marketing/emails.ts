@@ -319,11 +319,8 @@ export const reEnableAll = mutation({
   returns: v.null(),
   handler: async (ctx) => {
     const user = await requireUser(ctx);
-    const updatedAt = Date.now();
-
     await reEnableAllMarketingPreferencesForUser(ctx.db, {
       userId: user._id,
-      updatedAt,
     });
     if (user.globalMarketingOptOut === true) {
       await ctx.db.patch('users', user._id, {globalMarketingOptOut: false});
