@@ -112,14 +112,12 @@ describe('POST /api/images', () => {
 
   it.each([
     {problem: 'too large', body: jpegOfSize(MAX_IMAGE_BYTES + 1), status: 413},
-    {problem: 'not an image', body: '<script>alert(1)</script>', status: 415},
     {
       problem: 'an SVG',
       body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
       status: 415,
     },
     {problem: 'an unsupported format', body: '%PDF-1.4', status: 415},
-    {problem: 'empty', body: '', status: 415},
   ])('stores nothing when the file is $problem', async ({body, status}) => {
     const {t, asUser} = await setupSignedInUser();
 

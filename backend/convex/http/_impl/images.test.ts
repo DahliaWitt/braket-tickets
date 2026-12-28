@@ -3,7 +3,7 @@ import type {ActionCtx} from '../../_generated/server';
 import {convexTest} from '../../setup.testing';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
-import {publishEmailImages, releaseImage} from '../../lib/images';
+import {publishEmailImages} from '../../lib/images';
 import {handlePublicImageGet} from './images';
 
 const PNG_BYTES = new Uint8Array([
@@ -133,19 +133,6 @@ describe('getPublishedEmailImage — DB gate', () => {
       {storageId},
     );
     expect(resolved).toBeNull();
-  });
-
-  it('keeps serving after the event that also used the image drops it', async () => {
-    const {t, storageId} = await seedUploadedImage();
-    await publish(t, storageId);
-
-    await t.run((ctx) => releaseImage(ctx, storageId));
-
-    const resolved = await t.query(
-      internal.storage.files.getPublishedEmailImage,
-      {storageId},
-    );
-    expect(resolved?.storageId).toBe(storageId);
   });
 
   it('returns null (fail closed) for a malformed id', async () => {

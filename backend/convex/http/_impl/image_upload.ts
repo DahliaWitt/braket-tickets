@@ -4,6 +4,7 @@ import {
   type ImageMimeType,
   isImageMimeType,
   MAX_IMAGE_BYTES,
+  SIGN_IN_TO_UPLOAD_MESSAGE,
   UNSUPPORTED_IMAGE_TYPE_MESSAGE,
 } from '@shared/images';
 import {internal} from '../../_generated/api';
@@ -63,7 +64,7 @@ export function createImageUploadHandlers(config: HttpEnvironmentConfig): {
         {},
       );
       if (userId === null) {
-        return reject(401, ErrorMessages.UNAUTHENTICATED);
+        return reject(401, SIGN_IN_TO_UPLOAD_MESSAGE);
       }
 
       const {ok} = await rateLimiter.limit(ctx, 'uploadImage', {key: userId});
@@ -86,7 +87,8 @@ export function createImageUploadHandlers(config: HttpEnvironmentConfig): {
         return reject(415, UNSUPPORTED_IMAGE_TYPE_MESSAGE);
       }
 
-      // Stored from here because a mutation would run out of time on a large file.
+      // Not stored in a mutation: a 10MB file takes about 1 second there, which
+      // is the time limit.
       const storageId = await ctx.storage.store(
         new Blob([bytes], {type: mimeType}),
       );
@@ -94,7 +96,8 @@ export function createImageUploadHandlers(config: HttpEnvironmentConfig): {
         storageId,
         uploaderUserId: userId,
       });
-      // A preview for the upload form. It is a temporary link, so never save it.
+      // A preview for the upload form. Anyone with this link can open the file, so
+      // save the storage id instead.
       const url = await ctx.storage.getUrl(storageId);
       return Response.json({storageId, url}, {headers});
     },

@@ -6,16 +6,22 @@ import {
 } from '@angular/common/http';
 import {inject, Injectable} from '@angular/core';
 import type {Id} from '@convex/_generated/dataModel';
-import {IMAGE_TOO_LARGE_MESSAGE, MAX_IMAGE_BYTES} from '@shared/images';
+import {
+  IMAGE_TOO_LARGE_MESSAGE,
+  MAX_IMAGE_BYTES,
+  SIGN_IN_TO_UPLOAD_MESSAGE,
+} from '@shared/images';
 import {isRecord} from '@shared/type-guards';
 import {injectConvex} from 'convex-angular';
 import {filter, firstValueFrom, fromEvent, map, merge, NEVER, tap} from 'rxjs';
 import {environment} from '../../../../environments/environment';
 
+const UPLOAD_FAILED = 'Failed to upload file. Please try again.';
+
 export interface UploadedImage {
   /** Save this one. */
   storageId: Id<'_storage'>;
-  /** A temporary link for previews. */
+  /** For previews only. Anyone with this link can open the file. */
   url: string;
 }
 
@@ -52,11 +58,11 @@ export class ImageUploadService {
     }
     const auth = this.convex.getAuth();
     if (!auth) {
-      throw new ImageUploadError('Sign in again to upload images.');
+      throw new ImageUploadError(SIGN_IN_TO_UPLOAD_MESSAGE);
     }
 
     const uploaded = this.http
-      .post<UploadedImage>(`${environment.convexSiteUrl}/api/images`, file, {
+      .post<unknown>(`${environment.convexSiteUrl}/api/images`, file, {
         headers: {Authorization: `Bearer ${auth.token}`},
         observe: 'events',
         reportUploadProgress: true,
@@ -68,7 +74,10 @@ export class ImageUploadService {
           }
         }),
         filter((event) => event.type === HttpEventType.Response),
-        map((response) => response.body as UploadedImage),
+        map(({body}) => {
+          if (!isUploadedImage(body)) throw new ImageUploadError(UPLOAD_FAILED);
+          return body;
+        }),
       );
     const aborted = signal
       ? fromEvent(signal, 'abort').pipe(
@@ -91,5 +100,13 @@ export class ImageUploadService {
 function toUploadErrorMessage({error}: HttpErrorResponse): string {
   return isRecord(error) && typeof error['error'] === 'string'
     ? error['error']
-    : 'Failed to upload file. Please try again.';
+    : UPLOAD_FAILED;
+}
+
+function isUploadedImage(body: unknown): body is UploadedImage {
+  return (
+    isRecord(body) &&
+    typeof body['storageId'] === 'string' &&
+    typeof body['url'] === 'string'
+  );
 }
