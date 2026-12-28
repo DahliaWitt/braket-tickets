@@ -6,8 +6,9 @@
  * batch fetching documents by ID.
  */
 
-import type { Doc, Id, TableNames } from '../_generated/dataModel';
-import type { QueryCtx } from '../_generated/server';
+import {getAll} from 'convex-helpers/server/relationships';
+import type {Doc, Id, TableNames} from '../_generated/dataModel';
+import type {QueryCtx} from '../_generated/server';
 
 /**
  * Batch fetches documents by their IDs, returning a Map for O(1) lookup.
@@ -28,14 +29,12 @@ import type { QueryCtx } from '../_generated/server';
  * ```
  */
 export async function batchGetDocuments<T extends TableNames>(
-  ctx: { db: QueryCtx['db'] },
+  ctx: {db: QueryCtx['db']},
   table: T,
   ids: Iterable<Id<T>>,
 ): Promise<Map<Id<T>, Doc<T>>> {
   const uniqueIds = [...new Set(ids)];
-  const documents = await Promise.all(
-    uniqueIds.map((id) => ctx.db.get(table, id)),
-  );
+  const documents = await getAll(ctx.db, table, uniqueIds);
 
   const docMap = new Map<Id<T>, Doc<T>>();
   for (let i = 0; i < uniqueIds.length; i++) {
@@ -56,7 +55,7 @@ export async function batchGetDocuments<T extends TableNames>(
  * @returns Map from user ID to user document
  */
 export async function batchGetUsers(
-  ctx: { db: QueryCtx['db'] },
+  ctx: {db: QueryCtx['db']},
   userIds: Iterable<Id<'users'>>,
 ): Promise<Map<Id<'users'>, Doc<'users'>>> {
   return batchGetDocuments(ctx, 'users', userIds);
