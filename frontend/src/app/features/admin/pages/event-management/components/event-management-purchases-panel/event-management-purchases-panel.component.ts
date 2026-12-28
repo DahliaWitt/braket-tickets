@@ -298,8 +298,11 @@ export class EventManagementPurchasesPanelComponent {
     const validTicketCount = purchase.tickets.filter(
       (ticket) => ticket.status === 'valid',
     ).length;
-    return Math.round(
-      (validTicketCount / purchase.tickets.length) * purchase.amount,
+    return Math.min(
+      Math.round(
+        (validTicketCount / purchase.tickets.length) * purchase.amount,
+      ),
+      this.getRemainingRefundableCents(purchase),
     );
   }
 
@@ -458,7 +461,10 @@ export class EventManagementPurchasesPanelComponent {
 
     const perTicketAmount =
       purchase.quantity > 0
-        ? Math.round(purchase.amount / purchase.quantity)
+        ? Math.min(
+            Math.round(purchase.amount / purchase.quantity),
+            this.getRemainingRefundableCents(purchase),
+          )
         : 0;
     const isFree = perTicketAmount === 0;
     const amount = formatUsdCentsFixed(perTicketAmount);
