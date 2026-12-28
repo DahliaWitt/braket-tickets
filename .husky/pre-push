@@ -45,7 +45,4 @@ branch=$(git rev-parse --abbrev-ref HEAD)
 if [ "$branch" = "develop" ]; then
   echo "🚀 Running validation with affected E2E for 'develop'..."
   VALIDATE_BASE_SHA="$push_remote_sha" ./scripts/validate.sh all
-else
-  echo "⚡ Running FAST validation (typecheck only) for '$branch'..."
-  VALIDATE_BASE_SHA="$push_remote_sha" ./scripts/validate.sh fast
 fi

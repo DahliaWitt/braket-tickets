@@ -56,7 +56,6 @@ export const eventWithPosterUrlValidator = v.object({
   ...canonicalEventFields,
   posterUrl: v.union(v.string(), v.null()),
   isSoldOut: v.optional(v.boolean()),
-  soldCount: v.optional(v.number()),
 });
 
 export const adminEventListItemValidator = v.object({
@@ -83,7 +82,6 @@ export const eventGetDetailValidator = v.object({
     }),
     v.null(),
   ),
-  guestCount: v.number(),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
 });

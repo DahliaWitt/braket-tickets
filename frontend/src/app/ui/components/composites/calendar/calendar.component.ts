@@ -13,7 +13,6 @@ import {BrnCalendar, BrnCalendarImports} from '@spartan-ng/brain/calendar';
 
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
-import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 
 const MONTHS = [
@@ -43,7 +42,6 @@ const MONTHS = [
     ZardButtonComponent,
     ZardIconComponent,
     ZardSelectComponent,
-    ZardSelectItemComponent,
   ],
   template: `
     <div
@@ -72,30 +70,16 @@ const MONTHS = [
         <div class="flex items-center space-x-2 max-sm:[&_button]:px-2">
           <z-select
             zAriaLabel="Select month"
-            [zValue]="month().toString()"
-            [zLabel]="months[month()]"
-            (zSelectionChange)="showMonth(year(), +$event)"
-          >
-            @for (name of months; track name) {
-              <z-select-item
-                [zValue]="$index.toString()"
-                [zDisabled]="!canShowMonth($index)"
-                >{{ name }}</z-select-item
-              >
-            }
-          </z-select>
+            [value]="month().toString()"
+            [zOptions]="monthOptions()"
+            (valueChange)="showMonth(year(), +$event)"
+          />
           <z-select
             zAriaLabel="Select year"
-            [zValue]="year().toString()"
-            [zLabel]="year().toString()"
-            (zSelectionChange)="showMonth(+$event, month())"
-          >
-            @for (option of years(); track option) {
-              <z-select-item [zValue]="option.toString()">{{
-                option
-              }}</z-select-item>
-            }
-          </z-select>
+            [value]="year().toString()"
+            [zOptions]="yearOptions()"
+            (valueChange)="showMonth(+$event, month())"
+          />
         </div>
         <button
           type="button"
@@ -182,11 +166,21 @@ export class BraCalendarComponent {
   protected readonly year = computed(() =>
     this.calendar().focusedDate().getFullYear(),
   );
-  protected readonly years = computed(() => {
+  protected readonly monthOptions = computed(() =>
+    MONTHS.map((label, index) => ({
+      value: index.toString(),
+      label,
+      disabled: !this.canShowMonth(index),
+    })),
+  );
+  protected readonly yearOptions = computed(() => {
     const thisYear = new Date().getFullYear();
     const first = this.minDate()?.getFullYear() ?? thisYear - 10;
     const last = this.maxDate()?.getFullYear() ?? thisYear + 10;
-    return Array.from({length: last - first + 1}, (_, i) => first + i);
+    return Array.from({length: last - first + 1}, (_, i) => {
+      const year = (first + i).toString();
+      return {value: year, label: year};
+    });
   });
 
   constructor() {

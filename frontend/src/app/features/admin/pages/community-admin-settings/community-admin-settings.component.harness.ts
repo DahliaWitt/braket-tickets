@@ -413,8 +413,8 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     return (await this._vettingEditor()).getQuestionTypeText(index);
   }
 
-  async selectQuestionTypeByValue(index: number, value: string): Promise<void> {
-    await (await this._vettingEditor()).selectQuestionTypeByValue(index, value);
+  async selectQuestionType(index: number, label: string): Promise<void> {
+    await (await this._vettingEditor()).selectQuestionType(index, label);
   }
 
   async toggleQuestionRequired(index: number): Promise<void> {
@@ -673,13 +673,20 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
 
   async getNotificationModeSelect(): Promise<ZardSelectComponentHarness> {
     return this.locatorFor(
-      ZardSelectComponentHarness.with({testId: 'notif-mode-select'}),
+      ZardSelectComponentHarness.with({
+        selector: '[data-testid="notif-mode-select"]',
+      }),
     )();
   }
 
   async selectNotifMode(mode: 'off' | 'all' | 'digest'): Promise<void> {
     const select = await this.getNotificationModeSelect();
-    await select.selectOptionByValue(mode);
+    const labels = {
+      off: 'Off',
+      all: 'All (immediate)',
+      digest: 'Daily digest',
+    };
+    await select.selectOption(labels[mode]);
   }
 
   async getSelectedNotifMode(): Promise<string> {

@@ -132,7 +132,7 @@ jobs:
             if [ -n "${EVENT_BEFORE}" ] && [ "${EVENT_BEFORE}" != '0000000000000000000000000000000000000000' ]; then
               git diff --name-only "${EVENT_BEFORE}" "${DEPLOY_REF}" > "${changed_file_list}"
             else
-              git show --name-only --format='' "${DEPLOY_REF}" > "${changed_file_list}"
+              git diff --name-only "${DEPLOY_REF}^1" "${DEPLOY_REF}" > "${changed_file_list}"
             fi
 
             while IFS= read -r path; do

@@ -32,6 +32,8 @@ Jump to:
 
 ## Restore the local environment
 
+In a fresh worktree, Husky's [post-checkout hook](../../.husky/post-checkout) runs `pnpm install` once at the root. That install covers `frontend` through the [pnpm workspace](../../pnpm-workspace.yaml). If `node_modules` is still missing, run `pnpm install` at the worktree root.
+
 Run these in order and stop as soon as the issue is resolved:
 
 ```bash
@@ -130,7 +132,9 @@ Do not manually set `CONVEX_URL` in Doppler just to make local E2E seeding work.
 
 ## Run the smallest failing local check
 
-Use the smallest failing check:
+The [pre-commit hook](../../.husky/pre-commit) runs `./scripts/validate.sh fast` on staged changes. On a feature branch, the [pre-push hook](../../.husky/pre-push) skips validation even if you have files staged. When you push commits with `develop` checked out, the hook runs `./scripts/validate.sh all` for core checks and affected E2E tests.
+
+To check a feature branch before pushing, run the smallest check that covers your change.
 
 ```bash
 pnpm test:frontend

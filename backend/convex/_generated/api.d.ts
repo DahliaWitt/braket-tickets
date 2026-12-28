@@ -706,7 +706,6 @@ export declare const api: {
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -1702,7 +1701,6 @@ export declare const api: {
           date: string;
           description?: string;
           endDate?: string;
-          guestCount: number;
           inventoryId?: Id<"event_inventory">;
           isPlatformOrganizer: boolean;
           lastCheckInAt?: number | null;
@@ -1905,7 +1903,6 @@ export declare const api: {
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -1957,7 +1954,6 @@ export declare const api: {
             posterUrl: string | null;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            soldCount?: number;
             status: "draft" | "published" | "cancelled";
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
@@ -2009,7 +2005,6 @@ export declare const api: {
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -4509,7 +4504,6 @@ export declare const internal: {
           location?: string;
           organizerId?: Id<"organizers"> | null;
           posterUrl: string | null;
-          soldCount: number;
           soldOutTierIds?: Array<string>;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{

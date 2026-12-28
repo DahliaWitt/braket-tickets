@@ -412,20 +412,15 @@ export class EventEditorComponent implements HasUnsavedChanges {
     if (this.justSaved()) return false;
     const current = this.eventModel();
     const pristine = this.pristineModel();
+    const fields = Object.keys(pristine) as (keyof EventFormModel)[];
     return (
-      current.title !== pristine.title ||
-      current.location !== pristine.location ||
-      current.description !== pristine.description ||
-      current.time !== pristine.time ||
-      current.totalTickets !== pristine.totalTickets ||
       this.ticketTiersChanged() ||
-      current.maxTicketsPerUser !== pristine.maxTicketsPerUser ||
-      current.organizerId !== pristine.organizerId ||
-      current.visibility !== pristine.visibility ||
       this.hasPosterChange() ||
-      isDateDirty(current.date, pristine.date) ||
-      current.endTime !== pristine.endTime ||
-      isDateDirty(current.endDate, pristine.endDate)
+      fields.some((field) =>
+        field === 'date' || field === 'endDate'
+          ? isDateDirty(current[field], pristine[field])
+          : current[field] !== pristine[field],
+      )
     );
   });
 
