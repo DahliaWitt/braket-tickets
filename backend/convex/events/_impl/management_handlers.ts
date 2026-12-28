@@ -39,6 +39,10 @@ import {
   isUnresolvedCheckoutSessionOrder,
   UNRESOLVED_CHECKOUT_SESSION_STATES,
 } from '../../lib/validators/ticketing';
+import {
+  isOpenRefundRequest,
+  listOrderRefundRequests,
+} from '../../lib/payments/refund_requests';
 import {ensureTicketTierCounts} from '../../lib/orders/inventory_reconciliation';
 import {loadTicketTierStats} from '../../lib/events/ticket_tier_stats';
 
@@ -127,6 +131,14 @@ async function deleteReleasedOrdersForEvent(
       throwInvalidState(
         'Cannot delete event while Stripe checkout sessions are still unresolved',
       );
+    }
+
+    const refundRequests = await listOrderRefundRequests(db, order._id);
+    if (refundRequests.some(isOpenRefundRequest)) {
+      throwInvalidState('Cannot delete event while a refund is still unpaid');
+    }
+    for (const request of refundRequests) {
+      await db.delete('refund_requests', request._id);
     }
 
     const financialEvents = await db

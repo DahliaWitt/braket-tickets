@@ -64,6 +64,7 @@ function buildInput(overrides: {
     event: {resaleFeePct: overrides.resaleFeePct ?? 4.2},
     sellerOrder: overrides.sellerOrder,
     sellerFinancial: overrides.sellerFinancial,
+    sellerOpenRefundCents: 0,
     sellerTicketShareCents: 2500,
   };
 }

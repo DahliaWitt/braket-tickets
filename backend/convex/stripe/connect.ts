@@ -97,6 +97,7 @@ export const getSettlementDataForAccount = internalQuery({
       }),
     ),
     inflightSubmittedCents: v.number(),
+    hasOpenRefunds: v.boolean(),
   }),
   handler: async (ctx, args) => {
     return await getSettlementDataForAccountImpl(ctx, args);

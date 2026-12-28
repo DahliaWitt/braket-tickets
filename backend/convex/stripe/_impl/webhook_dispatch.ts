@@ -8,7 +8,6 @@ import {logger} from '../../lib/logger';
 import {mapStripeDisputeStatus, summarizeStripeError} from '../../lib/stripe';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {throwAppError} from '../../lib/errors';
-import {REFUND_TICKETS_METADATA_KEY} from '../../lib/payments/refunds';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. See node_modules/@convex-dev/eslint-plugin no-import-use-node.js (checks target, not importer).
 import {
   extractOrderIdFromCheckoutSession,
@@ -16,11 +15,9 @@ import {
   retrieveChargeIdForPaymentIntent,
 } from '../../lib/stripe_node';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that.
-import {
-  extractBalanceTransactionLedgerFields,
-  recordPaymentCaptured,
-  resolveExpandedBalanceTransaction,
-} from './settlement';
+import {recordPaymentCaptured} from './settlement';
+// eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that.
+import {syncOrderRefundsFromStripe} from './refunds';
 import type {WebhookFailureReason} from './webhook_claims';
 
 /**
@@ -613,9 +610,12 @@ async function handleChargeDisputeClosed(
   return {orderId: order._id};
 }
 
-async function handleChargeRefunded(
+async function handleRefundEvent(
   ctx: WebhookActionCtx,
-  event: Stripe.ChargeRefundedEvent,
+  event:
+    | Stripe.ChargeRefundedEvent
+    | Stripe.RefundUpdatedEvent
+    | Stripe.RefundFailedEvent,
   stripe: Stripe,
   /**
    * Connected account id from the Connect webhook. Refund balance
@@ -623,13 +623,11 @@ async function handleChargeRefunded(
    */
   connectedAccountId?: string,
 ): Promise<HandlerResult> {
-  const charge = event.data.object;
+  const {payment_intent: paymentIntent} = event.data.object;
   const piId =
-    typeof charge.payment_intent === 'string'
-      ? charge.payment_intent
-      : charge.payment_intent?.id;
+    typeof paymentIntent === 'string' ? paymentIntent : paymentIntent?.id;
   if (!piId) {
-    logger.warn('stripe', 'charge.refunded missing payment_intent');
+    logger.warn('stripe', `${event.type} missing payment_intent`);
     return {nonActionable: 'order_not_found'};
   }
 
@@ -638,66 +636,21 @@ async function handleChargeRefunded(
     {stripePaymentIntentId: piId},
   );
   if (!order) {
-    logger.warn('stripe', 'charge.refunded: no matching order for PI', {
+    logger.warn('stripe', `${event.type}: no matching order for PI`, {
       piId,
     });
     return {nonActionable: 'order_not_found'};
   }
 
-  // The event only says that the charge has a new refund, not which one.
-  // Payloads dropped `charge.refunds` in API version 2022-11-15, so read the
-  // refunds from the API.
-  const refunds = await stripe.refunds.list(
-    {
-      charge: charge.id,
-      limit: 100,
-      expand: ['data.balance_transaction'],
-    },
-    connectedAccountId ? {stripeAccount: connectedAccountId} : undefined,
-  );
-  if (refunds.data.length === 0) {
-    logger.warn('stripe', 'charge.refunded missing refund object', {
-      chargeId: charge.id,
-    });
-    throw new Error('Charge refund event is missing refund details');
-  }
-
-  const liveRefunds = refunds.data.filter(
-    (refund) => refund.status !== 'failed' && refund.status !== 'canceled',
-  );
-  const readyRefunds = liveRefunds.flatMap((refund) => {
-    const balanceTransaction = resolveExpandedBalanceTransaction(
-      refund.balance_transaction,
-    );
-    if (!balanceTransaction) {
-      logger.warn('stripe', 'refund missing balance_transaction', {
-        stripeRefundId: refund.id,
-      });
-      return [];
-    }
-    const {processorFeeCents, platformFeeCents, connectedAccountNetCents} =
-      extractBalanceTransactionLedgerFields(balanceTransaction);
-    return [
-      {
-        stripeRefundId: refund.id,
-        amountCents: refund.amount,
-        preferredTicketIds:
-          refund.metadata?.[REFUND_TICKETS_METADATA_KEY]?.split(',') ?? [],
-        processorFeeCents,
-        platformFeeCents,
-        connectedAccountNetCents,
-      },
-    ];
+  // Events can arrive late or out of order, and a charge event does not say which
+  // refund changed, so read every refund as it is now.
+  const {isMissingBalance} = await syncOrderRefundsFromStripe(ctx, stripe, {
+    _id: order._id,
+    connectedAccountId,
+    stripePaymentIntentId: piId,
   });
-
-  await ctx.runMutation(internal.orders.core.applyChargeRefunds, {
-    orderId: order._id,
-    // Stripe lists the newest refund first.
-    refunds: readyRefunds.reverse(),
-  });
-
   // Ask for a retry only after recording the refunds that are ready.
-  if (readyRefunds.length < liveRefunds.length) {
+  if (isMissingBalance) {
     throw new Error('Refund balance transaction is not available yet');
   }
   return {orderId: order._id};
@@ -995,8 +948,10 @@ export async function dispatchStripeEvent(
       return;
 
     case 'charge.refunded':
+    case 'refund.updated':
+    case 'refund.failed':
       await withClaim(ctx, event, () =>
-        handleChargeRefunded(ctx, event, stripe, connectedAccountId),
+        handleRefundEvent(ctx, event, stripe, connectedAccountId),
       );
       return;
 

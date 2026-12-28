@@ -12,6 +12,12 @@ import {
 export const REFUND_TICKETS_METADATA_KEY = 'braketTicketIds';
 
 /**
+ * Stripe refund metadata key for the `refund_requests` row that asked for it.
+ * Links the two when Stripe's answer never reached us.
+ */
+export const REFUND_REQUEST_METADATA_KEY = 'braketRefundRequestId';
+
+/**
  * Stripe rejects metadata values over 500 characters, and Convex ids can be 37
  * long. Orders have no fixed size limit, so a longer list is cut: the webhook
  * then picks the remaining tickets itself.

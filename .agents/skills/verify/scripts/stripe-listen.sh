@@ -22,7 +22,8 @@ done
 # ones handled in backend/convex/stripe/_impl/webhook_dispatch.ts.
 events=account.updated,checkout.session.completed,checkout.session.expired
 events=$events,payment_intent.succeeded,payment_intent.payment_failed
-events=$events,charge.refunded,charge.dispute.created,charge.dispute.closed
+events=$events,charge.refunded,refund.updated,refund.failed
+events=$events,charge.dispute.created,charge.dispute.closed
 events=$events,charge.dispute.updated,charge.dispute.funds_withdrawn
 events=$events,charge.dispute.funds_reinstated,payout.paid,payout.failed
 events=$events,balance.available,person.updated,capability.updated

@@ -185,6 +185,8 @@ const purchaseObject = v.object({
     v.object({
       id: v.id('tickets'),
       status: ticketStatusValidator,
+      /** Set while a refund for this ticket is unpaid. */
+      refundState: v.optional(literals('pending', 'failed')),
       tier: ticketTierIdValidator,
       tierName: v.string(),
     }),

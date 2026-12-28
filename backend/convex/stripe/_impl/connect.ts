@@ -13,6 +13,7 @@ import {formatEmailUsdCents} from '../../lib/email/format_usd';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {payoutSentTemplate} from '../../email/templates';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
+import {hasOpenRefundsOnAccount} from '../../lib/payments/refund_requests';
 import {isOrganizerPayoutReady} from '../../lib/stripe_connect_state';
 import {computeEventSettlements} from './payouts';
 import {eventEndInstantMs} from '@shared/event-time';
@@ -238,6 +239,7 @@ export async function getSettlementDataForAccountImpl(
       financialEvents: [],
       confirmedAllocations: [],
       inflightSubmittedCents: 0,
+      hasOpenRefunds: false,
     };
   }
 
@@ -366,6 +368,10 @@ export async function getSettlementDataForAccountImpl(
       amountCents: a.amountCents,
     })),
     inflightSubmittedCents,
+    hasOpenRefunds: await hasOpenRefundsOnAccount(
+      ctx.db,
+      args.stripeConnectedAccountId,
+    ),
   };
 }
 

@@ -70,7 +70,7 @@ When unsure whether a change is material, treat it as refund-request eligible an
 5. Export or list completed paid orders for the event from the event management purchases panel.
 6. For each completed paid order, use **Force Refund All** unless a narrower refund is legally reviewed and documented.
 7. Verify each order has `order_financial_events.kind = "payment_refunded"` and tickets are marked `refunded`.
-8. Check Stripe Dashboard for failed or pending refunds.
+8. Check the purchases panel for **refund pending** or **refund failed**. Neither has paid the buyer yet. Follow [Resolve an unpaid refund](./payments.md#resolve-an-unpaid-refund).
 9. Update the private support record with each order ID, Stripe refund ID if visible, processing timestamp, and any failure.
 
 Open checkout orders are released by the event cancellation path; they should not be charged. If Stripe later reports a paid Checkout Session after release, follow [Handle a late success after expiry](./payments.md#handle-a-late-success-after-expiry).
@@ -100,10 +100,10 @@ For Third-Party Events, refunds run through Stripe Connect against the original 
 
 Before closing a refund case:
 
-1. Confirm Stripe accepted each refund.
+1. Confirm Stripe paid each refund. Accepted is not enough: a `pending` refund has not reached the buyer.
 2. Confirm `order_financial_events` has the refund ledger row.
 3. Check whether the event has already paid out. If it has, review the connected account balance and refund impact in Stripe.
-4. If Stripe reports insufficient balance, restricted account status, a dispute, or a failed refund, keep the case open and follow [Resolve a failed refund](./payments.md#resolve-a-failed-refund).
+4. If Stripe reports insufficient balance, restricted account status, a dispute, or a failed refund, keep the case open and follow [Resolve an unpaid refund](./payments.md#resolve-an-unpaid-refund).
 
 ## What Not To Do
 

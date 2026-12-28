@@ -4220,7 +4220,7 @@ describe('orders', () => {
     }
   });
 
-  it('single-ticket refund query rejects tickets for impossible order quantity', async () => {
+  it('refuses to refund a ticket on an order with an impossible quantity', async () => {
     const t = convexTest();
     const userId = await createUser(
       t,
@@ -4255,15 +4255,15 @@ describe('orders', () => {
       quantity: 0,
     });
 
-    const refundInfo = await t.run(async (ctx) =>
-      ctx.runQuery(internal.payments.refunds.calculateSingleTicketRefund, {
-        ticketId: tickets[0]!._id,
+    await expect(
+      t.mutation(internal.orders.refund_requests.openAdminRefund, {
+        orderId: order.orderId,
+        scope: {kind: 'ticket', ticketId: tickets[0]!._id},
+        requestedBy: userId,
       }),
-    );
-
-    expect(refundInfo.canRefund).toBe(false);
-    expect(refundInfo.refundAmount).toBe(0);
-    expect(refundInfo.reason).toBe('Order has no refundable tickets');
+    ).rejects.toThrow('order cannot be refunded');
+    const ticket = await t.run((ctx) => ctx.db.get('tickets', tickets[0]!._id));
+    expect(ticket?.status).toBe('valid');
   });
 
   it('admin refunds fail closed when processor identifiers are missing', async () => {

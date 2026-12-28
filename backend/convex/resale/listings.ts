@@ -1,5 +1,6 @@
 import {v} from 'convex/values';
-import type {DataModel} from '../_generated/dataModel';
+import {vResult} from '@convex-dev/workpool';
+import type {Id} from '../_generated/dataModel';
 import {
   internalAction,
   internalMutation,
@@ -17,6 +18,7 @@ import {
 import {rateLimiter} from '../lib/rate_limits';
 import {findEventTicketTier} from '../lib/events/ticket_tiers';
 import {isTierResalePayable} from '../lib/payments/pricing';
+import {isTicketAwaitingRefund} from '../lib/payments/refund_requests';
 import {getGroupedResaleListingsByEvent} from '../lib/resale/read_models';
 import {
   assertValidListingTransition,
@@ -31,16 +33,13 @@ import {
   unsubscribeFromResaleNotificationsState,
 } from '../lib/resale/notifications';
 import {
-  handleSellerRefundCompletionState,
-  processSellerRefundState,
-  reconcileCompletedSellerRefundState,
+  ensureSellerRefundRequestState,
   retryFailedSellerRefundState,
 } from '../lib/resale/settlement';
 import {
   resaleListingListValidator,
   resaleListingsByEventValidator,
 } from '../lib/resale/validators';
-import {stripePool} from '../lib/resilience';
 import {
   throwConflict,
   throwForbidden,
@@ -82,6 +81,8 @@ export const listTicketForResale = mutation({
       throwForbidden('You can only list your own tickets');
     if (!isValidTicketStatus(ticket.status))
       throwInvalidState('Only valid tickets can be listed for resale');
+    if (await isTicketAwaitingRefund(ctx.db, ticket))
+      throwInvalidState('This ticket is being refunded');
 
     const event = await loadEventOrThrow(ctx, ticket.eventId);
     if (!event.resaleEnabled)
@@ -229,16 +230,10 @@ export const getMyResaleListingsBatch = query({
   },
 });
 
-const sellerRefundResultValidator = v.object({
-  stripeRefundId: v.string(),
-  processorFeeCents: v.optional(v.number()),
-  platformFeeCents: v.optional(v.number()),
-  connectedAccountNetCents: v.optional(v.number()),
-});
-
 /**
- * Process a seller refund via Stripe.
- * Durable order/listing state changes happen in the workpool completion mutation.
+ * Compatibility for seller refunds queued before `refund_requests` existed.
+ * Their workpool jobs still call this by name with these arguments. New
+ * refunds queue `stripe/actions:submitRefundRequest` directly.
  *
  * @internal
  */
@@ -252,73 +247,71 @@ export const processSellerRefund = internalAction({
     lostProcessingFeeCents: v.number(),
     idempotencyKey: v.string(),
   },
-  returns: sellerRefundResultValidator,
-  handler: async (ctx, args) => await processSellerRefundState(ctx, args),
-});
-
-const sellerRefundWorkContextValidator = v.object({
-  sellerOrderId: v.id('ticket_orders'),
-  sellerOrderStripePaymentIntentId: v.optional(v.string()),
-  listingId: v.id('resale_listings'),
-  eventId: v.id('events'),
-  refundAmountCents: v.number(),
-  lostProcessingFeeCents: v.number(),
-  idempotencyKey: v.string(),
-  retryCount: v.number(),
-});
-
-/**
- * Durable completion handler for seller refund work items.
- *
- * Marks the seller order refunded only after processor confirmation and
- * re-enqueues failed work with backoff instead of silently stopping.
- *
- * @internal
- */
-export const onSellerRefundComplete = stripePool.defineOnComplete<
-  DataModel,
-  typeof sellerRefundWorkContextValidator,
-  typeof sellerRefundResultValidator
->({
-  context: sellerRefundWorkContextValidator,
-  returnValue: sellerRefundResultValidator,
-  handler: async (ctx, args) => {
-    await handleSellerRefundCompletionState(ctx, args);
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => {
+    const requestId: Id<'refund_requests'> = await ctx.runMutation(
+      internal.resale.listings.ensureSellerRefundRequest,
+      {
+        sellerOrderId: args.sellerOrderId,
+        listingId: args.listingId,
+        refundAmountCents: args.refundAmountCents,
+        lostProcessingFeeCents: args.lostProcessingFeeCents,
+      },
+    );
+    await ctx.runAction(internal.stripe.actions.submitRefundRequest, {
+      requestId,
+    });
+    return null;
   },
 });
 
+export const ensureSellerRefundRequest = internalMutation({
+  args: {
+    sellerOrderId: v.id('ticket_orders'),
+    listingId: v.id('resale_listings'),
+    refundAmountCents: v.number(),
+    lostProcessingFeeCents: v.number(),
+  },
+  returns: v.id('refund_requests'),
+  handler: ensureSellerRefundRequestState,
+});
+
 /**
- * Operator recovery mutation: re-enqueues a completed resale listing whose
- * seller refund moved to `failed` after retries were exhausted. Reuses the
- * original deterministic Stripe idempotency key so Stripe cannot double-refund.
+ * Compatibility, as above. Nothing to do: the refund request holds the result,
+ * and its sweep retries work that failed.
  *
- * @internal - Run by operators after reconciling Stripe refund state
+ * @internal
+ */
+export const onSellerRefundComplete = internalMutation({
+  args: {
+    workId: v.string(),
+    context: v.object({
+      sellerOrderId: v.id('ticket_orders'),
+      sellerOrderStripePaymentIntentId: v.optional(v.string()),
+      listingId: v.id('resale_listings'),
+      eventId: v.id('events'),
+      refundAmountCents: v.number(),
+      lostProcessingFeeCents: v.number(),
+      idempotencyKey: v.string(),
+      retryCount: v.number(),
+    }),
+    result: vResult,
+  },
+  returns: v.null(),
+  handler: () => null,
+});
+
+/**
+ * Operator tool: pays the seller of a sold listing whose refund failed. It
+ * checks Stripe first, so a refund that did go through is not repeated.
+ *
+ * @internal
  */
 export const retryFailedSellerRefund = internalMutation({
   args: {listingId: v.id('resale_listings')},
   returns: v.null(),
   handler: async (ctx, args) =>
     await retryFailedSellerRefundState(ctx, {listingId: args.listingId}),
-});
-
-/**
- * Operator reconciliation mutation: records an already-issued Stripe refund
- * against the seller's order ledger and marks a `failed` resale listing's
- * `sellerRefundState` as `completed` without calling Stripe.
- *
- * @internal - Run by operators when Stripe confirms the refund already settled
- */
-export const reconcileCompletedSellerRefund = internalMutation({
-  args: {
-    listingId: v.id('resale_listings'),
-    stripeRefundId: v.string(),
-    processorFeeCents: v.optional(v.number()),
-    platformFeeCents: v.optional(v.number()),
-    connectedAccountNetCents: v.optional(v.number()),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) =>
-    await reconcileCompletedSellerRefundState(ctx, args),
 });
 
 /**

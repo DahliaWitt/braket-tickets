@@ -50,7 +50,6 @@ import {
   prepareStripeOrderSettlementHandler,
   completeReleasedOrderHandler,
   settlePaidOrderFromStripeHandler,
-  markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
   applyExternalRefundHandler,
   applyChargeRefundsHandler,
@@ -303,6 +302,7 @@ const stripeOrderSettlementResultValidator = v.object({
   completedAt: v.optional(v.number()),
   releasedAt: v.optional(v.number()),
   outcome: literals('completed', 'refund_required', 'already_refunded'),
+  refundRequestId: v.optional(v.id('refund_requests')),
   eventId: v.optional(v.id('events')),
   refundedAmountCents: v.optional(v.number()),
   stripePaymentIntentId: v.optional(v.string()),
@@ -341,20 +341,6 @@ export const settlePaidOrderFromStripe = internalAction({
   handler: settlePaidOrderFromStripeHandler,
 });
 
-export const markLateInvalidRefunded = internalMutation({
-  args: {
-    orderId: v.id('ticket_orders'),
-    stripeRefundId: v.string(),
-    stripeEventId: v.optional(v.string()),
-    refundedAmountCents: v.number(),
-    processorFeeCents: v.optional(v.number()),
-    platformFeeCents: v.optional(v.number()),
-    connectedAccountNetCents: v.optional(v.number()),
-  },
-  returns: v.null(),
-  handler: markLateInvalidRefundedHandler,
-});
-
 export const recordFinancialEvent = internalMutation({
   args: {
     orderId: v.id('ticket_orders'),
@@ -387,9 +373,10 @@ export const applyChargeRefunds = internalMutation({
         amountCents: v.number(),
         // Stripe metadata, which anyone with access to the refund can edit.
         preferredTicketIds: v.array(v.string()),
-        processorFeeCents: v.number(),
-        platformFeeCents: v.number(),
-        connectedAccountNetCents: v.number(),
+        processorFeeCents: v.optional(v.number()),
+        platformFeeCents: v.optional(v.number()),
+        connectedAccountNetCents: v.optional(v.number()),
+        alreadyApplied: v.optional(v.boolean()),
       }),
     ),
   },

@@ -10,7 +10,6 @@ import {
   withTicketTierCountDelta,
 } from '../lib/orders/inventory';
 import {calculateTicketTierCounts} from '../lib/orders/inventory_reconciliation';
-import {getSingleTicketRefundInfo} from '../lib/payments/refund_queries';
 
 const EARLY = 'tier_early';
 const GENERAL = 'tier_general';
@@ -1596,14 +1595,13 @@ describe('resale holds when the organizer resumes primary sales', () => {
       status: 'pending',
     });
 
-    const refundInfo = await t.run((ctx) =>
-      getSingleTicketRefundInfo(ctx, ticketId),
-    );
-    expect(refundInfo).toEqual({
-      canRefund: false,
-      refundAmount: 0,
-      reason: 'Ticket has a resale checkout in progress',
-    });
+    await expect(
+      t.mutation(internal.orders.refund_requests.openAdminRefund, {
+        orderId: sellerOrderId,
+        scope: {kind: 'ticket', ticketId},
+        requestedBy: sellerId,
+      }),
+    ).rejects.toThrow('Ticket has a resale checkout in progress');
   });
 
   it('cancels listed resale listings when an external refund settles', async () => {
@@ -1746,7 +1744,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
     expect(fullEvent?.soldOutTierIds).not.toContain(GENERAL);
   });
 
-  it('atomically cancels listed listings before Stripe refund and releases concurrent pending buyer orders on applyExternalRefund', async () => {
+  it('takes a ticket off resale when its refund starts, and releases a pending buyer order on applyExternalRefund', async () => {
     const t = convexTest();
     const {eventId} = await seedTieredEvent(t, {
       resaleEnabled: true,
@@ -1785,16 +1783,24 @@ describe('resale holds when the organizer resumes primary sales', () => {
       status: 'listed',
     });
 
-    // _prepareTicketsForRefund cancels `listed` rows before Stripe call.
-    await t.mutation(internal.payments.refunds._prepareTicketsForRefund, {
-      ticketIds: [ticketId],
-    });
+    const adminId = await createUser(t, 'Coord Refund Admin');
+    const startRefund = () =>
+      t.mutation(internal.orders.refund_requests.openAdminRefund, {
+        orderId,
+        scope: {kind: 'ticket', ticketId},
+        requestedBy: adminId,
+      });
+    const {requestId} = await startRefund();
     expect(
       (await t.run((ctx) => ctx.db.get('resale_listings', listedId)))?.status,
     ).toBe('cancelled');
 
-    // A buyer starts a resale checkout before the external refund webhook
-    // arrives. Resale opens only once the event is sold out.
+    // Stripe refuses that refund, so the ticket can go back on sale. A buyer
+    // starts a resale checkout before an external refund webhook arrives. Resale opens only once the event is sold out.
+    await t.mutation(internal.orders.refund_requests.recordRejected, {
+      requestId: requestId!,
+      reason: 'charge_disputed',
+    });
     const pendingListingId = await t.mutation(
       api.testing.resale.seedResaleListing,
       {ticketId, eventId, sellerId, status: 'listed'},
@@ -1814,12 +1820,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
         totalAmount: 1500,
       });
 
-    // _prepareTicketsForRefund rejects while a pending listing exists.
-    await expect(
-      t.mutation(internal.payments.refunds._prepareTicketsForRefund, {
-        ticketIds: [ticketId],
-      }),
-    ).rejects.toThrow('resale checkout in progress');
+    await expect(startRefund()).rejects.toThrow('resale checkout in progress');
 
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,

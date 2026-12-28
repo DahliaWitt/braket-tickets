@@ -374,9 +374,9 @@ describe('EventManagement', () => {
     summaryPending = false;
     activeSubscriptions = [];
     adminEventsServiceMock = {
-      refundPayment: vi.fn().mockResolvedValue(true),
-      forceRefundAll: vi.fn().mockResolvedValue(true),
-      refundTicket: vi.fn().mockResolvedValue(true),
+      refundPayment: vi.fn().mockResolvedValue('succeeded'),
+      forceRefundAll: vi.fn().mockResolvedValue('succeeded'),
+      refundTicket: vi.fn().mockResolvedValue('succeeded'),
       getTicketPdf: vi
         .fn()
         .mockResolvedValue('data:application/pdf;base64,abc123'),

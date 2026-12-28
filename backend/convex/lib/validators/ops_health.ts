@@ -17,6 +17,7 @@ export const OPS_INVARIANT_NAMES = [
   'stripe_webhook_failed',
   'stripe_webhook_stuck_pending',
   'order_stuck_open',
+  'refund_unresolved',
   'refund_confirmation_exhausted',
   'email_delivery_failures',
   'checkout_needs_review',

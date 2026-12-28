@@ -35,6 +35,15 @@ export const WEBHOOK_PENDING_ALERT_AGE_MS = 60 * MINUTE_MS;
  */
 export const OPEN_ORDER_STUCK_GRACE_MS = 15 * MINUTE_MS;
 
+/** A queued refund is retried every 15 minutes, so an hour means it is stuck. */
+export const REFUND_QUEUED_ALERT_AGE_MS = 60 * MINUTE_MS;
+
+/**
+ * Stripe lets a refund wait 45 days for money. Braket promises buyers 30, so
+ * someone has to look long before either runs out.
+ */
+export const REFUND_PENDING_ALERT_AGE_MS = 3 * 24 * 60 * MINUTE_MS;
+
 export const EMAIL_FAILURE_WINDOW_MS = 60 * MINUTE_MS;
 
 /** Non-bulk delivery failures in the last hour that count as a breach. */
@@ -78,6 +87,7 @@ const RUNBOOKS: Record<OpsInvariantName, string> = {
   checkout_needs_review:
     'docs/runbooks/payments.md#review-an-unconfirmed-checkout',
   order_stuck_open: 'docs/runbooks/payments.md#release-a-stuck-open-order',
+  refund_unresolved: 'docs/runbooks/payments.md#resolve-an-unpaid-refund',
   refund_confirmation_exhausted:
     'docs/runbooks/payments.md#buyer-refund-confirmation-email',
   email_delivery_failures:
@@ -141,6 +151,24 @@ async function checkStuckOpenOrders(db: Db, now: number) {
   return breach('order_stuck_open', stuckCount, INVARIANT_SCAN_CAP);
 }
 
+async function checkUnresolvedRefunds(db: Db, now: number) {
+  let matches = 0;
+  for (const [status, minAgeMs] of [
+    ['failed', 0],
+    ['queued', REFUND_QUEUED_ALERT_AGE_MS],
+    ['pending', REFUND_PENDING_ALERT_AGE_MS],
+  ] as const) {
+    const rows = await db
+      .query('refund_requests')
+      .withIndex('by_status_and_statusChangedAt', (q) =>
+        q.eq('status', status).lte('statusChangedAt', now - minAgeMs),
+      )
+      .take(INVARIANT_SCAN_CAP + 1);
+    matches += rows.length;
+  }
+  return breach('refund_unresolved', matches, INVARIANT_SCAN_CAP);
+}
+
 async function checkExhaustedRefundConfirmations(db: Db) {
   const rows = await db
     .query('refundConfirmationRetries')
@@ -194,6 +222,7 @@ const CHECKS: Record<
       .take(INVARIANT_SCAN_CAP + 1);
     return breach('checkout_needs_review', rows.length, INVARIANT_SCAN_CAP);
   },
+  refund_unresolved: checkUnresolvedRefunds,
   refund_confirmation_exhausted: checkExhaustedRefundConfirmations,
   email_delivery_failures: checkEmailDeliveryFailures,
 };

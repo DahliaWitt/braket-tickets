@@ -6,7 +6,6 @@ import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {logger} from '../../lib/logger';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
-import {handleSellerRefundCompletionState} from '../../lib/resale/settlement';
 import {convexTest} from '../../setup.testing';
 
 type DispatchCtx = Parameters<typeof dispatchStripeEvent>[0];
@@ -707,35 +706,53 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     );
 
     expect(stripe.refunds.list).toHaveBeenCalledWith(
-      expect.objectContaining({
-        charge: CHARGE_ID,
-        expand: ['data.balance_transaction'],
-      }),
+      expect.objectContaining({payment_intent: PAYMENT_INTENT_ID}),
       {stripeAccount: ACCOUNT_ID},
     );
     expect(await refundRows()).toEqual([['re_1_goodwill', 1000, -1000]]);
     expect(await ticketStatuses()).toEqual(['valid', 'valid', 'valid']);
 
-    // $10 + $15 + $25 covers two $25 tickets. The failed and canceled refunds
-    // returned no money. The last two deliveries are a redelivery and a second
-    // event.
-    setRefunds(
-      stripeRefund('re_4_pending', 2500, {
-        status: 'pending',
-        balance_transaction: {
-          amount: -2500,
-          net: -2380,
-          fee_details: [
-            {type: 'stripe_fee', amount: -20},
-            {type: 'application_fee', amount: -100},
-          ],
-        },
-      }),
+    // $10 + $15 covers one $25 ticket. The failed and canceled refunds returned
+    // no money, and the pending one has not yet.
+    const slowRefund = {
+      balance_transaction: {
+        amount: -2500,
+        net: -2380,
+        fee_details: [
+          {type: 'stripe_fee', amount: -20},
+          {type: 'application_fee', amount: -100},
+        ],
+      },
+    };
+    const olderRefunds = [
       stripeRefund('re_3_failed', 2500, {status: 'failed'}),
       stripeRefund('re_3_canceled', 2500, {status: 'canceled'}),
       stripeRefund('re_2_partial', 1500),
       goodwill,
+    ];
+    setRefunds(
+      stripeRefund('re_4_slow', 2500, {...slowRefund, status: 'pending'}),
+      ...olderRefunds,
     );
+    await dispatchStripeEvent(
+      ctx,
+      chargeRefundedEvent('evt_pending', 5000),
+      stripe,
+      ACCOUNT_ID,
+    );
+    expect(await refundRows()).toEqual([
+      ['re_1_goodwill', 1000, -1000],
+      ['re_2_partial', 1500, -1500],
+    ]);
+    expect((await ticketStatuses()).sort()).toEqual([
+      'refunded',
+      'valid',
+      'valid',
+    ]);
+
+    // Once it is paid, the total covers a second ticket. The last two deliveries
+    // are a redelivery and a second event.
+    setRefunds(stripeRefund('re_4_slow', 2500, slowRefund), ...olderRefunds);
     for (const eventId of ['evt_later', 'evt_later', 'evt_overlapping']) {
       await dispatchStripeEvent(
         ctx,
@@ -747,7 +764,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       expect(await refundRows()).toEqual([
         ['re_1_goodwill', 1000, -1000],
         ['re_2_partial', 1500, -1500],
-        ['re_4_pending', 2500, -2380],
+        ['re_4_slow', 2500, -2380],
       ]);
       expect((await ticketStatuses()).sort()).toEqual([
         'refunded',
@@ -757,17 +774,17 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     }
     expect(await readRefundEvents()).toContainEqual(
       expect.objectContaining({
-        stripeRefundId: 're_4_pending',
+        stripeRefundId: 're_4_slow',
         processorFeeCents: -20,
         platformFeeCents: -100,
       }),
     );
 
-    // The pending refund is canceled in the Dashboard and issued again. Its
-    // ledger row stays, but the buyer gets two tickets' money back, not three.
+    // That refund fails after it was paid, and is issued again. The buyer gets
+    // two tickets' money back, not three, and the third ticket stays valid.
     setRefunds(
       stripeRefund('re_5_again', 2500),
-      stripeRefund('re_4_pending', 2500, {status: 'canceled'}),
+      stripeRefund('re_4_slow', 2500, {status: 'failed'}),
       stripeRefund('re_2_partial', 1500),
       goodwill,
     );
@@ -1029,20 +1046,27 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       listingId: Id<'resale_listings'>,
       stripeRefundId: string,
     ) =>
-      t.run(async (testCtx) =>
-        handleSellerRefundCompletionState(testCtx, {
-          context: {
-            sellerOrderId: orderId,
-            listingId,
-            eventId,
-            refundAmountCents: 1250,
-            lostProcessingFeeCents: 0,
-            idempotencyKey: stripeRefundId,
-            retryCount: 0,
+      t.run(async (testCtx) => {
+        const request = await testCtx.db
+          .query('refund_requests')
+          .withIndex('by_listingId', (q) => q.eq('listingId', listingId))
+          .unique();
+        await testCtx.runMutation(
+          internal.orders.refund_requests.syncStripeRefunds,
+          {
+            orderId,
+            refunds: [
+              {
+                stripeRefundId,
+                status: 'succeeded',
+                amountCents: 1250,
+                requestId: request!._id,
+                metadataTicketIds: [],
+              },
+            ],
           },
-          result: {kind: 'success', returnValue: {stripeRefundId}},
-        }),
-      );
+        );
+      });
     const deliver = async (stripeEventId: string, amountRefunded: number) =>
       dispatchStripeEvent(
         ctx,

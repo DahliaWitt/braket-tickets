@@ -26,6 +26,7 @@ import {
   isValidTicketStatus,
   isUsedTicketStatus,
 } from '../../lib/validators/ticketing';
+import {isTicketAwaitingRefund} from '../../lib/payments/refund_requests';
 import {EVENT_DATE_TIME_ZONE} from '../../lib/timezone';
 
 const platformTimeFormatter = new Intl.DateTimeFormat('en-US', {
@@ -355,6 +356,12 @@ export async function checkIn(
             location: event.location,
           },
         },
+      });
+    }
+
+    if (await isTicketAwaitingRefund(ctx.db, ticket)) {
+      return failCheckIn({
+        message: 'Ticket is NOT valid. It is being refunded.',
       });
     }
 

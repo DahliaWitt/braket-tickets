@@ -111,7 +111,7 @@ Three Stripe delivery paths:
 Dashboard registration required for each environment (test, staging, production):
 
 1. **Connect webhook** (Dashboard → Developers → Webhooks, Listen to events on Connected accounts):
-   - Events: `checkout.session.completed`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`, `payout.paid`, `payout.failed`, `balance.available`, `person.updated`, `capability.updated`, `account.external_account.updated`, `application_fee.created`.
+   - Events: `checkout.session.completed`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`, `payout.paid`, `payout.failed`, `balance.available`, `person.updated`, `capability.updated`, `account.external_account.updated`, `application_fee.created`.
    - Signing secret → `STRIPE_WEBHOOK_SECRET_CONNECT` in Doppler.
 2. **V2 Event Destination** (Dashboard → Developers → Event Destinations):
    - Events: `v2.core.account.updated`, `v2.core.account[requirements].updated`, `v2.core.account[future_requirements].updated`, `v2.core.account[configuration.merchant].updated`, `v2.core.account[configuration.merchant].capability_status_updated`.

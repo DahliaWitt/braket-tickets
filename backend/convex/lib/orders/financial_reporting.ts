@@ -47,6 +47,21 @@ export type EventOrderFinancial = {
   createdAt: number;
 };
 
+/** Money Stripe has paid back, leaving out refunds that later failed. */
+export function sumPaidRefundCents(
+  financialEvents: ReadonlyArray<
+    Pick<Doc<'order_financial_events'>, 'kind' | 'amountCents'>
+  >,
+): number {
+  return financialEvents.reduce((sum, event) => {
+    if (event.kind === 'payment_refunded')
+      return sum + (event.amountCents ?? 0);
+    if (event.kind === 'payment_refund_failed')
+      return sum - (event.amountCents ?? 0);
+    return sum;
+  }, 0);
+}
+
 export function summarizeOrderFinancials(
   order: TicketOrderForReporting,
   financialEvents: Array<Doc<'order_financial_events'>>,
@@ -75,13 +90,7 @@ export function summarizeOrderFinancials(
 
   const refundedAmountCents = Math.min(
     capturedAmountCents,
-    financialEvents.reduce((sum, event) => {
-      if (event.kind !== 'payment_refunded') {
-        return sum;
-      }
-
-      return sum + (event.amountCents ?? 0);
-    }, 0),
+    sumPaidRefundCents(financialEvents),
   );
 
   const totalProcessorFeeCents = getProcessorFeeCents({

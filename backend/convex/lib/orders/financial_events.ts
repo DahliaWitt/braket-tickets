@@ -37,10 +37,11 @@ async function findExistingDisputeFinancialEvent(
     .first();
 }
 
-async function findExistingRefundFinancialEvent(
+export async function findExistingRefundFinancialEvent(
   db: MutationCtx['db'],
   args: {
     orderId: Id<'ticket_orders'>;
+    kind: 'payment_refunded' | 'payment_refund_failed';
     stripeRefundId: string;
   },
 ): Promise<Doc<'order_financial_events'> | null> {
@@ -49,7 +50,7 @@ async function findExistingRefundFinancialEvent(
     .withIndex('by_order_and_kind_and_stripeRefundId', (q) =>
       q
         .eq('orderId', args.orderId)
-        .eq('kind', 'payment_refunded')
+        .eq('kind', args.kind)
         .eq('stripeRefundId', args.stripeRefundId),
     )
     .first();
@@ -231,9 +232,10 @@ async function findExistingStripeEventFinancialEvent(
  * 4. `dispute_opened` / `dispute_closed` with `stripeDisputeId`: skipped
  *    if a matching row already exists. Legacy call sites that predate
  *    `stripeEventId` propagation rely on this.
- * 5. `payment_refunded` with `stripeRefundId`: one row per refund id. A
- *    later webhook can enrich the app-created row with actual Stripe net.
- *    Partial refunds distinguish via `stripeRefundId`.
+ * 5. `payment_refunded` and `payment_refund_failed` with `stripeRefundId`: one
+ *    row of each kind per refund id. A later webhook can enrich the app-created
+ *    row with actual Stripe net. Partial refunds distinguish via
+ *    `stripeRefundId`.
  * 6. All other kinds without a dedup key: the caller is responsible for
  *    idempotency (e.g. `prepareLateInvalidRefundState` uses
  *    `findExistingOrderFinancialEvent` before emitting
@@ -277,6 +279,8 @@ export async function appendFinancialEvent(
      * — no fee estimation required.
      */
     connectedAccountNetCents?: number;
+    /** On refund rows: the tickets this refund cancelled. */
+    ticketIds?: Id<'tickets'>[];
     note?: string;
     occurredAt?: number;
   },
@@ -318,9 +322,14 @@ export async function appendFinancialEvent(
     }
   }
 
-  if (args.kind === 'payment_refunded' && args.stripeRefundId) {
+  if (
+    (args.kind === 'payment_refunded' ||
+      args.kind === 'payment_refund_failed') &&
+    args.stripeRefundId
+  ) {
     const existingRefundEvent = await findExistingRefundFinancialEvent(db, {
       orderId: args.orderId,
+      kind: args.kind,
       stripeRefundId: args.stripeRefundId,
     });
     if (existingRefundEvent) {
@@ -359,6 +368,7 @@ export async function appendFinancialEvent(
     processorFeeCents: args.processorFeeCents,
     platformFeeCents: args.platformFeeCents,
     connectedAccountNetCents: args.connectedAccountNetCents,
+    ticketIds: args.ticketIds,
     note: args.note,
     occurredAt: args.occurredAt ?? Date.now(),
   });
