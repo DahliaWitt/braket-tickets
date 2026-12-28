@@ -6,7 +6,6 @@ import {logger} from '../../lib/logger';
 import {loadFirstMagicLinkByToken} from '../../lib/indexed_loaders';
 import {ensureApprovedMarketingPreference} from '../marketing_emails/preferences';
 import {evaluateMagicLinkState} from './validation';
-import {refreshOrganizerDirectoryForMembershipChange} from '../users/organizer_directory';
 import {throwAppError} from '../errors';
 import {digestBearerToken, tokenPrefix} from '../token_digests';
 
@@ -118,10 +117,6 @@ export async function redeemMagicLink(
     redeemedAt: now,
   });
   await ensureMarketingOptIn(ctx, userId, organizerId);
-  await refreshOrganizerDirectoryForMembershipChange(ctx, {
-    organizerId,
-    userId,
-  });
 
   await insertAdminAuditLog(
     {db: ctx.db, meta: ctx.meta},

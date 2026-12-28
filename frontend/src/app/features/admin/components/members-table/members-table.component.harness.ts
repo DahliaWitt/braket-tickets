@@ -150,6 +150,30 @@ export class AdminMembersTableHarness extends ComponentHarness {
     );
   }
 
+  private getSearchCappedNoticeEl = this.locatorForOptional(
+    '[data-testid="search-capped-notice"]',
+  );
+  async hasSearchCappedNotice(): Promise<boolean> {
+    return (await this.getSearchCappedNoticeEl()) !== null;
+  }
+  async getSearchCappedNoticeText(): Promise<string> {
+    const el = await this.getSearchCappedNoticeEl();
+    return el ? (await el.text()).trim().replace(/\s+/g, ' ') : '';
+  }
+
+  private getTrustedCommunitySelectEl = this.locatorForOptional(
+    '[data-testid="trusted-community-select"]',
+  );
+  async hasTrustedCommunitySelect(): Promise<boolean> {
+    return (await this.getTrustedCommunitySelectEl()) !== null;
+  }
+  async selectTrustedCommunity(organizerId: string): Promise<void> {
+    const select = await this.getTrustedCommunitySelectEl();
+    if (!select) throw new Error('Trusted community selector not found');
+    await select.setInputValue(organizerId);
+    await select.dispatchEvent('change');
+  }
+
   /** Returns structured info for all desktop rows. */
   async getAllRows(): Promise<MemberRowInfo[]> {
     const names = await this.getNameEls();
