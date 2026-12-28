@@ -10,7 +10,6 @@ const BASE_EVENT: EventCardData = {
   date: '2026-06-20T22:00:00.000Z',
   location: 'East Warehouse',
   totalTickets: 160,
-  soldCount: 118,
   ticketSalesStatus: 'active',
   visibility: 'public',
   posterUrl: '/waterfallTexture.svg',
@@ -137,7 +136,6 @@ export const SoldOut: Story = {
       _id: 'evt_sold_out',
       title: 'Subterranean Archive',
       isSoldOut: true,
-      soldCount: 160,
       ticketSalesStatus: 'ended',
     },
   },
@@ -158,7 +156,6 @@ export const SalesPaused: Story = {
       _id: 'evt_paused',
       title: 'Afterhours Assembly',
       ticketSalesStatus: 'paused',
-      soldCount: 84,
     },
   },
   parameters: {
@@ -247,7 +244,6 @@ export const CommunityEventsGrid: Story = {
         title: 'Body Language',
         posterUrl: null,
         location: 'Lower Level',
-        soldCount: 43,
         description:
           'A tighter room, a shorter run, and a faster ticket burn for the community-only set.',
       } satisfies EventCardData,

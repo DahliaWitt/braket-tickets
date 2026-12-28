@@ -8,6 +8,7 @@ import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, authz, authzUserId, isCommunityMember} from '../lib/authz';
 import {MAX_IMMEDIATE_NOTIFICATION_RECIPIENTS} from '../lib/applications/queries';
+import {insertSeedApplicationsOnly} from '../testing/applications';
 
 // Reviews can enqueue notification emails through workpool; drain those
 // callbacks between tests so edge-runtime teardown has no pending console RPC.
@@ -522,25 +523,22 @@ describe('applications.getMyApplicationForOrganizer', () => {
       },
     )) as Id<'organizers'>;
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk organizer-history insert exercises pagination in latest-application lookup without creating 100+ test mutations
     const latestOrganizerApplicationId = await t.run(async (ctx) => {
-      for (let index = 0; index < 105; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- controlled test fixture for same-organizer history ordering
-        await ctx.db.insert('applications', {
+      const applicationIds = await insertSeedApplicationsOnly(ctx, [
+        ...Array.from({length: 105}, (_, index) => ({
           userId,
           organizerId,
-          status: 'rejected',
+          status: 'rejected' as const,
           answers: {version: index},
-        });
-      }
-
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- final insert establishes the newest organizer-specific row
-      return await ctx.db.insert('applications', {
-        userId,
-        organizerId,
-        status: 'approved',
-        answers: {version: 105},
-      });
+        })),
+        {
+          userId,
+          organizerId,
+          status: 'approved',
+          answers: {version: 105},
+        },
+      ]);
+      return applicationIds[105];
     });
 
     await t.mutation(api.testing.applications.seedApplication, {
@@ -754,9 +752,9 @@ describe('applications.review', () => {
         answers: {},
       },
     )) as Id<'applications'>;
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- deleting record to simulate non-existent ID; no production delete mutation exists */
-    await t.run(async (ctx) => ctx.db.delete(tempAppId));
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    await t.mutation(api.testing.applications.deleteApplication, {
+      applicationId: tempAppId,
+    });
 
     const asAdmin = t.withIdentity({subject: adminId});
 
@@ -934,9 +932,9 @@ describe('applications.revoke', () => {
         answers: {},
       },
     )) as Id<'applications'>;
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- deleting record to simulate non-existent ID; no production delete mutation exists */
-    await t.run(async (ctx) => ctx.db.delete(tempAppId));
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    await t.mutation(api.testing.applications.deleteApplication, {
+      applicationId: tempAppId,
+    });
 
     const asAdmin = t.withIdentity({subject: adminId});
 
@@ -1137,9 +1135,9 @@ describe('applications.reinstate', () => {
         answers: {},
       },
     )) as Id<'applications'>;
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- deleting record to simulate non-existent ID; no production delete mutation exists */
-    await t.run(async (ctx) => ctx.db.delete(tempAppId));
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    await t.mutation(api.testing.applications.deleteApplication, {
+      applicationId: tempAppId,
+    });
 
     const asAdmin = t.withIdentity({subject: adminId});
 
@@ -2216,27 +2214,29 @@ describe('applications.list security', () => {
       'root-admin@example.com',
     );
 
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- createUserDirectly does not support emailChangeToken/emailChangeTokenExpiry; raw insert required to test PII exclusion from list response */
-    const applicantId = await t.run(async (ctx) => {
-      return await ctx.db.insert('users', {
+    const applicantId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Applicant With Token',
         email: 'applicant-token@example.com',
         emailChangeToken: 'secret-applicant-token',
         emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
+      },
+    );
 
-    const processorId = await t.run(async (ctx) => {
-      const userId = await ctx.db.insert('users', {
+    const processorId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Processor With Token',
         email: 'processor-token@example.com',
         emailChangeToken: 'secret-processor-token',
         emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-      await authz.assignRole(ctx, authzUserId(userId), 'root_admin');
-      return userId;
+      },
+    );
+    await t.mutation(api.testing.users.setRootAdminStatus, {
+      userId: processorId,
+      isRootAdmin: true,
     });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
     await t.mutation(api.testing.applications.seedApplication, {
       userId: applicantId,

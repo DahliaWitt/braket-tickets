@@ -161,7 +161,7 @@ import {
       pointer-events: none;
     }
 
-    :host-context(.dark) .inventory-meter-track::after {
+    .dark .inventory-meter-track::after {
       background-image: repeating-linear-gradient(
         to right,
         transparent 0,

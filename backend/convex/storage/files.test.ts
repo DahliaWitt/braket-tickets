@@ -1,4 +1,4 @@
-import {describe, it, expect, vi} from 'vitest';
+import {describe, it, expect, onTestFinished, vi} from 'vitest';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
@@ -8,6 +8,7 @@ import {
   cleanupReplacedUpload,
 } from '../lib/upload_validation';
 import {recordPublishedEmailImages} from '../lib/email/rich_text_images';
+import {insertSeedLegacyUpload} from '../testing/storage';
 
 /**
  * Unit tests for convex/storage/files.ts
@@ -40,6 +41,13 @@ describe('files', () => {
     });
 
     it('rate limit blocks after 10 requests per minute', async () => {
+      // The limiter starts its window up to a minute back, at random. Zero
+      // starts it at the first call, so it cannot end halfway through the test.
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+      onTestFinished(() => {
+        random.mockRestore();
+      });
+
       const {asUser} = await createAuthenticatedUser();
 
       // First 10 calls consume the full rate limit budget
@@ -521,14 +529,7 @@ describe('files', () => {
         ]);
         const storageId = await storeTestFile(t, jpegBytes, 'image/jpeg');
 
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally testing legacy confirmedUploads record without uploaderUserId; no production path creates this shape
-        await t.run(async (ctx) => {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for confirmedUploads
-          await ctx.db.insert('confirmedUploads', {
-            storageId,
-            confirmedAt: Date.now(),
-          });
-        });
+        await t.run((ctx) => insertSeedLegacyUpload(ctx, storageId));
 
         const result = await asUser.action(api.storage.files.confirmUpload, {
           storageId,

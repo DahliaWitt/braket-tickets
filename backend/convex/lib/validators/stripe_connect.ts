@@ -1,4 +1,5 @@
 import {v, type Infer} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import type {AssertEqual} from '../type_utils';
 
 /**
@@ -28,14 +29,7 @@ export const PAYOUT_STATES = [
 ] as const;
 export type PayoutState = (typeof PAYOUT_STATES)[number];
 
-export const payoutStateValidator = v.union(
-  v.literal(PAYOUT_STATES[0]),
-  v.literal(PAYOUT_STATES[1]),
-  v.literal(PAYOUT_STATES[2]),
-  v.literal(PAYOUT_STATES[3]),
-  v.literal(PAYOUT_STATES[4]),
-  v.literal(PAYOUT_STATES[5]),
-);
+export const payoutStateValidator = literals(...PAYOUT_STATES);
 
 const _payoutStateMatchesType: AssertEqual<
   Infer<typeof payoutStateValidator>,
@@ -70,13 +64,7 @@ export const ONBOARDING_STATUSES = [
 ] as const;
 export type OnboardingStatus = (typeof ONBOARDING_STATUSES)[number];
 
-export const onboardingStatusValidator = v.union(
-  v.literal(ONBOARDING_STATUSES[0]),
-  v.literal(ONBOARDING_STATUSES[1]),
-  v.literal(ONBOARDING_STATUSES[2]),
-  v.literal(ONBOARDING_STATUSES[3]),
-  v.literal(ONBOARDING_STATUSES[4]),
-);
+export const onboardingStatusValidator = literals(...ONBOARDING_STATUSES);
 
 const _onboardingStatusMatchesType: AssertEqual<
   Infer<typeof onboardingStatusValidator>,
@@ -110,12 +98,7 @@ export const PAYOUT_BATCH_STATUSES = [
 ] as const;
 export type PayoutBatchStatus = (typeof PAYOUT_BATCH_STATUSES)[number];
 
-export const payoutBatchStatusValidator = v.union(
-  v.literal(PAYOUT_BATCH_STATUSES[0]),
-  v.literal(PAYOUT_BATCH_STATUSES[1]),
-  v.literal(PAYOUT_BATCH_STATUSES[2]),
-  v.literal(PAYOUT_BATCH_STATUSES[3]),
-);
+export const payoutBatchStatusValidator = literals(...PAYOUT_BATCH_STATUSES);
 
 const _payoutBatchStatusMatchesType: AssertEqual<
   Infer<typeof payoutBatchStatusValidator>,
@@ -131,10 +114,7 @@ const _payoutBatchStatusMatchesType: AssertEqual<
 export const PAYOUT_BATCH_ORIGINS = ['cron', 'external'] as const;
 export type PayoutBatchOrigin = (typeof PAYOUT_BATCH_ORIGINS)[number];
 
-export const payoutBatchOriginValidator = v.union(
-  v.literal(PAYOUT_BATCH_ORIGINS[0]),
-  v.literal(PAYOUT_BATCH_ORIGINS[1]),
-);
+export const payoutBatchOriginValidator = literals(...PAYOUT_BATCH_ORIGINS);
 
 const _payoutBatchOriginMatchesType: AssertEqual<
   Infer<typeof payoutBatchOriginValidator>,
@@ -157,10 +137,8 @@ export const PAYOUT_ALLOCATION_STATUSES = [
 export type PayoutAllocationStatus =
   (typeof PAYOUT_ALLOCATION_STATUSES)[number];
 
-export const payoutAllocationStatusValidator = v.union(
-  v.literal(PAYOUT_ALLOCATION_STATUSES[0]),
-  v.literal(PAYOUT_ALLOCATION_STATUSES[1]),
-  v.literal(PAYOUT_ALLOCATION_STATUSES[2]),
+export const payoutAllocationStatusValidator = literals(
+  ...PAYOUT_ALLOCATION_STATUSES,
 );
 
 const _payoutAllocationStatusMatchesType: AssertEqual<

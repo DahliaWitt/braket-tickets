@@ -3,6 +3,7 @@ import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../lib/orders/validators';
+import {insertSeedRefundConfirmationRetry} from '../testing/orders';
 
 /**
  * Recovery for refund confirmations whose enqueue fails inside the refund
@@ -199,32 +200,26 @@ describe('refund confirmation retries', () => {
     const t = convexTest();
     const orderId = await seedPaidOrder(t, 'purge-buyer@example.com', 'purge');
     const now = Date.now();
-    const base = {
-      orderId,
-      sourceId: `${orderId}:x`,
-      recipient: 'purge-buyer@example.com',
-      subject: 'Your refund',
-      html: '<p>refund</p>',
-      lastError: 'scheduler unavailable',
-    };
+    const parked = {orderId, recipient: 'purge-buyer@example.com'};
+    const thirtyOneDaysAgo = now - 31 * 24 * 60 * 60 * 1000;
     await t.run(async (ctx) => {
-      await ctx.db.insert('refundConfirmationRetries', {
-        ...base,
+      await insertSeedRefundConfirmationRetry(ctx, {
+        ...parked,
         dedupKey: 'old-exhausted',
         attempts: REFUND_CONFIRMATION_MAX_ATTEMPTS,
-        lastFailedAt: now - 31 * 24 * 60 * 60 * 1000,
+        lastFailedAt: thirtyOneDaysAgo,
       });
-      await ctx.db.insert('refundConfirmationRetries', {
-        ...base,
+      await insertSeedRefundConfirmationRetry(ctx, {
+        ...parked,
         dedupKey: 'recent-exhausted',
         attempts: REFUND_CONFIRMATION_MAX_ATTEMPTS,
         lastFailedAt: now - 24 * 60 * 60 * 1000,
       });
-      await ctx.db.insert('refundConfirmationRetries', {
-        ...base,
+      await insertSeedRefundConfirmationRetry(ctx, {
+        ...parked,
         dedupKey: 'old-pending',
         attempts: 1,
-        lastFailedAt: now - 31 * 24 * 60 * 60 * 1000,
+        lastFailedAt: thirtyOneDaysAgo,
       });
     });
 
@@ -246,26 +241,18 @@ describe('refund confirmation retries', () => {
     const old = Date.now() - 31 * 24 * 60 * 60 * 1000;
     await t.run(async (ctx) => {
       for (let i = 0; i < 101; i += 1) {
-        await ctx.db.insert('refundConfirmationRetries', {
+        await insertSeedRefundConfirmationRetry(ctx, {
           orderId,
           dedupKey: `pending-${i}`,
-          sourceId: `${orderId}:${i}`,
           recipient: 'page-buyer@example.com',
-          subject: 'Your refund',
-          html: '<p>refund</p>',
-          lastError: 'scheduler unavailable',
           attempts: 1,
           lastFailedAt: old,
         });
       }
-      await ctx.db.insert('refundConfirmationRetries', {
+      await insertSeedRefundConfirmationRetry(ctx, {
         orderId,
         dedupKey: 'exhausted-behind',
-        sourceId: `${orderId}:x`,
         recipient: 'page-buyer@example.com',
-        subject: 'Your refund',
-        html: '<p>refund</p>',
-        lastError: 'scheduler unavailable',
         attempts: REFUND_CONFIRMATION_MAX_ATTEMPTS,
         lastFailedAt: old + 1,
       });
@@ -296,14 +283,10 @@ describe('refund confirmation retries', () => {
     const firstRunCutoff = Date.now() - retentionMs;
     await t.run(async (ctx) => {
       for (let i = 0; i < 101; i += 1) {
-        await ctx.db.insert('refundConfirmationRetries', {
+        await insertSeedRefundConfirmationRetry(ctx, {
           orderId,
           dedupKey: `cutoff-pending-${i}`,
-          sourceId: `${orderId}:${i}`,
           recipient: 'cutoff-buyer@example.com',
-          subject: 'Your refund',
-          html: '<p>refund</p>',
-          lastError: 'scheduler unavailable',
           attempts: 1,
           lastFailedAt: firstRunCutoff - 1000,
         });
@@ -334,14 +317,10 @@ describe('refund confirmation retries', () => {
 
     // An explicit cutoff is honored: an exhausted row newer than it stays.
     const keptId = await t.run(async (ctx) =>
-      ctx.db.insert('refundConfirmationRetries', {
+      insertSeedRefundConfirmationRetry(ctx, {
         orderId,
         dedupKey: 'cutoff-exhausted-newer',
-        sourceId: `${orderId}:kept`,
         recipient: 'cutoff-buyer@example.com',
-        subject: 'Your refund',
-        html: '<p>refund</p>',
-        lastError: 'scheduler unavailable',
         attempts: REFUND_CONFIRMATION_MAX_ATTEMPTS,
         lastFailedAt: firstRunCutoff - 1000,
       }),

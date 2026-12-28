@@ -1,5 +1,7 @@
 import {Authz, definePermissions, defineRoles} from '@djpanda/convex-authz';
 
+import {pruneNull} from 'convex-helpers';
+import {getAll} from 'convex-helpers/server/relationships';
 import type {Doc, Id} from '../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../_generated/server';
 import {components} from '../_generated/api';
@@ -146,13 +148,7 @@ async function listOrganizersById(
   ctx: AuthzCtx,
   organizerIds: ReadonlyArray<Id<'organizers'>>,
 ): Promise<Doc<'organizers'>[]> {
-  const organizers = await Promise.all(
-    organizerIds.map((organizerId) => ctx.db.get('organizers', organizerId)),
-  );
-
-  return organizers.filter(
-    (organizer): organizer is Doc<'organizers'> => organizer !== null,
-  );
+  return pruneNull(await getAll(ctx.db, 'organizers', organizerIds));
 }
 
 export async function paginateOrganizerMembers(
@@ -618,10 +614,7 @@ export async function getCommunityMembers(
   organizerId: Id<'organizers'>,
 ): Promise<Doc<'users'>[]> {
   const memberIds = await listOrganizerMembers(ctx, organizerId);
-  const users = await Promise.all(
-    memberIds.map((id) => ctx.db.get('users', id as Id<'users'>)),
-  );
-  return users.filter((user): user is Doc<'users'> => user !== null);
+  return pruneNull(await getAll(ctx.db, 'users', memberIds as Id<'users'>[]));
 }
 
 export async function listUserOrganizerIdsByRoles(

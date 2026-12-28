@@ -874,12 +874,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -1390,7 +1388,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1477,7 +1474,6 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1527,7 +1523,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -1592,7 +1587,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -1810,7 +1804,6 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -1875,7 +1868,6 @@ export declare const api: {
           date: string;
           description?: string;
           endDate?: string;
-          guestCount: number;
           inventoryId?: Id<"event_inventory">;
           isPlatformOrganizer: boolean;
           lastCheckInAt?: number | null;
@@ -1892,7 +1884,6 @@ export declare const api: {
           } | null;
           organizerId: Id<"organizers">;
           organizerPaymentReady: boolean;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
@@ -2073,12 +2064,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -2125,12 +2114,10 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             posterUrl: string | null;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            soldCount?: number;
             status: "draft" | "published" | "cancelled";
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
@@ -2177,12 +2164,10 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          soldCount?: number;
           status: "draft" | "published" | "cancelled";
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -2899,6 +2884,12 @@ export declare const api: {
       >;
     };
     applications: {
+      deleteApplication: FunctionReference<
+        "mutation",
+        "public",
+        { applicationId: Id<"applications"> },
+        null
+      >;
       seedApplication: FunctionReference<
         "mutation",
         "public",
@@ -2990,7 +2981,12 @@ export declare const api: {
       seedOrganizerNoVetting: FunctionReference<
         "mutation",
         "public",
-        { name: string },
+        {
+          email?: string;
+          isPublicDirectory?: boolean;
+          name: string;
+          omitStatus?: boolean;
+        },
         Id<"organizers">
       >;
       seedOrganizerStatusDirect: FunctionReference<
@@ -3128,7 +3124,6 @@ export declare const api: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -3155,6 +3150,18 @@ export declare const api: {
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
         } | null
+      >;
+      overrideCheckedInBaseline: FunctionReference<
+        "mutation",
+        "public",
+        { checkedInCount: number; eventId: Id<"events"> },
+        null
+      >;
+      overrideEventDates: FunctionReference<
+        "mutation",
+        "public",
+        { date?: string; endDate?: string; eventId: Id<"events"> },
+        null
       >;
       overrideInventoryCounts: FunctionReference<
         "mutation",
@@ -3217,6 +3224,19 @@ export declare const api: {
           visibility?: "private" | "public_viewable" | "public";
         },
         Id<"events">
+      >;
+      seedEventBroadcast: FunctionReference<
+        "mutation",
+        "public",
+        {
+          adminId: Id<"users">;
+          eventId: Id<"events">;
+          message: string;
+          recipientCount: number;
+          sentAt?: number;
+          subject: string;
+        },
+        Id<"eventBroadcasts">
       >;
       seedEventsBatch: FunctionReference<
         "mutation",
@@ -3305,8 +3325,20 @@ export declare const api: {
         },
         Id<"events">
       >;
+      setResaleEnabled: FunctionReference<
+        "mutation",
+        "public",
+        { eventId: Id<"events">; resaleEnabled: boolean },
+        null
+      >;
     };
     guest_sessions: {
+      deleteGuestSessionLeavingReferences: FunctionReference<
+        "mutation",
+        "public",
+        { sessionId: Id<"guest_sessions"> },
+        null
+      >;
       getGuestSessionByEmail: FunctionReference<
         "query",
         "public",
@@ -3401,6 +3433,40 @@ export declare const api: {
         },
         Id<"emailAddressMarketingPreferences">
       >;
+      seedEventMarketingEmail: FunctionReference<
+        "mutation",
+        "public",
+        {
+          adminId: Id<"users">;
+          audienceScope?: "community" | "community_and_trusted";
+          eventId: Id<"events">;
+          recipientCount?: number;
+          scheduledFor: number;
+          sentAt?: number;
+          status: "scheduled" | "sending" | "sent" | "partial" | "cancelled";
+        },
+        Id<"eventMarketingEmails">
+      >;
+      seedLegacyMarketingDelivery: FunctionReference<
+        "mutation",
+        "public",
+        {
+          clickCount: number;
+          clickToken: string;
+          clickedAt?: number;
+          eventId: Id<"events">;
+          eventMarketingEmailId: Id<"eventMarketingEmails">;
+          openCount: number;
+          openToken: string;
+          openedAt?: number;
+          organizerId: Id<"organizers">;
+          recipient: string;
+          sentAt: number;
+          targetUrl: string;
+          userId: Id<"users">;
+        },
+        Id<"marketingEmailDeliveries">
+      >;
       seedMarketingPreference: FunctionReference<
         "mutation",
         "public",
@@ -3414,6 +3480,26 @@ export declare const api: {
       >;
     };
     orders: {
+      overrideOrder: FunctionReference<
+        "mutation",
+        "public",
+        {
+          connectedAccountId?: string;
+          expiresAt?: number;
+          orderId: Id<"ticket_orders">;
+          quantity?: number;
+          stripeCheckoutSessionId?: string;
+          stripeCheckoutSessionState?: "needs_review";
+          stripePaymentIntentId?: null;
+        },
+        null
+      >;
+      overridePaidOrderTotal: FunctionReference<
+        "mutation",
+        "public",
+        { amountCents: number; orderId: Id<"ticket_orders"> },
+        null
+      >;
       seedPayment: FunctionReference<
         "mutation",
         "public",
@@ -3491,6 +3577,12 @@ export declare const api: {
       >;
     };
     tickets: {
+      deleteTicketLeavingReferences: FunctionReference<
+        "mutation",
+        "public",
+        { ticketId: Id<"tickets"> },
+        null
+      >;
       seedGuestTicketWithoutOrder: FunctionReference<
         "mutation",
         "public",
@@ -3574,12 +3666,19 @@ export declare const api: {
           authEmailVerified?: boolean;
           betterAuthUserId?: string;
           email: string;
+          emailVerificationTime?: number;
           isRootAdmin?: boolean;
           name: string;
           socialSignupCompletionRequired?: boolean;
           termsAcceptedAt?: number;
         },
         Id<"users">
+      >;
+      deleteUserLeavingReferences: FunctionReference<
+        "mutation",
+        "public",
+        { userId: Id<"users"> },
+        null
       >;
       getByEmail: FunctionReference<
         "query",
@@ -3635,6 +3734,28 @@ export declare const api: {
         "mutation",
         "public",
         { name: string },
+        Id<"users">
+      >;
+      seedUsersBatch: FunctionReference<
+        "mutation",
+        "public",
+        { users: Array<{ email?: string; name?: string }> },
+        Array<Id<"users">>
+      >;
+      seedUserWithLegacyEmailChange: FunctionReference<
+        "mutation",
+        "public",
+        {
+          authEmailVerified?: boolean;
+          betterAuthUserId?: string;
+          email: string;
+          emailChangeToken: string;
+          emailChangeTokenExpiry: number;
+          emailVerificationTime?: number;
+          image?: string;
+          name: string;
+          pendingEmail?: string;
+        },
         Id<"users">
       >;
       setRootAdminStatus: FunctionReference<
@@ -3731,7 +3852,6 @@ export declare const api: {
             location?: string;
             maxTicketsPerUser?: number;
             organizerId: Id<"organizers">;
-            paidOutAt?: number;
             poster?: string;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
@@ -4730,7 +4850,6 @@ export declare const internal: {
           location?: string;
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
-          paidOutAt?: number;
           poster?: string;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
@@ -4788,7 +4907,6 @@ export declare const internal: {
           location?: string;
           organizerId?: Id<"organizers"> | null;
           posterUrl: string | null;
-          soldCount: number;
           soldOutTierIds?: Array<string>;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
@@ -5530,6 +5648,22 @@ export declare const internal: {
   };
   orders: {
     core: {
+      applyChargeRefunds: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          orderId: Id<"ticket_orders">;
+          refunds: Array<{
+            amountCents: number;
+            connectedAccountNetCents: number;
+            platformFeeCents: number;
+            preferredTicketIds: Array<string>;
+            processorFeeCents: number;
+            stripeRefundId: string;
+          }>;
+        },
+        null
+      >;
       applyExternalRefund: FunctionReference<
         "mutation",
         "internal",
@@ -5545,7 +5679,6 @@ export declare const internal: {
           processorFeeCents?: number;
           refundedAmountCents: number;
           refundedBy?: Id<"users">;
-          stripeEventId?: string;
           stripeRefundId?: string;
           ticketIdsToRefund?: Array<Id<"tickets">>;
         },
@@ -6140,6 +6273,7 @@ export declare const internal: {
           paymentIntentId: string;
           reason?: string;
           refundApplicationFee?: boolean;
+          ticketIds?: Array<Id<"tickets">>;
         },
         {
           connectedAccountNetCents?: number;

@@ -217,7 +217,7 @@ export async function buildManagementSummary(
   };
 
   return {
-    event: toEventDocShape(event),
+    event: {...toEventDocShape(event), paidOutAt: event.paidOutAt},
     soldCount: canonicalSoldCount,
     heldCount: canonicalHeldCount,
     remainingCount: canonicalRemainingCount,

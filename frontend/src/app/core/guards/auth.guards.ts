@@ -14,7 +14,7 @@ import {
   requiresSocialSignupCompletion,
   type SettledUser,
 } from '@/core/services/auth.service.helpers';
-import type {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
 
 // Re-exported for the admin/scanner route guards that import these from here.
@@ -33,10 +33,7 @@ export function createSocialSignupCompletionUrlTree(
   });
 }
 
-export function createAccessDeniedRedirect(
-  router: Router,
-  toast: BraToastService,
-) {
+export function createAccessDeniedRedirect(router: Router) {
   toast.error("you don't have access to that page");
   return router.createUrlTree(['/']);
 }

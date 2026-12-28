@@ -565,16 +565,13 @@ describe('Resend email delivery wrapper', () => {
   it('bridges terminal Resend provider events into emailDeliveryFailures', async () => {
     const t = convexTest();
 
-    await t.run(async (ctx) => {
-      await ctx.db.insert('emailDeliveries', {
-        emailId: 'component-email-id',
-        resendId: 'resend-email-id',
-        source: 'ticket',
-        sourceId: 'order-123',
-        recipient: 'buyer@example.com',
-        provider: 'resend',
-        sentAt: Date.now(),
-      });
+    await t.mutation(internal.email.email_delivery.recordDelivery, {
+      emailId: 'component-email-id',
+      resendId: 'resend-email-id',
+      source: 'ticket',
+      sourceId: 'order-123',
+      recipient: 'buyer@example.com',
+      provider: 'resend',
     });
 
     // The Resend component invokes `handleEmailEvent` (wired via

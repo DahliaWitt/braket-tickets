@@ -5,6 +5,7 @@
  */
 
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 
 import {action, internalMutation, mutation} from '../_generated/server';
 import {
@@ -22,20 +23,17 @@ import {
 } from './_impl/public';
 import {rateLimiter} from '../lib/rate_limits';
 
-const socialProviderValidator = v.union(
-  v.literal('google'),
-  v.literal('discord'),
-);
+const socialProviderValidator = literals('google', 'discord');
 
-const socialSyncBlockedReasonValidator = v.union(
-  v.literal('provider_email_missing'),
-  v.literal('provider_email_unverified'),
+const socialSyncBlockedReasonValidator = literals(
+  'provider_email_missing',
+  'provider_email_unverified',
 );
 
 export const syncCurrentUser = mutation({
   args: {},
   returns: v.object({
-    status: v.union(v.literal('synced'), v.literal('blocked')),
+    status: literals('synced', 'blocked'),
     reason: v.optional(socialSyncBlockedReasonValidator),
     requiresSocialSignupCompletion: v.optional(v.boolean()),
   }),

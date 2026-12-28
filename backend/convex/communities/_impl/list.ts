@@ -2,6 +2,7 @@ import type {QueryCtx} from '../../_generated/server';
 import type {Id} from '../../_generated/dataModel';
 import {requireUser} from '../../lib/auth_identity';
 import {canViewCommunity, isPlatformAdmin} from '../../lib/access';
+import {batchGetDocuments} from '../../lib/batch_utils';
 import {isPublishedCommunity} from '../../lib/community_status';
 import {applicationsByUserQuery} from '../../lib/applications/loaders';
 import {mapCommunitiesWithLogoUrls} from '../../lib/communities/read_models';
@@ -43,11 +44,9 @@ export async function listCommunities(
         .map((app) => app.organizerId!),
     ),
   ];
-  const extraDocs = await Promise.all(
-    extraOrgIds.map((id) => ctx.db.get('organizers', id)),
-  );
-  for (const doc of extraDocs) {
-    if (doc && isPublishedCommunity(doc) && !visibleIds.has(doc._id)) {
+  const extraDocs = await batchGetDocuments(ctx, 'organizers', extraOrgIds);
+  for (const doc of extraDocs.values()) {
+    if (isPublishedCommunity(doc) && !visibleIds.has(doc._id)) {
       visibleDocs.push(doc);
       visibleIds.add(doc._id);
     }

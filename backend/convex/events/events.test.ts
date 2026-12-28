@@ -6,6 +6,11 @@ import {describe, it, expect, vi, assert} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, authz} from '../lib/authz';
+import {insertSeedOrganizer} from '../testing/communities';
+import {insertSeedEvent} from '../testing/events';
+import {insertSeedOrder} from '../testing/orders';
+import {insertSeedTicket} from '../testing/tickets';
+import {insertSeedUsers} from '../testing/users';
 import {
   COMMUNITY_TIER_DESCRIPTION,
   REGULAR_TIER_DESCRIPTION,
@@ -27,7 +32,6 @@ async function createEventWithInventory(
 ): Promise<{
   eventId: Id<'events'>;
   organizerId: Id<'organizers'>;
-  inventoryId: Id<'event_inventory'>;
 }> {
   const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
     name: 'Test Org',
@@ -42,11 +46,7 @@ async function createEventWithInventory(
     resaleEnabled: overrides.resaleEnabled,
     organizerId,
   });
-  const inventoryId = await t.run(async (ctx) => {
-    const event = await ctx.db.get('events', eventId);
-    return event!.inventoryId!;
-  });
-  return {eventId, organizerId, inventoryId};
+  return {eventId, organizerId};
 }
 
 function isoDateDaysFrom(baseDate: string, daysFromBase: number): string {
@@ -92,11 +92,39 @@ async function assignCommunityMember(
   });
 }
 
+/**
+ * Seeds a draft community that still has a published event. Production drafts
+ * the events along with the community, so the status is flipped directly.
+ */
+async function seedDraftOrganizerWithPublishedEvent(
+  t: ReturnType<typeof convexTest>,
+  args: {slug: string; eventTitle: string; eventDate?: string},
+): Promise<Id<'organizers'>> {
+  const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
+    name: 'Draft Organizer',
+    slug: args.slug,
+  });
+  await t.mutation(api.testing.events.seedEvent, {
+    title: args.eventTitle,
+    date: args.eventDate ?? '2030-06-01T20:00:00.000Z',
+    price: 1500,
+    totalTickets: 100,
+    status: 'published',
+    visibility: 'public',
+    organizerId,
+  });
+  await t.mutation(api.testing.communities.seedOrganizerStatusDirect, {
+    organizerId,
+    status: 'draft',
+  });
+  return organizerId;
+}
+
 describe('Event management data', () => {
   it('surfaces canonical heldCount so remainingCount shrinks and isSoldOut flips at capacity', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Mgmt Admin');
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
+    const {eventId} = await createEventWithInventory(t, {
       title: 'Mgmt Held Event',
       totalTickets: 5,
       date: '2026-11-01T00:00:00.000Z',
@@ -111,9 +139,9 @@ describe('Event management data', () => {
     expect(initial.remainingCount).toBe(5);
     expect(initial.isSoldOut).toBe(false);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulating held reservations to exercise management remainingCount/isSoldOut boundary; no production mutation sets heldCount directly
-      await ctx.db.patch('event_inventory', inventoryId, {heldCount: 2});
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      heldCount: 2,
     });
 
     const partial = await asAdmin.query(
@@ -124,12 +152,10 @@ describe('Event management data', () => {
     expect(partial.remainingCount).toBe(3);
     expect(partial.isSoldOut).toBe(false);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- saturating inventory via sold+held to verify management isSoldOut threshold flip
-      await ctx.db.patch('event_inventory', inventoryId, {
-        soldCount: 3,
-        heldCount: 2,
-      });
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: 3,
+      heldCount: 2,
     });
 
     const full = await asAdmin.query(
@@ -186,7 +212,7 @@ describe('Events Availability', () => {
   it('getAvailability uses canonical held inventory in remaining count', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin User');
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
+    const {eventId} = await createEventWithInventory(t, {
       title: 'Limited Event',
       totalTickets: 5,
       date: '2026-02-01',
@@ -203,9 +229,9 @@ describe('Events Availability', () => {
     expect(initialAvailability?.remainingTickets).toBe(5);
     expect(initialAvailability?.isSoldOut).toBe(false);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulating held reservations to test remainingTickets boundary; no production mutation sets heldCount directly
-      await ctx.db.patch('event_inventory', inventoryId, {heldCount: 2});
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      heldCount: 2,
     });
 
     const afterReservation = await asAdmin.query(
@@ -242,16 +268,18 @@ describe('Events Availability', () => {
       date: '2026-06-01',
     });
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- setting inventory soldCount/heldCount to specific values to test availability math boundary conditions
-      await ctx.db.patch('event_inventory', event1.inventoryId, {soldCount: 3});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.patch('event_inventory', event2.inventoryId, {soldCount: 5});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.patch('event_inventory', event3.inventoryId, {
-        soldCount: 5,
-        heldCount: 2,
-      });
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId: event1.eventId,
+      soldCount: 3,
+    });
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId: event2.eventId,
+      soldCount: 5,
+    });
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId: event3.eventId,
+      soldCount: 5,
+      heldCount: 2,
     });
 
     const asUser = t.withIdentity({subject: userId});
@@ -376,9 +404,9 @@ describe('Events Availability', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- setting heldCount to test admin remainingTickets boundary; no production mutation sets heldCount directly
-      await ctx.db.patch('event_inventory', event1.inventoryId, {heldCount: 3});
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId: event1.eventId,
+      heldCount: 3,
     });
 
     const batch = await asAdmin.query(api.events.public.getBatchAvailability, {
@@ -424,8 +452,7 @@ describe('Events Availability', () => {
 
     await t.run(async (ctx) => {
       for (let index = 0; index < 1_005; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert 1005 tickets to exceed the per-user query page size; using seedTicket would update inventory on every call making this test impractically slow
-        await ctx.db.insert('tickets', {
+        await insertSeedTicket(ctx, {
           userId,
           eventId: unrelatedEvent.eventId,
           status: 'valid',
@@ -435,41 +462,29 @@ describe('Events Availability', () => {
     });
 
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seeding user's specific ticket state for userTicketCount boundary test; tickets are deliberately partial (valid+used on event1, valid+refunded on event2)
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         userId,
         eventId: requestedEvent1.eventId,
         status: 'valid',
         tier: 'regular',
       });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         userId,
         eventId: requestedEvent1.eventId,
         status: 'used',
         tier: 'regular',
       });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         userId,
         eventId: requestedEvent2.eventId,
         status: 'valid',
         tier: 'regular',
       });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
+      await insertSeedTicket(ctx, {
         userId,
         eventId: requestedEvent2.eventId,
         status: 'refunded',
         tier: 'regular',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- set soldCount to match the tickets manually inserted above (bypassing seedTicket which would auto-increment)
-      await ctx.db.patch('event_inventory', requestedEvent1.inventoryId, {
-        soldCount: 2,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.patch('event_inventory', requestedEvent2.inventoryId, {
-        soldCount: 1,
       });
     });
 
@@ -491,25 +506,14 @@ describe('Events Availability', () => {
   it('fails closed when an event is missing its canonical inventory link', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin');
-    // Intentional invalid state: event without inventoryId to test fail-closed behavior.
-    const eventId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- creating an event without inventory is an intentionally invalid state to verify the fail-closed guard; seedEvent always creates inventory
-      const organizerId = await ctx.db.insert('organizers', {
-        name: 'Test Org',
-        slug: 'test-org-missing-inventory',
-        isPublicDirectory: true,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      return ctx.db.insert('events', {
-        title: 'Test Event',
-        price: 1000,
-        totalTickets: 5,
-        date: '2026-02-01',
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
-    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Test Org'},
+    );
+    const eventId = await t.mutation(
+      api.testing.events.seedEventWithoutInventory,
+      {organizerId, title: 'Test Event', totalTickets: 5},
+    );
 
     const asAdmin = t.withIdentity({subject: adminId});
     await expect(
@@ -584,13 +588,13 @@ describe('Events Admin List', () => {
   it('includes canonical soldCount for admin-visible events', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin');
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
+    const {eventId} = await createEventWithInventory(t, {
       title: 'Night Market',
     });
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- syncing canonical inventory for admin list regression coverage; no production mutation sets this test fixture directly
-      await ctx.db.patch('event_inventory', inventoryId, {soldCount: 3});
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: 3,
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
@@ -611,33 +615,23 @@ describe('Events Admin List', () => {
       title: 'Protected Event',
     });
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seeding a completed order deletion blocker for admin list regression coverage; no production mutation exposes this exact historical fixture state
-      const userId = await ctx.db.insert('users', {
-        name: 'Protected Event Buyer',
-        email: 'protected-event-buyer@example.com',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('ticket_orders', {
-        userId,
-        eventId,
-        kind: 'primary',
-        quantity: 1,
-        tier: 'regular',
-        amountCents: 1000,
-        currency: 'USD',
-        state: 'completed',
-        expiresAt: Date.now() + 60_000,
-        completedAt: Date.now(),
-        trustSource: 'open_access',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- see above
-      await ctx.db.insert('tickets', {
-        eventId,
-        userId,
-        status: 'refunded',
-        tier: 'regular',
-      });
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Protected Event Buyer',
+      email: 'protected-event-buyer@example.com',
+    });
+    const orderId = await t.mutation(api.testing.orders.seedPayment, {
+      userId,
+      eventId,
+      amount: 1000,
+      status: 'completed',
+      trustSource: 'open_access',
+    });
+    await t.mutation(api.testing.tickets.seedTicket, {
+      userId,
+      eventId,
+      orderId,
+      status: 'refunded',
+      tier: 'regular',
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
@@ -1000,14 +994,9 @@ describe('events.listByOrganizer', () => {
       organizerId,
       soldCount: 4,
     });
-    await t.run(async (ctx) => {
-      const event = await ctx.db.get('events', publishedPartyId);
-      if (event?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- setting heldCount=1 to make event sold-out (soldCount+heldCount >= totalTickets) to test isSoldOut boundary
-        await ctx.db.patch('event_inventory', event.inventoryId, {
-          heldCount: 1,
-        });
-      }
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId: publishedPartyId,
+      heldCount: 1,
     });
 
     const result = await asUser.query(api.events.public.listByOrganizer, {
@@ -1020,7 +1009,7 @@ describe('events.listByOrganizer', () => {
     expect(result.events).toHaveLength(1);
     expect(result.events[0].title).toBe('Published Party');
     expect(result.events[0].posterUrl).toBeNull();
-    expect(result.events[0].soldCount).toBe(4);
+    expect(result.events[0]).not.toHaveProperty('soldCount');
     expect(result.events[0]).toMatchObject({isSoldOut: true});
   });
 
@@ -1107,10 +1096,9 @@ describe('events.listByOrganizer', () => {
       // More ended events inside the lookback window than the per-visibility
       // cap (500). Ordered before the upcoming event by start date, they would
       // fill a fixed `.take()` and hide the headliner without pagination. They
-      // are filtered out before availability, so no inventory row is needed.
+      // are filtered out before availability.
       for (let i = 0; i < 520; i += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 520 ended events; seedEvent per row would be prohibitively slow
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: `Ended ${i + 1}`,
           date: new Date(Date.now() - (1 + (i % 28)) * DAY_MS).toISOString(),
           price: 1000,
@@ -1484,10 +1472,9 @@ describe('events.listByOrganizer', () => {
     const realId = await t.mutation(api.testing.communities.seedOrganizer, {
       name: 'Temp Org For Delete',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally deleting to test null return for unknown id
-      await ctx.db.delete(realId);
-    });
+    await t
+      .withIdentity({subject: await createRootAdmin(t, 'Admin')})
+      .mutation(api.communities.profile.remove, {id: realId});
     const idResult = await t.query(api.events.public.listByOrganizer, {
       organizerId: realId,
     });
@@ -1497,29 +1484,9 @@ describe('events.listByOrganizer', () => {
   it('hides draft organizer events from unauthenticated callers', async () => {
     const t = convexTest();
 
-    // Draft organizer with a published event is an intentionally invalid state:
-    // seedEvent rejects published events under draft organizers.
-    const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- draft org + published event is an intentionally invalid state; seedEvent rejects this combination
-      return ctx.db.insert('organizers', {
-        name: 'Draft Organizer',
-        slug: 'draft-organizer',
-        status: 'draft',
-        isPublicDirectory: true,
-      });
-    });
-
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- published event under draft org is intentionally invalid; tests RLS hide behaviour
-      await ctx.db.insert('events', {
-        title: 'Draft Organizer Public Event',
-        date: '2030-06-01T20:00:00.000Z',
-        price: 1500,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
+    const organizerId = await seedDraftOrganizerWithPublishedEvent(t, {
+      slug: 'draft-organizer',
+      eventTitle: 'Draft Organizer Public Event',
     });
 
     const result = await t.query(api.events.public.listByOrganizer, {
@@ -1535,29 +1502,9 @@ describe('events.listByOrganizer', () => {
       name: 'Regular User',
       email: 'regular-user-draft-org@test-events.com',
     });
-    // Draft organizer with a published event is an intentionally invalid state:
-    // seedEvent rejects published events under draft organizers.
-    const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- draft org + published event is an intentionally invalid state; seedEvent rejects this combination
-      return ctx.db.insert('organizers', {
-        name: 'Draft Organizer',
-        slug: 'draft-organizer-user',
-        status: 'draft',
-        isPublicDirectory: true,
-      });
-    });
-
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- published event under draft org is intentionally invalid; tests RLS hide behaviour
-      await ctx.db.insert('events', {
-        title: 'Draft Organizer Public Event',
-        date: '2030-06-01T20:00:00.000Z',
-        price: 1500,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
+    const organizerId = await seedDraftOrganizerWithPublishedEvent(t, {
+      slug: 'draft-organizer-user',
+      eventTitle: 'Draft Organizer Public Event',
     });
 
     const asUser = t.withIdentity({subject: userId});
@@ -1574,38 +1521,11 @@ describe('events.listByOrganizer', () => {
       name: 'Community Admin',
       email: 'community-admin-draft-org@test-events.com',
     });
-    // Draft organizer with a published event is an intentionally invalid state:
-    // seedEvent rejects published events under draft organizers.
-    const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- draft org + published event is an intentionally invalid state; seedEvent rejects this combination
-      return ctx.db.insert('organizers', {
-        name: 'Draft Organizer',
-        slug: 'draft-organizer-admin',
-        status: 'draft',
-        isPublicDirectory: true,
-      });
+    const organizerId = await seedDraftOrganizerWithPublishedEvent(t, {
+      slug: 'draft-organizer-admin',
+      eventTitle: 'Draft Organizer Event',
     });
     await assignCommunityAdmin(t, userId, organizerId);
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- published event under draft org is intentionally invalid; tests that community admin can still access it
-      const eventId = await ctx.db.insert('events', {
-        title: 'Draft Organizer Event',
-        date: '2030-06-01T20:00:00.000Z',
-        price: 1500,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- inventory for intentionally invalid state event
-      const inventoryId = await ctx.db.insert('event_inventory', {
-        eventId,
-        soldCount: 0,
-        heldCount: 0,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- linking inventoryId on intentionally invalid state event
-      await ctx.db.patch('events', eventId, {inventoryId});
-    });
 
     const asCommunityAdmin = t.withIdentity({subject: userId});
     const result = await asCommunityAdmin.query(
@@ -1719,16 +1639,14 @@ describe('Event listing pagination', () => {
     const t = convexTest();
 
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 520 events; calling seedEvent per row would be prohibitively slow
-      const organizerId = await ctx.db.insert('organizers', {
+      const organizerId = await insertSeedOrganizer(ctx, {
         name: 'Large Public Catalog',
         slug: 'large-public-catalog',
         isPublicDirectory: true,
       });
 
       for (let index = 0; index < 520; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 520 events; calling seedEvent per row would be prohibitively slow
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: `Published Event ${index + 1}`,
           date: isoDateDaysFrom('2030-01-01', index),
           price: 1500,
@@ -1750,16 +1668,14 @@ describe('Event listing pagination', () => {
     const t = convexTest();
 
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 540 events; calling seedEvent per row would be prohibitively slow
-      const organizerId = await ctx.db.insert('organizers', {
+      const organizerId = await insertSeedOrganizer(ctx, {
         name: 'Large Upcoming Catalog',
         slug: 'large-upcoming-catalog',
         isPublicDirectory: true,
       });
 
       for (let index = 0; index < 530; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert; see above
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: `Upcoming Event ${index + 1}`,
           date: isoDateDaysFrom('2031-01-01', index),
           price: 2000,
@@ -1771,8 +1687,7 @@ describe('Event listing pagination', () => {
       }
 
       for (let index = 0; index < 10; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert; see above
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: `Past Event ${index + 1}`,
           date: isoDateDaysFrom('2020-01-01', index),
           price: 1000,
@@ -1943,12 +1858,10 @@ describe('listPublicUpcomingInternal', () => {
       organizerId: orgId,
     });
     // Override inventory soldCount to simulate sold-out state
-    await t.run(async (ctx) => {
-      const event = await ctx.db.get('events', publicEventId as Id<'events'>);
-      if (event?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- overriding inventory soldCount/heldCount to test sold-out derivation; seedEvent does not expose per-inventory counts
-        await ctx.db.patch(event.inventoryId, {soldCount: 4, heldCount: 1});
-      }
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId: publicEventId,
+      soldCount: 4,
+      heldCount: 1,
     });
 
     // Public viewable event (should be returned)
@@ -1973,19 +1886,15 @@ describe('listPublicUpcomingInternal', () => {
       organizerId: orgId,
     });
 
-    // Past public event (should NOT be returned) — past dates need raw insert since seedEvent
-    // may validate date in future; use eslint-disable for this intentionally past date
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- creating a past event to verify it is excluded; seedEvent does not support past dates
-      await ctx.db.insert('events', {
-        title: 'Past Event',
-        date: '2020-01-01',
-        price: 1000,
-        totalTickets: 50,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orgId,
-      });
+    // Past public event (should NOT be returned)
+    await t.mutation(api.testing.events.seedEvent, {
+      title: 'Past Event',
+      date: '2020-01-01',
+      price: 1000,
+      totalTickets: 50,
+      status: 'published',
+      visibility: 'public',
+      organizerId: orgId,
     });
 
     // Draft public event (should NOT be returned)
@@ -2009,7 +1918,7 @@ describe('listPublicUpcomingInternal', () => {
     expect(results.map((r) => r.title)).toContain('Viewable Gala');
     // Verify canonical sold-out state is derived from event_inventory.
     const publicParty = results.find((r) => r.title === 'Public Party')!;
-    expect(publicParty.soldCount).toBe(4);
+    expect(publicParty).not.toHaveProperty('soldCount');
     expect(publicParty).toMatchObject({isSoldOut: true});
     expect(publicParty.ticketTiers).toEqual([
       {
@@ -2042,18 +1951,10 @@ describe('listPublicUpcomingInternal', () => {
     const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
       name: 'Test Org',
     });
-    // Event without inventory is intentionally invalid state — seedEvent always creates inventory
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- creating event without inventory link is intentionally invalid; tests fail-closed guard
-      await ctx.db.insert('events', {
-        title: 'Broken Public Event',
-        date: '2030-06-15',
-        price: 2000,
-        totalTickets: 5,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orgId,
-      });
+    await t.mutation(api.testing.events.seedEventWithoutInventory, {
+      title: 'Broken Public Event',
+      totalTickets: 5,
+      organizerId: orgId,
     });
 
     await expect(
@@ -2068,35 +1969,10 @@ describe('listPublicUpcomingInternal', () => {
       .toISOString()
       .split('T')[0];
 
-    // Draft community with a published public event — intentionally invalid state
-    const draftOrgId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- draft org + published event is intentionally invalid; seedEvent rejects this combination
-      return ctx.db.insert('organizers', {
-        name: 'Draft Org',
-        slug: 'draft-org',
-        status: 'draft',
-        isPublicDirectory: true,
-      });
-    });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- published event under draft org; see above
-      const hiddenEventId = await ctx.db.insert('events', {
-        title: 'Hidden Event',
-        price: 1000,
-        totalTickets: 50,
-        date: futureDate,
-        status: 'published',
-        visibility: 'public',
-        organizerId: draftOrgId,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- inventory for intentionally invalid state event
-      const hiddenInventoryId = await ctx.db.insert('event_inventory', {
-        eventId: hiddenEventId,
-        soldCount: 0,
-        heldCount: 0,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- linking inventoryId on intentionally invalid state event
-      await ctx.db.patch(hiddenEventId, {inventoryId: hiddenInventoryId});
+    await seedDraftOrganizerWithPublishedEvent(t, {
+      slug: 'draft-org',
+      eventTitle: 'Hidden Event',
+      eventDate: futureDate,
     });
 
     // Published community with a published public event
@@ -2189,8 +2065,7 @@ describe('listPublicUpcomingInternal', () => {
     // Bulk insert private events — too many to use seedEvent per row
     await t.run(async (ctx) => {
       for (let index = 0; index < 72; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 72 private events; calling seedEvent per row would be prohibitively slow
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: `Private Upcoming ${index + 1}`,
           date: isoDateDaysFrom('2032-01-01', index),
           price: 1000,
@@ -2256,14 +2131,14 @@ describe('events.update — auto-cancel marketing email on cancellation', () => 
       organizerId: orgId,
     });
 
-    const recordId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production mutation creates eventMarketingEmails records directly; only internal scheduling creates them
-      ctx.db.insert('eventMarketingEmails', {
+    const recordId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: Date.now() + 60_000,
         status: 'scheduled',
-      }),
+      },
     );
 
     await t
@@ -2300,33 +2175,21 @@ describe('events.update — auto-cancel marketing email on cancellation', () => 
         visibility: 'public',
         organizerId,
       });
-      // Patch heldCount on inventory to simulate 201 held reservations
-      await t.run(async (ctx) => {
-        const event = await ctx.db.get('events', eventId as Id<'events'>);
-        if (event?.inventoryId) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- setting heldCount directly to simulate held reservations; no production mutation manages heldCount
-          await ctx.db.patch(event.inventoryId, {heldCount: 201});
-        }
-      });
-
       await t.run(async (ctx) => {
         for (let index = 0; index < 201; index += 1) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 201 users + orders; calling createUserDirectly per user would be prohibitively slow
-          const userId = await ctx.db.insert('users', {
-            name: `Open Order User ${index}`,
-            email: `open-order-${index}@example.com`,
-          });
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of ticket_orders; no production mutation creates orders in bulk
-          await ctx.db.insert('ticket_orders', {
+          const [userId] = await insertSeedUsers(ctx, [
+            {
+              name: `Open Order User ${index}`,
+              email: `open-order-${index}@example.com`,
+            },
+          ]);
+          await insertSeedOrder(ctx, {
             userId,
             eventId,
-            kind: 'primary',
+            amount: 2500,
             quantity: 1,
+            status: 'pending',
             tier: 'regular',
-            amountCents: 2500,
-            currency: 'USD',
-            state: 'open',
-            expiresAt: Date.now() + 60_000,
             trustSource: 'open_access',
           });
         }

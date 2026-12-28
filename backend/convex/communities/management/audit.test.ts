@@ -323,18 +323,19 @@ describe('admin_audit.listAuditLogs', () => {
     });
     const adminId = await createRootAdmin(t);
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- adminAuditLogs has no production insert mutation; bulk insert required to test cleanup batching
     await t.run(async (ctx) => {
       for (let index = 0; index < 501; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- adminAuditLogs has no production insert mutation; log entries are side effects
-        await ctx.db.insert('adminAuditLogs', {
-          adminId,
-          action:
-            index % 2 === 0
-              ? ADMIN_AUDIT_ACTIONS.EVENT_CREATE
-              : ADMIN_AUDIT_ACTIONS.EVENT_UPDATE,
-          organizerId: orgId,
-        });
+        await insertAdminAuditLog(
+          {db: ctx.db},
+          {
+            adminId,
+            action:
+              index % 2 === 0
+                ? ADMIN_AUDIT_ACTIONS.EVENT_CREATE
+                : ADMIN_AUDIT_ACTIONS.EVENT_UPDATE,
+            organizerId: orgId,
+          },
+        );
       }
     });
 
@@ -364,15 +365,14 @@ describe('admin_audit.listAuditLogs', () => {
       name: 'Bob Applicant',
       email: 'bob@example.com',
     });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- applications insert directly to set status to 'approved'; api.communities.applications.submit creates pending status only
-    const applicationId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- applications insert directly to set status to approved; api.communities.applications.submit creates pending status only
-      ctx.db.insert('applications', {
+    const applicationId = await t.mutation(
+      api.testing.applications.seedApplication,
+      {
         userId: applicantId,
         organizerId: orgId,
         status: 'approved',
         answers: {},
-      }),
+      },
     );
 
     await insertAuditLog(t, {
@@ -694,8 +694,8 @@ describe('admin_audit.listAuditLogs', () => {
       targetUserId: targetId,
     });
 
-    await t.run(async (ctx) => {
-      await ctx.db.delete('users', targetId);
+    await t.mutation(api.testing.users.deleteUserLeavingReferences, {
+      userId: targetId,
     });
 
     const asAdmin = t.withIdentity({subject: adminId});

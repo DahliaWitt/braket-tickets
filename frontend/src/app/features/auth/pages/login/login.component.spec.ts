@@ -1,5 +1,4 @@
-import {TestKey} from '@angular/cdk/testing';
-import {ZardTabListHarness} from '@ui/components/primitives/tabs/tabs.harness';
+import {TabsHarness} from '@angular/aria/tabs/testing';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {LoginComponent, INVALID_EMAIL_MESSAGE} from './login.component';
@@ -106,14 +105,12 @@ describe('LoginComponent', () => {
     );
   });
 
-  it('switches between registration and login forms by keyboard', async () => {
+  it('switches between registration and login forms', async () => {
     const tabs =
-      await TestbedHarnessEnvironment.loader(fixture).getHarness(
-        ZardTabListHarness,
-      );
-    await tabs.pressKey(TestKey.RIGHT_ARROW);
+      await TestbedHarnessEnvironment.loader(fixture).getHarness(TabsHarness);
+    await tabs.selectTab({title: 'Register'});
     expect(await harness.getVisibleSubmitIds()).toEqual(['register-submit']);
-    await tabs.pressKey(TestKey.LEFT_ARROW);
+    await tabs.selectTab({title: 'Login'});
     expect(await harness.getVisibleSubmitIds()).toEqual(['login-submit']);
   });
 

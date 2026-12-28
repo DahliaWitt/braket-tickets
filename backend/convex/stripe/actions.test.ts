@@ -196,9 +196,9 @@ describe('processScheduledPayouts', () => {
     // Corrupt the stored endDate after creation (write validation forbids it).
     // A start-based fallback would wrongly retire this long-past event; the
     // end-aware, fail-closed path must skip it instead.
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Corrupt endDate: intentionally-invalid state unreachable via production mutations.
-      await ctx.db.patch(corruptId, {endDate: '2026-02-31T20:00:00.000Z'});
+    await t.mutation(api.testing.events.overrideEventDates, {
+      eventId: corruptId,
+      endDate: '2026-02-31T20:00:00.000Z',
     });
 
     await t.action(internal.stripe.actions.processScheduledPayouts, {});
@@ -395,11 +395,9 @@ describe('startTicketOrderCheckoutSession — safe expiresAt (BRA-315)', () => {
 
     // Simulate the order having only ~25 minutes left — below Stripe's 30-min minimum.
     const simulatedExpiresAt = Date.now() + 25 * 60 * 1000;
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Intentionally invalid state: stale expiresAt to test boundary clamping
-      await ctx.db.patch('ticket_orders', order.orderId, {
-        expiresAt: simulatedExpiresAt,
-      });
+    await t.mutation(api.testing.orders.overrideOrder, {
+      orderId: order.orderId,
+      expiresAt: simulatedExpiresAt,
     });
 
     const callTime = Date.now();
@@ -1412,12 +1410,17 @@ describe('Stripe checkout creation and recovery', () => {
       totalAmount: 2500,
     });
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Simulates a root-admin payment-route toggle between order open and checkout session creation.
-      await ctx.db.patch('organizers', organizerId, {
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Route Admin',
+      email: 'route-admin@example.com',
+      isRootAdmin: true,
+    });
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.communities.profile.setPlatformOrganizer, {
+        organizerId,
         isPlatformOrganizer: true,
       });
-    });
 
     await expect(
       asUser.action(api.orders.core.startCheckout, {
