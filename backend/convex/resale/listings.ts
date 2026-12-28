@@ -34,6 +34,7 @@ import {
 } from '../lib/resale/notifications';
 import {
   ensureSellerRefundRequestState,
+  enqueueRefundSubmission,
   retryFailedSellerRefundState,
 } from '../lib/resale/settlement';
 import {
@@ -277,8 +278,9 @@ export const ensureSellerRefundRequest = internalMutation({
 });
 
 /**
- * Compatibility, as above. Nothing to do: the refund request holds the result,
- * and its sweep retries work that failed.
+ * Compatibility, as above. A job that was running during the deploy left no
+ * refund request, so record the debt here. Submitting it checks Stripe first,
+ * so a refund the job did make is recorded, not repeated.
  *
  * @internal
  */
@@ -298,7 +300,13 @@ export const onSellerRefundComplete = internalMutation({
     result: vResult,
   },
   returns: v.null(),
-  handler: () => null,
+  handler: async (ctx, {context}) => {
+    const listing = await ctx.db.get('resale_listings', context.listingId);
+    if (!listing || listing.sellerRefundState === 'completed') return null;
+    const requestId = await ensureSellerRefundRequestState(ctx, context);
+    await enqueueRefundSubmission(ctx, requestId);
+    return null;
+  },
 });
 
 /**

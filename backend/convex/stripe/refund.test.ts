@@ -122,10 +122,7 @@ describe('submitting a refund to Stripe', () => {
         amount: 2500,
         reason: 'requested_by_customer',
         expand: ['balance_transaction', 'failure_balance_transaction'],
-        metadata: {
-          braketRefundRequestId: request!._id,
-          braketTicketIds: ticketIds[1],
-        },
+        metadata: {braketRefundRequestId: request!._id},
       },
       {idempotencyKey: `refund:${request!._id}`},
     );

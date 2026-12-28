@@ -8,11 +8,7 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import {internal} from '../../_generated/api';
 import {isTestEnvironment} from '../../lib/environment';
 import {logger} from '../../lib/logger';
-import {
-  MAX_REFUND_METADATA_TICKETS,
-  REFUND_REQUEST_METADATA_KEY,
-  REFUND_TICKETS_METADATA_KEY,
-} from '../../lib/payments/refunds';
+import {REFUND_REQUEST_METADATA_KEY} from '../../lib/payments/refunds';
 import type {StripeRefundSnapshot} from '../../lib/payments/refund_request_validators';
 import {withRetry} from '../../lib/resilience';
 import {summarizeStripeError} from '../../lib/stripe';
@@ -58,12 +54,10 @@ function toSnapshot(refund: Stripe.Refund): StripeRefundSnapshot {
   const status = snapshotStatus(refund.status);
   const failureReason = refund.failure_reason ?? refund.status ?? undefined;
   const requestId = refund.metadata?.[REFUND_REQUEST_METADATA_KEY];
-  const ticketIds = refund.metadata?.[REFUND_TICKETS_METADATA_KEY];
   return {
     stripeRefundId: refund.id,
     status,
     amountCents: refund.amount,
-    metadataTicketIds: ticketIds ? ticketIds.split(',') : [],
     ...(requestId ? {requestId} : {}),
     ...(status === 'failed' && failureReason ? {failureReason} : {}),
     ...(taken ? pickLedgerFields(taken) : {}),
@@ -175,7 +169,6 @@ export async function submitRefundRequestImpl(
           status: 'succeeded',
           amountCents: request.amountCents,
           requestId: request._id,
-          metadataTicketIds: [],
         },
       ],
     });
@@ -205,16 +198,7 @@ export async function submitRefundRequestImpl(
             amount: amountCents,
             expand: [...REFUND_EXPAND],
             reason: 'requested_by_customer',
-            metadata: {
-              [REFUND_REQUEST_METADATA_KEY]: request._id,
-              ...(request.kind === 'admin' && request.ticketIds.length > 0
-                ? {
-                    [REFUND_TICKETS_METADATA_KEY]: request.ticketIds
-                      .slice(0, MAX_REFUND_METADATA_TICKETS)
-                      .join(','),
-                  }
-                : {}),
-            },
+            metadata: {[REFUND_REQUEST_METADATA_KEY]: request._id},
             // Direct charges only: give the organizer back Braket's fee too.
             ...(request.connectedAccountId
               ? {refund_application_fee: true}

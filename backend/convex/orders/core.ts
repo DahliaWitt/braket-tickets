@@ -52,7 +52,6 @@ import {
   settlePaidOrderFromStripeHandler,
   recordFinancialEventHandler,
   applyExternalRefundHandler,
-  applyChargeRefundsHandler,
   cancelOpenOrdersForEventHandler,
   getHeldInventoryReconciliationHandler,
 } from './_impl/core_handlers';
@@ -303,10 +302,6 @@ const stripeOrderSettlementResultValidator = v.object({
   releasedAt: v.optional(v.number()),
   outcome: literals('completed', 'refund_required', 'already_refunded'),
   refundRequestId: v.optional(v.id('refund_requests')),
-  eventId: v.optional(v.id('events')),
-  refundedAmountCents: v.optional(v.number()),
-  stripePaymentIntentId: v.optional(v.string()),
-  stripeChargeId: v.optional(v.string()),
 });
 
 const stripeOrderSettlementArgs = {
@@ -361,27 +356,6 @@ export const recordFinancialEvent = internalMutation({
   },
   returns: v.null(),
   handler: recordFinancialEventHandler,
-});
-
-/** Records every live Stripe refund on an order's charge, given oldest first. */
-export const applyChargeRefunds = internalMutation({
-  args: {
-    orderId: v.id('ticket_orders'),
-    refunds: v.array(
-      v.object({
-        stripeRefundId: v.string(),
-        amountCents: v.number(),
-        // Stripe metadata, which anyone with access to the refund can edit.
-        preferredTicketIds: v.array(v.string()),
-        processorFeeCents: v.optional(v.number()),
-        platformFeeCents: v.optional(v.number()),
-        connectedAccountNetCents: v.optional(v.number()),
-        alreadyApplied: v.optional(v.boolean()),
-      }),
-    ),
-  },
-  returns: v.null(),
-  handler: applyChargeRefundsHandler,
 });
 
 export const applyExternalRefund = internalMutation({

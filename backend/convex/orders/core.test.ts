@@ -2524,7 +2524,11 @@ describe('orders', () => {
         errorSpy.mockRestore();
       }
       expect(result.outcome).toBe('refund_required');
-      expect(result.refundedAmountCents).toBe(2500);
+      expect(
+        await t.query(internal.orders.refund_requests.get, {
+          requestId: result.refundRequestId!,
+        }),
+      ).toMatchObject({status: 'queued', amountCents: 2500});
 
       const after = await t.run(async (ctx) => ({
         order: await ctx.db.get('ticket_orders', resaleOrder.orderId),
@@ -2985,7 +2989,11 @@ describe('orders', () => {
         },
       );
       expect(late.outcome).toBe('refund_required');
-      expect(late.refundedAmountCents).toBe(5000);
+      expect(
+        await t.query(internal.orders.refund_requests.get, {
+          requestId: late.refundRequestId!,
+        }),
+      ).toMatchObject({status: 'queued', amountCents: 5000});
       const tickets = await t.run((ctx) =>
         ctx.db
           .query('tickets')
@@ -3058,7 +3066,11 @@ describe('orders', () => {
       },
     );
     expect(late.outcome).toBe('refund_required');
-    expect(late.refundedAmountCents).toBe(2500);
+    expect(
+      await t.query(internal.orders.refund_requests.get, {
+        requestId: late.refundRequestId!,
+      }),
+    ).toMatchObject({status: 'queued', amountCents: 2500});
 
     const after = await t.run(async (ctx) => ({
       listing: await ctx.db.get('resale_listings', listingId),
@@ -3191,7 +3203,11 @@ describe('orders', () => {
       errorSpy.mockRestore();
     }
     expect(result.outcome).toBe('refund_required');
-    expect(result.refundedAmountCents).toBe(5000);
+    expect(
+      await t.query(internal.orders.refund_requests.get, {
+        requestId: result.refundRequestId!,
+      }),
+    ).toMatchObject({status: 'queued', amountCents: 5000});
 
     const after = await t.run(async (ctx) => ({
       order: await ctx.db.get('ticket_orders', order.orderId),

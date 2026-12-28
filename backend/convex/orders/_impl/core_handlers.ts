@@ -182,8 +182,6 @@ type ApplyExternalRefundArgs = {
   stripeRefundId?: string;
   ledgerRefundAmountCents?: number;
   ticketIdsToRefund?: Id<'tickets'>[];
-  /** Tickets the refunds were for. Cancelled first, if the money covers them. */
-  preferredTicketIds?: string[];
   refundedBy?: Id<'users'>;
   lostProcessingFeeCents?: number;
   processorFeeCents?: number;
@@ -217,10 +215,6 @@ type StripeOrderSettlementResult = CheckoutStatusResult & {
   outcome: 'completed' | 'refund_required' | 'already_refunded';
   /** Set with `refund_required`: the recorded refund to submit. */
   refundRequestId?: Id<'refund_requests'>;
-  eventId?: Id<'events'>;
-  refundedAmountCents?: number;
-  stripePaymentIntentId?: string;
-  stripeChargeId?: string;
 };
 
 function toOpenOrderResult(order: {
@@ -1190,11 +1184,6 @@ export async function prepareStripeOrderSettlementHandler(
       ...(lateInvalid.refundRequestId
         ? {refundRequestId: lateInvalid.refundRequestId}
         : {}),
-      eventId: lateInvalid.order.eventId,
-      refundedAmountCents: lateInvalid.refundedAmountCents,
-      stripePaymentIntentId:
-        args.stripePaymentIntentId ?? lateInvalid.stripePaymentIntentId,
-      stripeChargeId: args.stripeChargeId ?? lateInvalid.stripeChargeId,
     };
   }
 
@@ -1252,7 +1241,6 @@ type ApplyChargeRefundsArgs = {
   refunds: {
     stripeRefundId: string;
     amountCents: number;
-    preferredTicketIds: string[];
     processorFeeCents?: number;
     platformFeeCents?: number;
     connectedAccountNetCents?: number;
@@ -1277,13 +1265,17 @@ export async function applyChargeRefundsHandler(
   ctx: MutationCtx,
   args: ApplyChargeRefundsArgs,
 ) {
+  let refundedAmountCents = 0;
   const recordedRefundIds = new Set<string | undefined>();
-  for await (const {stripeRefundId} of ctx.db
+  for await (const {stripeRefundId, ticketIds, amountCents = 0} of ctx.db
     .query('order_financial_events')
     .withIndex('by_order_and_kind', (q) =>
       q.eq('orderId', args.orderId).eq('kind', 'payment_refunded'),
     )) {
     recordedRefundIds.add(stripeRefundId);
+    // Paid by hand after a refund failed, so Stripe's list leaves it out. Rows
+    // from before `ticketIds` existed may be Stripe refunds without their id.
+    if (!stripeRefundId && ticketIds) refundedAmountCents += amountCents;
   }
   const recordedThenOldestFirst = [...args.refunds].sort(
     (a, b) =>
@@ -1291,16 +1283,12 @@ export async function applyChargeRefundsHandler(
       Number(recordedRefundIds.has(a.stripeRefundId)),
   );
 
-  let refundedAmountCents = 0;
-  const preferredTicketIds: string[] = [];
   for (const refund of recordedThenOldestFirst) {
     refundedAmountCents += refund.amountCents;
     if (refund.alreadyApplied) continue;
-    preferredTicketIds.push(...refund.preferredTicketIds);
     await applyExternalRefundHandler(ctx, {
       orderId: args.orderId,
       refundedAmountCents,
-      preferredTicketIds,
       stripeRefundId: refund.stripeRefundId,
       ledgerRefundAmountCents: refund.amountCents,
       processorFeeCents: refund.processorFeeCents,
@@ -1419,19 +1407,11 @@ export async function applyExternalRefundHandler(
         // of the remaining valid tickets, so a `used` ticket is never
         // invalidated to "fill" the refund (that is only ever done via the
         // explicit forceRefundAll path, which passes ticketIdsToRefund).
-        const preferredTicketIds = new Set<string>(args.preferredTicketIds);
-        const candidates = activeTickets
-          .filter(
-            (ticket) =>
-              !awaitingRefundTicketIds.has(ticket._id) &&
-              (isValidTicketStatus(ticket.status) ||
-                preferredTicketIds.has(ticket._id)),
-          )
-          .sort(
-            (a, b) =>
-              Number(preferredTicketIds.has(b._id)) -
-              Number(preferredTicketIds.has(a._id)),
-          );
+        const candidates = activeTickets.filter(
+          (ticket) =>
+            isValidTicketStatus(ticket.status) &&
+            !awaitingRefundTicketIds.has(ticket._id),
+        );
         const refundableTicketCount = calculateRefundedTicketCount(
           order.amountCents,
           order.quantity,
@@ -1441,11 +1421,7 @@ export async function applyExternalRefundHandler(
           0,
           refundableTicketCount - paidBackTicketCount,
         );
-        // A preferred ticket that was checked in after its refund started uses up
-        // that refund, so no other ticket is cancelled in its place.
-        return candidates
-          .slice(0, newlyRefundableCount)
-          .filter((ticket) => isValidTicketStatus(ticket.status));
+        return candidates.slice(0, newlyRefundableCount);
       })();
 
   // Remember which tickets this refund paid for, in case it fails later.
@@ -1594,10 +1570,11 @@ async function getTicketIdsWithReturnedRefund(
   for await (const row of ctx.db
     .query('order_financial_events')
     .withIndex('by_order', (q) => q.eq('orderId', orderId))) {
-    if (!row.stripeRefundId) continue;
+    // Money an operator paid by hand has no Stripe refund.
+    const refundId = row.stripeRefundId ?? row._id;
     if (row.kind === 'payment_refunded')
-      paid.set(row.stripeRefundId, row.ticketIds ?? []);
-    if (row.kind === 'payment_refund_failed') returned.add(row.stripeRefundId);
+      paid.set(refundId, row.ticketIds ?? []);
+    if (row.kind === 'payment_refund_failed') returned.add(refundId);
   }
   const unpaid = new Set<string>();
   for (const refundId of returned)

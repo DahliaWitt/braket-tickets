@@ -73,9 +73,8 @@ export const stripeRefundSnapshotValidator = v.object({
   status: literals('pending', 'succeeded', 'failed'),
   amountCents: v.number(),
   failureReason: v.optional(v.string()),
-  // Both come from Stripe metadata, which anyone with dashboard access can edit.
+  // From Stripe metadata, which anyone with dashboard access can edit.
   requestId: v.optional(v.string()),
-  metadataTicketIds: v.array(v.string()),
   processorFeeCents: v.optional(v.number()),
   platformFeeCents: v.optional(v.number()),
   connectedAccountNetCents: v.optional(v.number()),

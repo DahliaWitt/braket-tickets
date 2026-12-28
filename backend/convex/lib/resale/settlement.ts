@@ -285,17 +285,6 @@ export type DeriveSettlementInput = {
 };
 
 /**
- * Seller-refund context whose `stripePaymentIntentId` is narrowed from
- * `string | undefined` on `Doc<'ticket_orders'>` down to a concrete
- * `string`. Only produced inside the `queued` branch of `RefundDecision`,
- * so the enqueue site does not re-check presence.
- */
-export type EnqueueableSellerRefundContext = {
-  sellerOrderId: Id<'ticket_orders'>;
-  sellerOrderStripePaymentIntentId: string;
-};
-
-/**
  * Discriminated outcome of the seller-refund classification step.
  *
  * - `none`: no recoverable payment to refund against — complimentary /
@@ -305,16 +294,12 @@ export type EnqueueableSellerRefundContext = {
  * - `immediate`: seller order is refundable but no refund is owed
  *   (e.g. 100% resale fee). Same in-mutation resolution, no workpool
  *   entry needed.
- * - `queued`: Stripe refund must be queued. Context carries the narrowed
- *   PI so the enqueue site does not re-check presence.
+ * - `queued`: Stripe refund must be queued against the seller's order.
  */
 export type RefundDecision =
   | {kind: 'none'}
   | {kind: 'immediate'}
-  | {
-      kind: 'queued';
-      refundContext: EnqueueableSellerRefundContext;
-    };
+  | {kind: 'queued'; sellerOrderId: Id<'ticket_orders'>};
 
 export type ResaleSettlement = {
   sellerPaidAmount: number;
@@ -520,13 +505,7 @@ export function deriveResaleSettlement(
     resaleFeeCents,
     sellerRefundAmount,
     lostProcessingFeeCents,
-    refund: {
-      kind: 'queued',
-      refundContext: {
-        sellerOrderId: sellerOrder._id,
-        sellerOrderStripePaymentIntentId: sellerOrder.stripePaymentIntentId,
-      },
-    },
+    refund: {kind: 'queued', sellerOrderId: sellerOrder._id},
   };
 }
 
@@ -644,7 +623,7 @@ async function enqueueSellerRefundIfNeeded(
   if (settlement.refund.kind !== 'queued') return;
 
   const requestId = await ensureSellerRefundRequestState(ctx, {
-    sellerOrderId: settlement.refund.refundContext.sellerOrderId,
+    sellerOrderId: settlement.refund.sellerOrderId,
     listingId,
     refundAmountCents: settlement.sellerRefundAmount,
     lostProcessingFeeCents: settlement.lostProcessingFeeCents,

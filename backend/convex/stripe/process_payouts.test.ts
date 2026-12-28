@@ -618,7 +618,6 @@ describe('processScheduledPayouts — Connect account branch', () => {
       stripeRefundId: 're_unpaid',
       amountCents: 2500,
       requestId: requestId!,
-      metadataTicketIds: [],
     };
     for (const status of ['pending', 'failed'] as const) {
       await t.mutation(internal.orders.refund_requests.syncStripeRefunds, {
@@ -638,7 +637,6 @@ describe('processScheduledPayouts — Connect account branch', () => {
           stripeRefundId: 're_paid',
           status: 'succeeded',
           amountCents: 2500,
-          metadataTicketIds: [],
           connectedAccountNetCents: -2400,
         },
       ],

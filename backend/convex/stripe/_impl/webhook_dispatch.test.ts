@@ -802,38 +802,6 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     ]);
   });
 
-  it('cancels the tickets named by an app refund the app has not recorded yet', async () => {
-    const {t, ctx, orderId, ticketIds, ticketStatuses, refundRows} =
-      await seedPaidOrder();
-    const {stripe, setRefunds} = stripeWithRefunds();
-    const [, secondTicketId, thirdTicketId] = ticketIds;
-    setRefunds(
-      stripeRefund('re_app', 5000, {
-        metadata: {braketTicketIds: `${secondTicketId},${thirdTicketId}`},
-      }),
-    );
-    const expectedStatuses = ['valid', 'refunded', 'refunded'];
-
-    await dispatchStripeEvent(
-      ctx,
-      chargeRefundedEvent('evt_before_app', 5000),
-      stripe,
-      ACCOUNT_ID,
-    );
-    expect(await ticketStatuses()).toEqual(expectedStatuses);
-    expect(await refundRows()).toEqual([['re_app', 5000, -5000]]);
-
-    await t.mutation(internal.orders.core.applyExternalRefund, {
-      orderId,
-      refundedAmountCents: 5000,
-      stripeRefundId: 're_app',
-      ledgerRefundAmountCents: 5000,
-      ticketIdsToRefund: [secondTicketId!, thirdTicketId!],
-    });
-    expect(await ticketStatuses()).toEqual(expectedStatuses);
-    expect(await refundRows()).toEqual([['re_app', 5000, -5000]]);
-  });
-
   it('emails the buyer once per refund, with the ticket that refund cancelled', async () => {
     vi.stubEnv('IS_TEST', 'true');
     const {t, ctx, orderId, ticketIds, ticketStatuses} = await seedPaidOrder();
@@ -849,9 +817,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     // $35 then $15 cancels one ticket each only if the older one counts first.
     setRefunds(
       stripeRefund('re_3_dashboard', 1500),
-      stripeRefund('re_2_app', 2500, {
-        metadata: {braketTicketIds: ticketIds[1]!},
-      }),
+      stripeRefund('re_2_app', 2500),
       stripeRefund('re_1_dashboard', 3500),
     );
 
@@ -881,18 +847,13 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     const {t, ctx, orderId, ticketIds, ticketStatuses, refundRows} =
       await seedPaidOrder();
     const {stripe, setRefunds} = stripeWithRefunds();
-    // An app refund of the first ticket, which the oldest refund takes first.
-    const metadata = {braketTicketIds: ticketIds[0]!};
     const newest = stripeRefund('re_3_newest', 1000);
     const oldest = stripeRefund('re_1_oldest', 2500);
     const event = chargeRefundedEvent('evt_missing_balance', 6000);
 
     setRefunds(
       newest,
-      stripeRefund('re_2_unsettled', 2500, {
-        metadata,
-        balance_transaction: null,
-      }),
+      stripeRefund('re_2_unsettled', 2500, {balance_transaction: null}),
       oldest,
     );
     await expect(
@@ -915,11 +876,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       ledgerRefundAmountCents: 2500,
       ticketIdsToRefund: [ticketIds[0]!],
     });
-    setRefunds(
-      newest,
-      stripeRefund('re_2_unsettled', 2500, {metadata}),
-      oldest,
-    );
+    setRefunds(newest, stripeRefund('re_2_unsettled', 2500), oldest);
     await dispatchStripeEvent(ctx, event, stripe, ACCOUNT_ID);
     expect(await refundRows()).toEqual([
       ['re_1_oldest', 2500, -2500],
@@ -929,73 +886,6 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     // Two paid-back tickets must be cancelled, though both refunds were for the
     // first one.
     expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
-  });
-
-  it('cancels no other ticket when the refunded one was checked in before the webhook', async () => {
-    const {ctx, checkIn, ticketIds, ticketStatuses, refundRows} =
-      await seedPaidOrder();
-    const {stripe, setRefunds} = stripeWithRefunds();
-    const thirdTicketId = ticketIds[2]!;
-    await checkIn(thirdTicketId);
-    setRefunds(
-      stripeRefund('re_app', 2500, {
-        metadata: {braketTicketIds: thirdTicketId},
-      }),
-    );
-
-    await dispatchStripeEvent(
-      ctx,
-      chargeRefundedEvent('evt_checked_in', 2500),
-      stripe,
-      ACCOUNT_ID,
-    );
-
-    expect(await refundRows()).toEqual([['re_app', 2500, -2500]]);
-    expect(await ticketStatuses()).toEqual(['valid', 'valid', 'used']);
-  });
-
-  // Anyone who can open the refund in Stripe can edit its metadata.
-  it('never cancels more than the refunded money covers, whatever ticket the metadata names', async () => {
-    const {ctx, checkIn, ticketIds, ticketStatuses, refundRows} =
-      await seedPaidOrder();
-    const {stripe, setRefunds} = stripeWithRefunds();
-    const [checkedInId, secondTicketId, thirdTicketId] = ticketIds;
-    await checkIn(checkedInId!);
-
-    const small = stripeRefund('re_1_small', 100, {
-      metadata: {braketTicketIds: thirdTicketId},
-    });
-
-    setRefunds(small);
-    await dispatchStripeEvent(
-      ctx,
-      chargeRefundedEvent('evt_small', 100),
-      stripe,
-      ACCOUNT_ID,
-    );
-    expect(await ticketStatuses()).toEqual(['used', 'valid', 'valid']);
-
-    // The first event covers one ticket. The second only renames it.
-    for (const [eventId, braketTicketIds] of [
-      ['evt_full', 'not-a-ticket'],
-      ['evt_renamed', secondTicketId],
-    ]) {
-      setRefunds(
-        stripeRefund('re_2_full', 2500, {metadata: {braketTicketIds}}),
-        small,
-      );
-      await dispatchStripeEvent(
-        ctx,
-        chargeRefundedEvent(eventId!, 2600),
-        stripe,
-        ACCOUNT_ID,
-      );
-      expect(await refundRows()).toEqual([
-        ['re_1_small', 100, -100],
-        ['re_2_full', 2500, -2500],
-      ]);
-      expect(await ticketStatuses()).toEqual(['used', 'valid', 'refunded']);
-    }
   });
 
   it('counts the kept resale fees of sold tickets toward later dashboard refunds', async () => {
@@ -1061,7 +951,6 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
                 status: 'succeeded',
                 amountCents: 1250,
                 requestId: request!._id,
-                metadataTicketIds: [],
               },
             ],
           },

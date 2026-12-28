@@ -13,16 +13,6 @@ import {
   requireRefundOrderAction,
   requireRefundTicketAction,
 } from '../lib/payments/refund_processing';
-import {loadOrderFinancial} from '../lib/orders/financial_reporting';
-
-const orderFinancialResultValidator = v.object({
-  orderId: v.id('ticket_orders'),
-  eventId: v.id('events'),
-  capturedAmountCents: v.number(),
-  refundedAmountCents: v.number(),
-  originalProcessorFeeCents: v.number(),
-  processorFeeCents: v.number(),
-});
 
 /**
  * Records what an admin asked to refund, then asks Stripe to pay it. `pending`
@@ -88,24 +78,6 @@ async function refundForAdmin(
     `Stripe did not accept this refund: ${request?.failureReason ?? 'unknown reason'}`,
   );
 }
-
-export const getOrderFinancialInternal = internalQuery({
-  args: {orderId: v.id('ticket_orders')},
-  returns: v.nullable(orderFinancialResultValidator),
-  handler: async (ctx, args) => {
-    const financial = await loadOrderFinancial(ctx.db, args.orderId);
-    if (!financial) return null;
-
-    return {
-      orderId: financial.orderId,
-      eventId: financial.eventId,
-      capturedAmountCents: financial.capturedAmountCents,
-      refundedAmountCents: financial.refundedAmountCents,
-      originalProcessorFeeCents: financial.originalProcessorFeeCents,
-      processorFeeCents: financial.processorFeeCents,
-    };
-  },
-});
 
 // Resolve the organizer that owns an order, via the order's event.
 // Used by `requireRefundOrderAction` in refund_processing to gate

@@ -274,7 +274,7 @@ Stripe [holds a card refund as pending](https://docs.stripe.com/connect/charges#
 ### Failed refund
 
 1. Read `failureReason` and look at the refund in Stripe. If the charge is disputed, settle the dispute first. The bank may already have returned the money.
-2. Try to pay it again. Braket looks in Stripe first and records a refund that already exists, so this can't pay the same debt twice.
+2. Try to pay it again. Braket looks in Stripe first, so a retry whose answer was lost is recorded, not repeated.
    - Buyer refund: use **Force Refund All** on the order. It pays the failed amount again under a new key. It also refunds the rest of the order, so use the command below if other tickets must stay valid.
    - Any refund, by its request ID:
 
@@ -294,7 +294,9 @@ Stripe [holds a card refund as pending](https://docs.stripe.com/connect/charges#
    pnpm convex run --prod orders/refund_requests:closeFailed '{"requestId":"<refund_requests_id>","note":"paid by bank transfer 2027-01-14, support case 123"}'
    ```
 
-4. Tell the person who was owed the money. Braket does not email them about a failed refund.
+   This counts the money as paid back and cancels any of the refund's tickets that are still valid. Only use it once the person has the money.
+
+4. Tell the person who was owed the money. Braket does not email them about a failed refund. If `closeFailed` cancelled a ticket, the buyer gets an email saying the cancellation itself sent no money.
 
 A ticket whose refund failed after it was paid stays cancelled, and inventory is not changed a second time.
 
@@ -316,7 +318,7 @@ A refund made in the Stripe Dashboard reaches the app through `charge.refunded`,
 - A refund of exactly a failed refund's amount counts as making that failed refund good.
 - A resale fee that stays on the order counts as paid back for the resold ticket, once the seller has been paid. With $25 tickets and a 10% fee, a $25 refund after a resale cancels one more ticket.
 - A smaller refund is recorded, but every ticket stays valid. Later refunds add to it: $10 and then $15 on $25 tickets cancels one ticket.
-- The app saves its request ID as `braketRefundRequestId` and up to 13 ticket IDs as `braketTicketIds` on refunds it makes. Don't edit that metadata.
+- The app saves its request ID as `braketRefundRequestId` on refunds it makes. Don't edit that metadata.
 - To pick up a refund the app missed, run this. It is safe to repeat:
 
   ```bash

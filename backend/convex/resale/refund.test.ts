@@ -134,7 +134,6 @@ async function seedPaidOrder(
           status: 'succeeded',
           amountCents: request.amountCents,
           requestId: request._id,
-          metadataTicketIds: [],
         },
       ],
     });
@@ -366,7 +365,6 @@ describe('resale seller refunds', () => {
             status: 'succeeded',
             amountCents: 2_395,
             requestId: request._id,
-            metadataTicketIds: [],
             processorFeeCents: 30,
             connectedAccountNetCents: -2_365,
           },
