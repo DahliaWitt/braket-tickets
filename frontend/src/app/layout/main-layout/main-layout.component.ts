@@ -68,7 +68,7 @@ export class MainLayoutComponent {
       });
     }
 
-    if (this.auth.isCommunityAdmin() || this.auth.userRole() === 'root_admin') {
+    if (this.auth.canOpenCommunityAdmin()) {
       const defaultCommunity = this.shouldUseCommunityAdminDefault()
         ? this.communityAdminDefaults.defaultCommunityId()
         : null;
