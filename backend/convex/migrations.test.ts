@@ -5,6 +5,12 @@ import type {Id} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
 import {readShardedMarketingEmailStats} from './lib/marketing_emails/stats_counter';
 import {
+  addMember,
+  authz,
+  countOrganizerMembers,
+  organizerScope,
+} from './lib/authz';
+import {
   COMMUNITY_TIER_DESCRIPTION,
   REGULAR_TIER_DESCRIPTION,
   SUPPORTER_TIER_DESCRIPTION,
@@ -776,5 +782,76 @@ describe('magic link attribution migrations', () => {
       await runBackfill(t, migration);
     }
     expect(await readState()).toEqual(afterMigration);
+  });
+});
+
+describe('backfillOrganizerMemberCounts migration', () => {
+  it('dry-runs without committing, reconciles drifted member counts from authz, and is idempotent', async () => {
+    const t = convexTest();
+    const driftedOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Drifted Count Community'},
+    )) as Id<'organizers'>;
+    const emptyOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Empty Count Community'},
+    )) as Id<'organizers'>;
+    const [userA, userB, userC] = (await Promise.all([
+      t.mutation(api.testing.users.createUserDirectly, {
+        email: 'member-count-a@example.com',
+        name: 'Count A',
+      }),
+      t.mutation(api.testing.users.createUserDirectly, {
+        email: 'member-count-b@example.com',
+        name: 'Count B',
+      }),
+      t.mutation(api.testing.users.createUserDirectly, {
+        email: 'member-count-c@example.com',
+        name: 'Count C',
+      }),
+    ])) as [Id<'users'>, Id<'users'>, Id<'users'>];
+
+    // Stage 2 legacy members directly in authz (bypassing the sharded counter)
+    // and 1 live member through addMember so the counter starts drifted at 1.
+    await t.run(async (ctx) => {
+      await authz.assignRole(
+        ctx,
+        userA,
+        'member',
+        organizerScope(driftedOrgId),
+      );
+      await authz.assignRole(
+        ctx,
+        userB,
+        'member',
+        organizerScope(driftedOrgId),
+      );
+      await addMember(ctx, userC, driftedOrgId);
+    });
+
+    const readCounts = () =>
+      t.run(async (ctx) => ({
+        drifted: await countOrganizerMembers(ctx, driftedOrgId),
+        empty: await countOrganizerMembers(ctx, emptyOrgId),
+      }));
+
+    expect(await readCounts()).toEqual({drifted: 1, empty: 0});
+
+    await expect(
+      t.mutation(internal.migrations.backfillOrganizerMemberCounts, {
+        cursor: null,
+        dryRun: true,
+        batchSize: 100,
+        oneBatchOnly: true,
+      }),
+    ).rejects.toThrow(/Dry run/i);
+    expect(await readCounts()).toEqual({drifted: 1, empty: 0});
+
+    await runBackfill(t, internal.migrations.backfillOrganizerMemberCounts);
+    expect(await readCounts()).toEqual({drifted: 3, empty: 0});
+
+    // Second run is a no-op.
+    await runBackfill(t, internal.migrations.backfillOrganizerMemberCounts);
+    expect(await readCounts()).toEqual({drifted: 3, empty: 0});
   });
 });

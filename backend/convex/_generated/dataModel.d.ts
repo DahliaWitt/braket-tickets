@@ -1111,32 +1111,6 @@ export type DataModel = {
     searchIndexes: {};
     vectorIndexes: {};
   };
-  organizer_trust_links: {
-    document: {
-      trustedOrganizerId: Id<"organizers">;
-      trustingOrganizerId: Id<"organizers">;
-      _id: Id<"organizer_trust_links">;
-      _creationTime: number;
-    };
-    fieldPaths:
-      "_creationTime" | "_id" | "trustedOrganizerId" | "trustingOrganizerId";
-    indexes: {
-      by_id: ["_id"];
-      by_creation_time: ["_creationTime"];
-      by_trustedOrganizerId_and_trustingOrganizerId: [
-        "trustedOrganizerId",
-        "trustingOrganizerId",
-        "_creationTime",
-      ];
-      by_trustingOrganizerId_and_trustedOrganizerId: [
-        "trustingOrganizerId",
-        "trustedOrganizerId",
-        "_creationTime",
-      ];
-    };
-    searchIndexes: {};
-    vectorIndexes: {};
-  };
   organizer_user_directory: {
     document: {
       applicationAnswers?: Record<
