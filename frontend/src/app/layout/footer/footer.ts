@@ -1,7 +1,7 @@
 import {Component, ChangeDetectionStrategy, inject} from '@angular/core';
 import {RouterLink} from '@angular/router';
 
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 import {FeedbackService} from '@/core/services/feedback.service';
 import {logger} from '@/utils/logger';
 
@@ -53,19 +53,18 @@ import {logger} from '@/utils/logger';
 })
 export class FooterComponent {
   private readonly feedback = inject(FeedbackService);
-  private readonly toast = inject(BraToastService);
 
   openFeedback(): void {
     void this.feedback
       .open()
       .then((opened) => {
         if (!opened) {
-          this.toast.error('feedback is unavailable right now');
+          toast.error('feedback is unavailable right now');
         }
       })
       .catch((error: unknown) => {
         logger.error('Failed to open Sentry feedback', error);
-        this.toast.error('feedback is unavailable right now');
+        toast.error('feedback is unavailable right now');
       });
   }
 }

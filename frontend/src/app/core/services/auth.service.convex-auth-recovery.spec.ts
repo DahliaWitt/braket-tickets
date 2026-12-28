@@ -25,7 +25,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {logger} from '@/utils/logger';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
-import {BraToastService} from '@ui/components/composites/toast/toast.service';
+import {toast} from 'ngx-sonner';
 import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 
 /**
@@ -65,7 +65,6 @@ describe('AuthService Convex auth recovery', () => {
   class InvitePage {
     readonly destroyRef = inject(DestroyRef);
   }
-  let toastSpy: {error: ReturnType<typeof vi.fn>};
   let mutation: Mock<
     (fn: FunctionReference<'mutation'>, args: unknown) => Promise<unknown>
   >;
@@ -84,7 +83,7 @@ describe('AuthService Convex auth recovery', () => {
       getSession: vi.fn().mockResolvedValue({data: session, error: null}),
       convex: {token: vi.fn()},
     };
-    toastSpy = {error: vi.fn()};
+    vi.spyOn(toast, 'error');
 
     client = new MockConvexClient();
     // `syncCurrentUser` resolves the caller from the Convex identity, so it
@@ -143,7 +142,6 @@ describe('AuthService Convex auth recovery', () => {
           ],
           withRouterConfig({onSameUrlNavigation: 'reload'}),
         ),
-        {provide: BraToastService, useValue: toastSpy},
         {provide: AUTH_CLIENT, useValue: authClient as unknown as AuthClient},
       ],
     });
@@ -309,7 +307,7 @@ describe('AuthService Convex auth recovery', () => {
       await settle(2_010);
 
       expect(service.isAuthenticated()).toBe(false);
-      expect(toastSpy.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/session expired/i),
       );
       expect(TestBed.inject(Router).url).toBe(
@@ -330,7 +328,7 @@ describe('AuthService Convex auth recovery', () => {
     expect(service.isAuthenticated()).toBe(false);
     expect(TestBed.inject(Router).url).toBe(url);
     expect(page.destroyRef.destroyed).toBe(false);
-    expect(toastSpy.error).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('checks the active route when an optimistic admission settles after navigation', async () => {
@@ -351,7 +349,7 @@ describe('AuthService Convex auth recovery', () => {
     expect(service.authSettled()).toBe(true);
     expect(TestBed.inject(Router).url).toBe('/invite/demo-token');
     expect(page.destroyRef.destroyed).toBe(false);
-    expect(toastSpy.error).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('leaves a delayed protected page for signup completion with its return URL', async () => {
