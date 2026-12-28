@@ -119,6 +119,13 @@ export class EventPublishDialogComponentHarness extends ComponentHarness {
     return el ? Number.parseInt(await el.text(), 10) : null;
   }
 
+  async retryRecipientCount(): Promise<void> {
+    const button = await this.locatorFor(
+      '[data-testid="recipient-count-retry"]',
+    )();
+    await button.click();
+  }
+
   async getLastSentText(): Promise<string | null> {
     const el = await this.getLastSentEl();
     return el ? el.text() : null;
