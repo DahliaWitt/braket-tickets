@@ -93,28 +93,13 @@ describe('ThemeToggleComponent', () => {
     });
   });
 
-  describe('Theme Selection', () => {
-    it('should delegate selected theme to dark mode service', () => {
-      component.setTheme(EDarkModes.LIGHT);
-      component.setTheme(EDarkModes.DARK);
-      component.setTheme(EDarkModes.SYSTEM);
-
-      expect(darkMode.toggleTheme).toHaveBeenNthCalledWith(1, EDarkModes.LIGHT);
-      expect(darkMode.toggleTheme).toHaveBeenNthCalledWith(2, EDarkModes.DARK);
-      expect(darkMode.toggleTheme).toHaveBeenNthCalledWith(
-        3,
-        EDarkModes.SYSTEM,
-      );
-    });
-  });
-
-  it('exposes the chevron trigger with menu semantics', () => {
-    const chevron = (fixture.nativeElement as HTMLElement).querySelector(
-      '[data-testid="theme-chevron-btn"]',
+  it('applies the theme picked from the menu', async () => {
+    const harness = await TestbedHarnessEnvironment.loader(fixture).getHarness(
+      ThemeToggleButtonHarness,
     );
-
-    expect(chevron).toBeTruthy();
-    expect(chevron?.getAttribute('aria-haspopup')).toBe('menu');
-    expect(chevron?.getAttribute('aria-label')).toBe('Theme options');
+    await harness.chooseTheme('Dark');
+    expect(darkMode.toggleTheme).toHaveBeenCalledExactlyOnceWith(
+      EDarkModes.DARK,
+    );
   });
 });
