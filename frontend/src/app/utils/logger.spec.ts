@@ -3,12 +3,10 @@
 
 import type * as EnvironmentModule from '../../environments/environment';
 import type * as LoggerModule from './logger';
-import {CIRCULAR_VALUE} from '@shared/log-sanitizer';
+import {CIRCULAR_VALUE, REDACTED_VALUE, sanitize} from '@shared/log-sanitizer';
 
 describe('logger', () => {
   let logger: typeof LoggerModule.logger;
-  let sanitize: typeof LoggerModule.sanitize;
-  let REDACTED_VALUE: typeof LoggerModule.REDACTED_VALUE;
   let environment: typeof EnvironmentModule.environment;
   let consoleSpy: {
     log: ReturnType<typeof vi.spyOn>;
@@ -23,7 +21,7 @@ describe('logger', () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({logger, sanitize, REDACTED_VALUE} = await import('./logger'));
+    ({logger} = await import('./logger'));
     ({environment} = await import('../../environments/environment'));
     environment.production = false;
     localStorage.removeItem('debug');

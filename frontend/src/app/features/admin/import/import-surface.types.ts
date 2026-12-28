@@ -1,5 +1,4 @@
 import type {ImportRowValues} from './import-config';
-import type {ImportFieldKey} from './import.types';
 
 /** Dedup mode the buyer target offers; guest target is always 'skip'. */
 export type DedupMode = 'skip' | 'include';
@@ -45,9 +44,6 @@ export interface ImportReportOutcome {
   readonly status: 'inserted' | 'skipped' | 'failed';
   readonly reason?: string;
 }
-
-/** Manual column mapping the admin builds on the mapping step. */
-export type ManualColumnMapping = ReadonlyMap<number, ImportFieldKey | null>;
 
 /** Stepped flow states. Mapping only appears when the parse is ambiguous. */
 export type ImportStep = 'input' | 'mapping' | 'preview' | 'report';
