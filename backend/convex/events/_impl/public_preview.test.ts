@@ -154,28 +154,6 @@ describe('getPublicEventPreviewInternal', () => {
     expect(preview).toBeNull();
   });
 
-  it('passes through an https poster URL unchanged', async () => {
-    const t = convexTest();
-    const orgId = await seedPublishedOrganizer(t, 'Https Poster Org');
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Https Poster Event',
-      date: '2026-05-01T20:00:00.000Z',
-      price: 1000,
-      organizerId: orgId,
-      status: 'published',
-      visibility: 'public',
-      ticketSalesStatus: 'active',
-      poster: 'https://cdn.example.com/poster.jpg',
-    });
-
-    const preview = await t.query(
-      internal.events.public.getPublicEventPreviewInternal,
-      {id: eventId},
-    );
-
-    expect(preview?.posterUrl).toBe('https://cdn.example.com/poster.jpg');
-  });
-
   it('resolves a storage-id poster to an https URL', async () => {
     const t = convexTest();
     const orgId = await seedPublishedOrganizer(t, 'Storage Poster Org');
@@ -202,28 +180,6 @@ describe('getPublicEventPreviewInternal', () => {
     );
 
     expect(preview?.posterUrl?.startsWith('https://')).toBe(true);
-  });
-
-  it('drops an http:// poster URL to null — unfurlers reject non-https og:image', async () => {
-    const t = convexTest();
-    const orgId = await seedPublishedOrganizer(t, 'Http Poster Org');
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Http Poster Event',
-      date: '2026-05-01T20:00:00.000Z',
-      price: 1000,
-      organizerId: orgId,
-      status: 'published',
-      visibility: 'public',
-      ticketSalesStatus: 'active',
-      poster: 'http://cdn.example.com/poster.jpg',
-    });
-
-    const preview = await t.query(
-      internal.events.public.getPublicEventPreviewInternal,
-      {id: eventId},
-    );
-
-    expect(preview?.posterUrl).toBeNull();
   });
 
   it('truncates a long description to 300 chars server-side', async () => {

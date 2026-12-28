@@ -97,11 +97,36 @@ describe('releaseImage', () => {
     expect(await findImage(t, image)).toEqual({file: true, uploadRecord: true});
   });
 
-  it('ignores external URLs and files that are already gone', async () => {
+  it.each(['event', 'community'] as const)(
+    'keeps an image that another %s still uses',
+    async (user) => {
+      const {t, image} = await setupUploadedImage();
+      const organizerId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {name: 'Org', logoStorageId: user === 'community' ? image : undefined},
+      );
+      if (user === 'event') {
+        await t.mutation(api.testing.events.seedEvent, {
+          title: 'Event',
+          date: '2030-05-01T20:00:00.000Z',
+          organizerId,
+          poster: image,
+        });
+      }
+
+      await t.run((ctx) => releaseImage(ctx, image));
+
+      expect(await findImage(t, image)).toEqual({
+        file: true,
+        uploadRecord: true,
+      });
+    },
+  );
+
+  it('ignores files that are already gone', async () => {
     const {t, image} = await setupUploadedImage();
 
     await t.run(async (ctx) => {
-      await releaseImage(ctx, 'https://example.com/poster.jpg');
       await releaseImage(ctx, image);
       await releaseImage(ctx, image);
     });

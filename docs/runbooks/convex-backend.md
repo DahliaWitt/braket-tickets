@@ -378,7 +378,7 @@ localStorage.setItem('debug', 'verbose');
 | Retry pending refund confirmations            | Every 15 minutes | `refundConfirmationRetries` rows parked after a refund email enqueue failed; see payments.md                                                         |
 | Cleanup exhausted refund confirmation retries | Daily            | `refundConfirmationRetries` rows that exhausted retries more than 30 days ago                                                                        |
 | Cleanup Resend component email records        | Daily            | Resend component delivery metadata after provider status retention windows                                                                           |
-| Cleanup orphaned storage uploads              | Hourly           | Stored files older than 1 hour with no `confirmedUploads` or `richEmailImages` row: deletes them as abandoned uploads                                |
+| Cleanup orphaned storage uploads              | Hourly           | Stored files older than 1 hour with no `confirmedUploads` row that no event, community or sent email uses: deletes them as abandoned uploads         |
 | Ops health sweep (one cron per invariant)     | Every 15 minutes | Rows left by silent payment and email failures. A breach logs an ERROR line that Axiom alerts on; see observability.md                               |
 
 The `auditLog` component runs its own daily cron, which deletes audit log entries older than 365 days. It does nothing until `communities/management/audit:configureRetention` has run once. Both deploy workflows run it after every deploy.
