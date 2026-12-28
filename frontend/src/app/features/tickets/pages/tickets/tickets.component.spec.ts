@@ -60,7 +60,6 @@ describe('TicketsComponent', () => {
     userRole: signal('user'),
     authSettled: authSettledSignal,
     isScannerStaff: signal(false),
-    isCommunityAdmin: signal(false),
     logout: vi.fn(),
   };
 

@@ -1361,10 +1361,17 @@ const schemaTables = {
      * Absent on user redemptions and on guest rows written before this field.
      */
     guestEmailLower: v.optional(v.string()),
+    /**
+     * Community of the redeemed link, copied so `by_user_and_organizer` can
+     * answer "has this user redeemed a link for this community?" exactly. A
+     * link's community never changes. Absent on rows written before this field
+     * until `migrations:backfillMagicLinkRedemptionOrganizers` runs.
+     */
+    organizerId: v.optional(v.id('organizers')),
     redeemedAt: v.number(),
   })
     .index('by_magicLink', ['magicLinkId'])
-    .index('by_user', ['userId'])
+    .index('by_user_and_organizer', ['userId', 'organizerId'])
     .index('by_magicLink_user', ['magicLinkId', 'userId'])
     .index('by_magicLink_guest', ['magicLinkId', 'guestSessionId'])
     .index('by_magicLink_guestEmail', ['magicLinkId', 'guestEmailLower'])
@@ -1521,10 +1528,6 @@ const schemaTables = {
     schedulerJobId: v.optional(v.id('_scheduled_functions')),
     recipientCount: v.optional(v.number()), // set at send time only
     sentAt: v.optional(v.number()),
-    totalOpenCount: v.optional(v.number()),
-    uniqueOpenCount: v.optional(v.number()),
-    totalClickCount: v.optional(v.number()),
-    uniqueClickCount: v.optional(v.number()),
     audienceScope: v.optional(audienceScopeValidator),
   })
     .index('by_event', ['eventId'])

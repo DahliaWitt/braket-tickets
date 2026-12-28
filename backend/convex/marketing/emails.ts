@@ -24,11 +24,10 @@ import {
   audienceScopeValidator,
   marketingEmailStatusValidator,
 } from '../lib/validators/marketing';
+import {readShardedMarketingEmailStats} from '../lib/marketing_emails/stats_counter';
 import {
-  readMarketingDeliveryStatsFromRecord,
   recordMarketingDeliveryClick,
   recordMarketingDeliveryOpen,
-  summarizeMarketingDeliveryStats,
 } from '../lib/marketing_emails/tracking';
 import {
   getAnnouncementRecipients as getAudienceRecipients,
@@ -537,7 +536,7 @@ export const recordDeliveryOpen = internalMutation({
   args: {token: v.string()},
   returns: v.boolean(),
   handler: async (ctx, args) =>
-    recordMarketingDeliveryOpen(ctx.db, {
+    recordMarketingDeliveryOpen(ctx, {
       token: args.token,
     }),
 });
@@ -546,7 +545,7 @@ export const recordDeliveryClick = internalMutation({
   args: {token: v.string()},
   returns: v.union(v.string(), v.null()),
   handler: async (ctx, args) =>
-    recordMarketingDeliveryClick(ctx.db, {
+    recordMarketingDeliveryClick(ctx, {
       token: args.token,
     }),
 });
@@ -598,9 +597,7 @@ export const getAnnouncementStatus = query({
       .order('desc')
       .first();
 
-    const stats =
-      readMarketingDeliveryStatsFromRecord(latest) ??
-      (await summarizeMarketingDeliveryStats(ctx.db, latest._id));
+    const stats = await readShardedMarketingEmailStats(ctx, latest._id);
     return {
       _id: latest._id,
       status: latest.status,

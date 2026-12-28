@@ -119,11 +119,10 @@ test.describe('Partial Refund Flow', () => {
     // 6. Switch to Buyers tab (default tab is Analytics)
     await adminPage.getByRole('tab', {name: /Buyers/i}).click();
 
-    // 7. Find the buyer entry — scope to desktop container to avoid strict-mode
-    // violation from duplicate data-testid on mobile card (div.md:hidden)
-    const buyersContainer = adminPage.locator('div.hidden.md\\:block');
-    const row = buyersContainer
-      .locator('[data-testid="buyer-entry"]')
+    // 7. Find the buyer entry — scope to desktop table row to avoid strict-mode
+    // violation from the duplicate mobile card (<z-card data-testid="buyer-entry">)
+    const row = adminPage
+      .locator('tr[data-testid="buyer-entry"]')
       .filter({hasText: 'Zero Refund Buyer'});
     await expect(row).toBeVisible();
 
@@ -222,8 +221,8 @@ test.describe('Partial Refund Flow', () => {
     // after a refund the event-management subtree is re-rendered, which
     // can leave `@ngx-playwright/test`'s snapshotted harness handles
     // pointing at detached DOM nodes.
-    const desktopContainer = adminPage.locator('div.hidden.md\\:block');
-    const statusBadge = desktopContainer.locator(
+    const desktopRows = adminPage.locator('tr[data-testid="buyer-entry"]');
+    const statusBadge = desktopRows.locator(
       `[data-testid="purchase-status"][data-purchase-id="${orderId}"]`,
     );
     await expect(statusBadge).toHaveText(/regular/i, {timeout: 15000});
@@ -236,7 +235,7 @@ test.describe('Partial Refund Flow', () => {
     // subscription push → signal → DOM.
     await expect(statusBadge).toHaveText('REFUNDED', {timeout: 20000});
 
-    const refundBtn = desktopContainer.locator(
+    const refundBtn = desktopRows.locator(
       `[data-testid="refund-payment-action"][data-purchase-id="${orderId}"]`,
     );
     await expect(refundBtn).toBeDisabled({timeout: 10000});
@@ -322,11 +321,10 @@ test.describe('Partial Refund Flow', () => {
     // 7. Switch to Buyers tab (default tab is Analytics)
     await adminPage.getByRole('tab', {name: /Buyers/i}).click();
 
-    // Scope to desktop container to avoid strict-mode violation from duplicate
-    // data-testid on mobile card (div.md:hidden)
-    const buyersContainer = adminPage.locator('div.hidden.md\\:block');
-    const row = buyersContainer
-      .locator('[data-testid="buyer-entry"]')
+    // Scope to desktop table row to avoid strict-mode violation from duplicate
+    // mobile card (<z-card data-testid="buyer-entry">)
+    const row = adminPage
+      .locator('tr[data-testid="buyer-entry"]')
       .filter({hasText: 'Revenue Display Buyer'});
     await expect(row).toBeVisible();
     await clickRefundButton(row);

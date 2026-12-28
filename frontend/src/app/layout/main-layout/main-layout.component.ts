@@ -4,6 +4,7 @@ import {
   computed,
   ChangeDetectionStrategy,
 } from '@angular/core';
+import {NgComponentOutlet} from '@angular/common';
 import {RouterOutlet} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
 import {
@@ -12,18 +13,27 @@ import {
   type NavItem,
 } from '@/layout/header/header';
 import {FooterComponent} from '@/layout/footer/footer';
+import {injectPendingSkeleton} from './pending-skeleton';
 import {CommunityAdminDefaultService} from '@/features/admin/services/community-admin-default.service';
 
 @Component({
   selector: 'app-main-layout',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, HeaderComponent, FooterComponent],
+  imports: [NgComponentOutlet, RouterOutlet, HeaderComponent, FooterComponent],
   template: `
     <div
       class="flex min-h-screen flex-col bg-background font-mono text-foreground selection:bg-primary selection:text-primary-foreground"
     >
       <app-header [navItems]="navItems()" [action]="headerAction()" />
-      <div class="flex-outlet flex grow flex-col">
+      <p class="sr-only" role="status">
+        {{ pendingSkeleton() ? 'loading page' : '' }}
+      </p>
+      <!-- While a skeleton shows, hide the page that router-outlet rendered. -->
+      <div
+        class="flex-outlet flex grow flex-col data-pending:[&>router-outlet~*]:hidden!"
+        [attr.data-pending]="pendingSkeleton() ? '' : null"
+      >
+        <ng-container [ngComponentOutlet]="pendingSkeleton()" />
         <router-outlet />
       </div>
       <app-footer />
@@ -35,6 +45,8 @@ export class MainLayoutComponent {
   private readonly communityAdminDefaults = inject(
     CommunityAdminDefaultService,
   );
+
+  protected readonly pendingSkeleton = injectPendingSkeleton();
 
   readonly headerAction = computed<HeaderAction | null>(() => {
     if (!this.auth.authInitialized() || this.auth.isAuthenticated()) {
@@ -68,7 +80,7 @@ export class MainLayoutComponent {
       });
     }
 
-    if (this.auth.isCommunityAdmin() || this.auth.userRole() === 'root_admin') {
+    if (this.auth.canOpenCommunityAdmin()) {
       const defaultCommunity = this.shouldUseCommunityAdminDefault()
         ? this.communityAdminDefaults.defaultCommunityId()
         : null;

@@ -8,8 +8,10 @@ import type {Doc} from '../_generated/dataModel';
 import {ErrorMessages, throwInvalidInput} from './errors';
 import {parseUtcInstant} from '@shared/event-time';
 import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
+import {MAX_ANSWER_STRING_LENGTH} from '../../../shared/constants';
 export {MAX_COMMUNITY_SLUG_LENGTH} from '@shared/domain/community-slug';
 export {
+  MAX_ANSWER_STRING_LENGTH,
   MAX_EVENT_TITLE_LENGTH,
   MAX_TICKET_REMINDER_MESSAGE_LENGTH,
   MAX_TICKET_REMINDER_SUBJECT_LENGTH,
@@ -46,7 +48,6 @@ export const MAX_CODE_OF_CONDUCT_LENGTH = 50000;
 export const MAX_PASSWORD_LENGTH = 72; // bcrypt limit (passwords truncated silently beyond 72 chars)
 export const MAX_EMAIL_LENGTH = 254; // RFC 5321
 export const MAX_CALLBACK_URL_LENGTH = 2048;
-export const MAX_ANSWER_STRING_LENGTH = 10000;
 export const MAX_ANSWER_ARRAY_ITEMS = 50;
 export const MAX_REASON_LENGTH = 500;
 

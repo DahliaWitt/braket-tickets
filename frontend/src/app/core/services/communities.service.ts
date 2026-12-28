@@ -21,14 +21,9 @@ export type AdminCommunity = Exclude<
 >;
 const COMMUNITY_READ_RETRY_DELAYS_MS = [0, 250, 750, 1500, 3000] as const;
 
-// VettingQuestion type for form handling
-export interface VettingQuestion {
-  id: string;
-  question: string;
-  type: 'text' | 'long_text' | 'boolean' | 'select' | 'checkbox';
-  required: boolean;
-  options?: string[];
-}
+export type VettingQuestion = NonNullable<
+  CreateCommunityArgs['vettingQuestions']
+>[number];
 
 /**
  * Service for managing communities.

@@ -165,54 +165,6 @@ class AlertDialogContactOrganizerComponent {
   }
 }
 
-@Component({
-  selector: 'bt-story-alert-dialog-warning-reference',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ZardButtonComponent],
-  template: `
-    <section class="min-h-screen bg-muted/30 p-6">
-      <div
-        class="mx-auto max-w-3xl space-y-4 rounded-2xl border border-border bg-card p-6"
-      >
-        <div class="space-y-1">
-          <p
-            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
-          >
-            Library reference
-          </p>
-          <h3 class="font-display text-2xl text-foreground">
-            Inventory warning
-          </h3>
-          <p class="text-sm text-muted-foreground">
-            Warning dialogs are supported by the service, but this exact warning
-            treatment is not a current app-proven workflow.
-          </p>
-        </div>
-
-        <button z-button zType="outline" (click)="open()">Show warning</button>
-      </div>
-    </section>
-  `,
-})
-class AlertDialogWarningReferenceComponent {
-  private readonly alertDialogService = inject(BraAlertDialogService);
-
-  constructor() {
-    afterNextRender(() => {
-      this.open();
-    });
-  }
-
-  open(): void {
-    this.alertDialogService.warning({
-      zTitle: 'Event Sold Out',
-      zDescription:
-        'No tickets are available for this event. Join the waitlist to be notified if spots open up.',
-      zOkText: 'OK',
-    });
-  }
-}
-
 const meta: Meta = {
   title: 'Braket/Composites/AlertDialog',
   tags: ['autodocs'],
@@ -221,7 +173,7 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          'Alert dialog stories prioritize the confirm and info flows the app actually uses today, with one warning story kept as a clearly labeled library reference.',
+          'Alert dialog stories prioritize the confirm and info flows the app uses.',
       },
     },
   },
@@ -270,21 +222,6 @@ export const ContactOrganizerInfo: Story = {
       description: {
         story:
           'App-proven informational dialog for organizer contact details on event pages.',
-      },
-    },
-  },
-};
-
-export const WarningReference: Story = {
-  render: () => ({
-    template: `<bt-story-alert-dialog-warning-reference />`,
-    moduleMetadata: {imports: [AlertDialogWarningReferenceComponent]},
-  }),
-  parameters: {
-    docs: {
-      description: {
-        story:
-          'Library reference for warning dialogs; this exact inventory warning is not a current product flow.',
       },
     },
   },
