@@ -12,6 +12,9 @@ export class MarketingAnnouncementCardHarness extends ComponentHarness {
   private getStatus = this.locatorForOptional(
     '[data-testid="marketing-announcement-status"]',
   );
+  private getPartialNotice = this.locatorForOptional(
+    '[data-testid="marketing-announcement-partial"]',
+  );
   private getCancelButton = this.locatorForOptional(
     '[data-testid="marketing-cancel-scheduled"]',
   );
@@ -65,6 +68,11 @@ export class MarketingAnnouncementCardHarness extends ComponentHarness {
   async getStatusText(): Promise<string | null> {
     const element = await this.getStatus();
     return element ? element.text() : null;
+  }
+
+  async getPartialNoticeText(): Promise<string | null> {
+    const element = await this.getPartialNotice();
+    return element ? (await element.text()).trim() : null;
   }
 
   async hasCancelButton(): Promise<boolean> {

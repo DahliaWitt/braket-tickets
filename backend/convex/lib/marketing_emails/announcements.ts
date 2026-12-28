@@ -1,3 +1,6 @@
+import {v} from 'convex/values';
+import type {RunResult} from '@convex-dev/workpool';
+import {sanitize} from '@shared/log-sanitizer';
 import type {Doc, Id} from '../../_generated/dataModel';
 import {internal} from '../../_generated/api';
 import type {DatabaseWriter, MutationCtx} from '../../_generated/server';
@@ -7,6 +10,8 @@ import type {AudienceScope} from '../../lib/validators/marketing';
 import {eventAnnouncementTemplate} from '../../email/templates';
 import {guardEmailDedup, hasEmailDedup} from '../../lib/email_dedup';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
+import {logger} from '../../lib/logger';
+import {announcementPool} from '../../lib/resilience';
 import {communityReplyTo} from '../email/reply_to';
 import {collectAllQueryUnsafe} from '../../lib/query_scan';
 import {resolveEmailApiBaseUrl} from '../../lib/public_site_urls';
@@ -55,6 +60,32 @@ export type AnnouncementPageArgs = {
   sentAt: number;
   batchIndex: number;
 };
+
+export const announcementPageCompleteContextValidator = v.object({
+  eventMarketingEmailId: v.id('eventMarketingEmails'),
+  eventId: v.id('events'),
+  organizerId: v.id('organizers'),
+  trustedOrganizerIds: v.array(v.id('organizers')),
+  nextLaneIndex: v.number(),
+  nextCursor: v.union(v.string(), v.null()),
+  hasMore: v.boolean(),
+  sentAt: v.number(),
+  batchIndex: v.number(),
+});
+
+export type AnnouncementPageCompleteContext = {
+  eventMarketingEmailId: Id<'eventMarketingEmails'>;
+  eventId: Id<'events'>;
+  organizerId: Id<'organizers'>;
+  trustedOrganizerIds: Id<'organizers'>[];
+  nextLaneIndex: number;
+  nextCursor: string | null;
+  hasMore: boolean;
+  sentAt: number;
+  batchIndex: number;
+};
+
+const MAX_FAILURE_ERROR_LENGTH = 500;
 
 export function assertMarketingAnnouncementScheduleWindow(
   scheduledFor: number,
@@ -153,7 +184,11 @@ export async function cancelScheduledAnnouncement(args: {
         'eventMarketingEmails',
         args.record._id,
       );
-      if (freshRecord?.status === 'sent') {
+      if (
+        freshRecord?.status === 'sent' ||
+        freshRecord?.status === 'sending' ||
+        freshRecord?.status === 'partial'
+      ) {
         throwAppError('ALREADY_SENT', 'already_sent');
       }
       return;
@@ -270,14 +305,7 @@ async function deliverAnnouncementRecipients(
   );
 }
 
-/**
- * Starts a scheduled announcement send. Transitions the record to `sent` and
- * processes the first bounded page of recipients inline; any remaining members
- * or trusted-community lanes continue through self-scheduled
- * `sendAnnouncementPage` mutations so large audiences never exceed Convex's
- * per-transaction read or write budgets.
- */
-export async function sendScheduledAnnouncement(
+async function finalizeAnnouncementSend(
   ctx: MutationCtx,
   eventMarketingEmailId: Id<'eventMarketingEmails'>,
 ): Promise<void> {
@@ -285,66 +313,37 @@ export async function sendScheduledAnnouncement(
     'eventMarketingEmails',
     eventMarketingEmailId,
   );
-  if (!record || record.status !== 'scheduled') return;
+  if (!record || record.status === 'cancelled') return;
 
-  const event = await ctx.db.get('events', record.eventId);
-  if (!event) {
-    await ctx.db.patch('eventMarketingEmails', record._id, {
-      status: 'cancelled',
-    });
-    return;
-  }
+  const recipientCount = record.recipientCount ?? 0;
+  const failedBatchCount = record.failedBatchCount ?? 0;
+  const finalStatus = failedBatchCount > 0 ? 'partial' : 'sent';
 
-  const audienceScope = record.audienceScope ?? 'community';
-  const trustedOrganizerIds =
-    audienceScope === 'community_and_trusted'
-      ? (
-          await listPublishedTrustedAudienceOrganizers(ctx, event.organizerId)
-        ).map((organizer) => organizer._id)
-      : [];
-
-  const sentAt = Date.now();
   await ctx.db.patch('eventMarketingEmails', record._id, {
-    status: 'sent',
-    recipientCount: 0,
-    sentAt,
+    status: finalStatus,
   });
 
-  await sendScheduledAnnouncementPage(ctx, {
-    eventMarketingEmailId: record._id,
-    eventId: event._id,
-    organizerId: event.organizerId,
-    trustedOrganizerIds,
-    laneIndex: 0,
-    cursor: null,
-    sentAt,
-    batchIndex: 0,
+  await ctx.runMutation(internal.communities.management.audit.logAdminAccess, {
+    adminId: record.adminId,
+    action: ADMIN_AUDIT_ACTIONS.MARKETING_EMAIL_SENT,
+    eventId: record.eventId,
+    source:
+      failedBatchCount > 0
+        ? `scheduler partial recipients:${recipientCount} failedBatches:${failedBatchCount}`
+        : `scheduler recipients:${recipientCount}`,
   });
 }
 
-/**
- * Processes up to `MARKETING_ANNOUNCEMENT_BATCH_SIZE` community members across
- * direct (`laneIndex === 0`) and published trusted (`laneIndex >= 1`) lanes,
- * deduplicates recipients against `marketingEmailDeliveries` by email, enqueues
- * deliveries atomically, updates `eventMarketingEmails.recipientCount`, and
- * schedules the next page if more members or lanes remain.
- */
-export async function sendScheduledAnnouncementPage(
+async function advanceAnnouncementSend(
   ctx: MutationCtx,
-  args: AnnouncementPageArgs,
+  args: AnnouncementPageArgs & {delayMs: number},
 ): Promise<void> {
-  const dedupKey = `announcement-page:${args.eventMarketingEmailId}:${args.batchIndex}`;
-  if (await hasEmailDedup(ctx, dedupKey)) return;
-
   const record = await ctx.db.get(
     'eventMarketingEmails',
     args.eventMarketingEmailId,
   );
   if (!record || record.status === 'cancelled') return;
   if (record.eventId !== args.eventId) return;
-
-  const event = await ctx.db.get('events', args.eventId);
-  if (!event) return;
 
   const totalLanes = 1 + args.trustedOrganizerIds.length;
   let laneIndex = args.laneIndex;
@@ -384,9 +383,151 @@ export async function sendScheduledAnnouncementPage(
     }
   }
 
-  // Exact per-send recipient deduplication across earlier batches and lanes.
+  const hasMore = laneIndex < totalLanes;
+
+  if (candidateRecipients.length === 0) {
+    if (hasMore) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.marketing.emails.dispatchAnnouncementPage,
+        {
+          eventMarketingEmailId: args.eventMarketingEmailId,
+          eventId: args.eventId,
+          organizerId: args.organizerId,
+          trustedOrganizerIds: args.trustedOrganizerIds,
+          laneIndex,
+          cursor,
+          sentAt: args.sentAt,
+          batchIndex: args.batchIndex + 1,
+        },
+      );
+      return;
+    }
+    await finalizeAnnouncementSend(ctx, args.eventMarketingEmailId);
+    return;
+  }
+
+  await announcementPool.enqueueMutation(
+    ctx,
+    internal.marketing.emails.deliverAnnouncementPage,
+    {
+      eventMarketingEmailId: args.eventMarketingEmailId,
+      eventId: args.eventId,
+      organizerId: args.organizerId,
+      recipients: candidateRecipients,
+      sentAt: args.sentAt,
+      batchIndex: args.batchIndex,
+    },
+    {
+      runAfter: args.delayMs,
+      onComplete: internal.marketing.emails.onAnnouncementPageComplete,
+      context: {
+        eventMarketingEmailId: args.eventMarketingEmailId,
+        eventId: args.eventId,
+        organizerId: args.organizerId,
+        trustedOrganizerIds: args.trustedOrganizerIds,
+        nextLaneIndex: laneIndex,
+        nextCursor: cursor,
+        hasMore,
+        sentAt: args.sentAt,
+        batchIndex: args.batchIndex,
+      },
+    },
+  );
+}
+
+/**
+ * Starts a scheduled announcement send. Transitions the record to `sending`
+ * and dispatches the first bounded page through `announcementPool`. Each page
+ * runs in its own workpool-tracked mutation so a failure on one page rolls back
+ * only that page while `onAnnouncementPageComplete` records the failure and
+ * advances to subsequent pages.
+ */
+export async function sendScheduledAnnouncement(
+  ctx: MutationCtx,
+  eventMarketingEmailId: Id<'eventMarketingEmails'>,
+): Promise<void> {
+  const record = await ctx.db.get(
+    'eventMarketingEmails',
+    eventMarketingEmailId,
+  );
+  if (!record || record.status !== 'scheduled') return;
+
+  const event = await ctx.db.get('events', record.eventId);
+  if (!event) {
+    await ctx.db.patch('eventMarketingEmails', record._id, {
+      status: 'cancelled',
+    });
+    return;
+  }
+
+  const audienceScope = record.audienceScope ?? 'community';
+  const trustedOrganizerIds =
+    audienceScope === 'community_and_trusted'
+      ? (
+          await listPublishedTrustedAudienceOrganizers(ctx, event.organizerId)
+        ).map((organizer) => organizer._id)
+      : [];
+
+  const sentAt = Date.now();
+  await ctx.db.patch('eventMarketingEmails', record._id, {
+    status: 'sending',
+    recipientCount: 0,
+    failedBatchCount: 0,
+    sentAt,
+  });
+
+  await advanceAnnouncementSend(ctx, {
+    eventMarketingEmailId: record._id,
+    eventId: event._id,
+    organizerId: event.organizerId,
+    trustedOrganizerIds,
+    laneIndex: 0,
+    cursor: null,
+    sentAt,
+    batchIndex: 0,
+    delayMs: 0,
+  });
+}
+
+/**
+ * Advances cursor discovery after an empty audience page (where all scanned
+ * members were opted out or excluded) without stacking reads into one mutation.
+ */
+export async function dispatchScheduledAnnouncementPage(
+  ctx: MutationCtx,
+  args: AnnouncementPageArgs,
+): Promise<void> {
+  await advanceAnnouncementSend(ctx, {...args, delayMs: 0});
+}
+
+/**
+ * Delivers one isolated page of candidate announcement recipients inside
+ * `announcementPool`. Deduplicates against `marketingEmailDeliveries` by
+ * `(eventMarketingEmailId, recipient)` before claiming `guardEmailDedup` so a
+ * failed page rolls back cleanly and no email is ever sent twice across pages
+ * or lanes.
+ */
+export async function deliverScheduledAnnouncementPage(
+  ctx: MutationCtx,
+  args: AnnouncementBatchArgs,
+): Promise<void> {
+  const dedupKey = `announcement-page:${args.eventMarketingEmailId}:${args.batchIndex}`;
+  if (await hasEmailDedup(ctx, dedupKey)) return;
+
+  const record = await ctx.db.get(
+    'eventMarketingEmails',
+    args.eventMarketingEmailId,
+  );
+  if (!record || record.status === 'cancelled') return;
+  if (record.eventId !== args.eventId) return;
+
+  const event = await ctx.db.get('events', args.eventId);
+  if (!event) return;
+
+  // Exact per-send recipient deduplication across earlier completed batches.
   const existingDeliveryFlags = await Promise.all(
-    candidateRecipients.map(
+    args.recipients.map(
       async (recipient) =>
         (await ctx.db
           .query('marketingEmailDeliveries')
@@ -398,7 +539,7 @@ export async function sendScheduledAnnouncementPage(
           .first()) !== null,
     ),
   );
-  const newRecipients = candidateRecipients.filter(
+  const newRecipients = args.recipients.filter(
     (_recipient, index) => !existingDeliveryFlags[index],
   );
 
@@ -414,36 +555,70 @@ export async function sendScheduledAnnouncementPage(
     sentAt: args.sentAt,
   });
 
-  const nextRecipientCount =
-    (record.recipientCount ?? 0) + newRecipients.length;
   await ctx.db.patch('eventMarketingEmails', record._id, {
-    recipientCount: nextRecipientCount,
+    recipientCount: (record.recipientCount ?? 0) + newRecipients.length,
   });
+}
 
-  if (laneIndex < totalLanes) {
-    await ctx.scheduler.runAfter(
-      MARKETING_ANNOUNCEMENT_BATCH_DELAY_MS,
-      internal.marketing.emails.sendAnnouncementPage,
-      {
-        eventMarketingEmailId: args.eventMarketingEmailId,
-        eventId: args.eventId,
-        organizerId: args.organizerId,
-        trustedOrganizerIds: args.trustedOrganizerIds,
-        laneIndex,
-        cursor,
-        sentAt: args.sentAt,
-        batchIndex: args.batchIndex + 1,
-      },
+/**
+ * Workpool completion callback for `deliverAnnouncementPage`. Runs in its own
+ * transaction whether the delivery page succeeded, threw, or was canceled:
+ * records batch failures visibly on `eventMarketingEmails`, always advances to
+ * remaining pages so one failed page never stops later recipients, and marks
+ * the finished send `'partial'` (never `'sent'`) when any batch failed.
+ */
+export async function handleAnnouncementPageComplete(
+  ctx: MutationCtx,
+  args: {
+    context: AnnouncementPageCompleteContext;
+    result: RunResult<null>;
+  },
+): Promise<void> {
+  const {context, result} = args;
+  const record = await ctx.db.get(
+    'eventMarketingEmails',
+    context.eventMarketingEmailId,
+  );
+  if (!record || record.status === 'cancelled') return;
+
+  if (result.kind !== 'success') {
+    const rawError =
+      result.kind === 'failed' ? result.error : 'announcement batch canceled';
+    const sanitizedError = String(sanitize(rawError)).slice(
+      0,
+      MAX_FAILURE_ERROR_LENGTH,
     );
+    const failedBatchCount = (record.failedBatchCount ?? 0) + 1;
+    await ctx.db.patch('eventMarketingEmails', record._id, {
+      failedBatchCount,
+      lastFailureError: sanitizedError,
+    });
+    logger.error('marketing', 'Announcement page delivery failed', {
+      eventMarketingEmailId: context.eventMarketingEmailId,
+      eventId: context.eventId,
+      batchIndex: context.batchIndex,
+      kind: result.kind,
+      failedBatchCount,
+      error: sanitizedError,
+    });
+  }
+
+  if (context.hasMore) {
+    await advanceAnnouncementSend(ctx, {
+      eventMarketingEmailId: context.eventMarketingEmailId,
+      eventId: context.eventId,
+      organizerId: context.organizerId,
+      trustedOrganizerIds: context.trustedOrganizerIds,
+      laneIndex: context.nextLaneIndex,
+      cursor: context.nextCursor,
+      sentAt: context.sentAt,
+      batchIndex: context.batchIndex + 1,
+      delayMs: MARKETING_ANNOUNCEMENT_BATCH_DELAY_MS,
+    });
     return;
   }
 
-  await ctx.runMutation(internal.communities.management.audit.logAdminAccess, {
-    adminId: record.adminId,
-    action: ADMIN_AUDIT_ACTIONS.MARKETING_EMAIL_SENT,
-    eventId: record.eventId,
-    source: `scheduler recipients:${nextRecipientCount}`,
-  });
+  await finalizeAnnouncementSend(ctx, context.eventMarketingEmailId);
 }
 
 export async function sendScheduledAnnouncementBatch(

@@ -207,7 +207,13 @@ Source of truth:
 
 ## Marketing announcement open and click tracking
 
-**Behavior:** Open pixels (`/api/marketing/open`) and tracked links (`/api/marketing/click`) call `internal.marketing.emails.recordDeliveryOpen` and `internal.marketing.emails.recordDeliveryClick`. Each tracking mutation patches only that recipient's `marketingEmailDeliveries` row and increments `@convex-dev/sharded-counter` (`components.shardedCounter`, 16 shards per key). It does not read or patch `eventMarketingEmails`, reducing OCC contention when mail clients prefetch pixels concurrently after a campaign send.
+**Paginated delivery and partial-failure visibility:** Scheduled announcements (`internal.marketing.emails.sendAnnouncement`) mark `eventMarketingEmails.status` as `'sending'` and dispatch bounded 100-member pages through the serialized `announcementPool` workpool (`maxParallelism: 1`). Each page runs in `internal.marketing.emails.deliverAnnouncementPage` with `internal.marketing.emails.onAnnouncementPageComplete` as its durable completion callback:
+
+- If a page throws, only that page rolls back. `onAnnouncementPageComplete` increments `failedBatchCount`, stores a scrubbed summary in `lastFailureError`, logs an error under `[ERROR][marketing]`, and continues dispatching remaining pages so one failed page never stops later recipients.
+- Per-recipient deduplication uses `marketingEmailDeliveries.by_eventMarketingEmail_and_recipient`, so no email is sent twice across pages or lanes.
+- When the final page completes, `eventMarketingEmails.status` transitions to `'sent'` if `failedBatchCount === 0`, or `'partial'` if any batch failed (surfaced in `api.marketing.emails.getAnnouncementStatus` and the admin announcement card).
+
+**Tracking behavior:** Open pixels (`/api/marketing/open`) and tracked links (`/api/marketing/click`) call `internal.marketing.emails.recordDeliveryOpen` and `internal.marketing.emails.recordDeliveryClick`. Each tracking mutation patches only that recipient's `marketingEmailDeliveries` row and increments `@convex-dev/sharded-counter` (`components.shardedCounter`, 16 shards per key). It does not read or patch `eventMarketingEmails`, reducing OCC contention when mail clients prefetch pixels concurrently after a campaign send.
 
 Counter keys are namespaced per campaign as:
 

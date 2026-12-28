@@ -108,9 +108,12 @@ function humanizeMarketingError(
                   [zType]="
                     status.status === 'sent'
                       ? 'badge-check'
-                      : status.status === 'scheduled'
+                      : status.status === 'scheduled' ||
+                          status.status === 'sending'
                         ? 'clock'
-                        : 'circle-x'
+                        : status.status === 'partial'
+                          ? 'triangle-alert'
+                          : 'circle-x'
                   "
                   class="h-4 w-4"
                 />
@@ -121,16 +124,23 @@ function humanizeMarketingError(
                   {{
                     status.status === 'scheduled'
                       ? 'Scheduled'
-                      : status.status === 'sent'
-                        ? 'Sent'
-                        : 'Cancelled'
+                      : status.status === 'sending'
+                        ? 'Sending'
+                        : status.status === 'sent'
+                          ? 'Sent'
+                          : status.status === 'partial'
+                            ? 'Partially sent'
+                            : 'Cancelled'
                   }}
                 </p>
               </div>
               <span
                 class="font-mono text-2xs tracking-widest uppercase"
                 [class.text-success]="status.status === 'sent'"
-                [class.text-primary]="status.status === 'scheduled'"
+                [class.text-primary]="
+                  status.status === 'scheduled' || status.status === 'sending'
+                "
+                [class.text-warning]="status.status === 'partial'"
                 [class.text-muted-foreground]="status.status === 'cancelled'"
               >
                 {{ status.status }}
@@ -146,18 +156,45 @@ function humanizeMarketingError(
               </p>
             }
 
-            @if (status.status === 'sent') {
+            @if (status.status === 'sending') {
               <p
                 class="font-mono text-xs text-muted-foreground"
-                data-testid="marketing-announcement-sent-at"
+                data-testid="marketing-announcement-sending"
               >
-                {{
-                  announcementSentText(
-                    status.sentAt ?? status.scheduledFor,
-                    status.recipientCount
-                  )
-                }}
+                Sending announcement now. {{ status.recipientCount ?? 0 }} sent
+                so far.
               </p>
+            }
+
+            @if (status.status === 'partial') {
+              <p
+                role="alert"
+                class="font-mono text-xs text-warning"
+                data-testid="marketing-announcement-partial"
+              >
+                Sent to {{ status.recipientCount ?? 0 }} recipient{{
+                  (status.recipientCount ?? 0) === 1 ? '' : 's'
+                }}, but {{ status.failedBatchCount ?? 1 }} batch{{
+                  (status.failedBatchCount ?? 1) === 1 ? '' : 'es'
+                }}
+                failed. Check logs before resending.
+              </p>
+            }
+
+            @if (status.status === 'sent' || status.status === 'partial') {
+              @if (status.status === 'sent') {
+                <p
+                  class="font-mono text-xs text-muted-foreground"
+                  data-testid="marketing-announcement-sent-at"
+                >
+                  {{
+                    announcementSentText(
+                      status.sentAt ?? status.scheduledFor,
+                      status.recipientCount
+                    )
+                  }}
+                </p>
+              }
               <div
                 class="grid gap-2 font-mono text-2xs text-muted-foreground sm:grid-cols-2"
                 data-testid="marketing-announcement-tracking"
@@ -195,7 +232,12 @@ function humanizeMarketingError(
               </p>
             }
 
-            @if (status.status !== 'sent' && status.lastSent; as sent) {
+            @if (
+              status.status !== 'sent' &&
+                status.status !== 'partial' &&
+                status.lastSent;
+              as sent
+            ) {
               <p
                 class="flex items-center gap-2 pt-2 text-sm font-medium text-foreground"
               >
@@ -482,11 +524,15 @@ export class MarketingAnnouncementCardComponent {
   readonly isScheduled = computed(
     () => this.announcementStatus()?.status === 'scheduled',
   );
-  readonly canManageAnnouncement = computed(
-    () =>
+  readonly canManageAnnouncement = computed(() => {
+    const status = this.announcementStatus()?.status;
+    return (
       this.hasResolvedAnnouncementStatus() &&
-      this.announcementStatus()?.status !== 'sent',
-  );
+      status !== 'sent' &&
+      status !== 'sending' &&
+      status !== 'partial'
+    );
+  });
 
   readonly isScheduleDisabled = computed(() => {
     const audience = this.recipientCountState();

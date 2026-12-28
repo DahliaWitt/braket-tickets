@@ -1505,6 +1505,8 @@ const schemaTables = {
     status: marketingEmailStatusValidator,
     schedulerJobId: v.optional(v.id('_scheduled_functions')),
     recipientCount: v.optional(v.number()), // set at send time only
+    failedBatchCount: v.optional(v.number()),
+    lastFailureError: v.optional(v.string()),
     sentAt: v.optional(v.number()),
     audienceScope: v.optional(audienceScopeValidator),
   })

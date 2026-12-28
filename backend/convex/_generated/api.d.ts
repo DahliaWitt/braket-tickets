@@ -258,6 +258,8 @@ export declare const api: {
             } | null;
             userId: Id<"users">;
           }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
         }
       >;
       reinstate: FunctionReference<
@@ -285,6 +287,73 @@ export declare const api: {
         "public",
         { applicationId: Id<"applications">; reason?: string },
         null
+      >;
+      search: FunctionReference<
+        "query",
+        "public",
+        {
+          excludeStatus?: "pending" | "approved" | "rejected" | "revoked";
+          limit?: number;
+          organizerId?: Id<"organizers">;
+          searchTerm: string;
+          status?: "pending" | "approved" | "rejected" | "revoked";
+        },
+        {
+          results: Array<{
+            _creationTime: number;
+            _id: Id<"applications">;
+            answers: Record<string, string | Array<string> | boolean | number>;
+            denyReason?: string;
+            organizer: {
+              _creationTime: number;
+              _id: Id<"organizers">;
+              contactInfo?: string;
+              email?: string;
+              name: string;
+              vettingQuestions?: Array<{
+                id: string;
+                options?: Array<string>;
+                question: string;
+                required: boolean;
+                type: "text" | "long_text" | "boolean" | "select" | "checkbox";
+              }>;
+            } | null;
+            organizerId?: Id<"organizers">;
+            processedBy?: Id<"users">;
+            processor: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            } | null;
+            reason?: string;
+            status: "pending" | "approved" | "rejected" | "revoked";
+            user: {
+              _creationTime: number;
+              _id: Id<"users">;
+              authEmailVerified?: boolean;
+              betterAuthUserId?: string;
+              email?: string;
+              emailVerificationTime?: number;
+              globalMarketingOptOut?: boolean;
+              image?: string;
+              name?: string;
+              pendingEmail?: string;
+              socialSignupCompletionRequired?: boolean;
+              termsAcceptedAt?: number;
+            } | null;
+            userId: Id<"users">;
+          }>;
+          searchCapped: boolean;
+        }
       >;
       submit: FunctionReference<
         "mutation",
@@ -2198,11 +2267,13 @@ export declare const api: {
         { eventId: Id<"events"> },
         {
           _id: Id<"eventMarketingEmails">;
+          failedBatchCount?: number;
+          lastFailureError?: string;
           lastSent: null | { recipientCount?: number; sentAt: number };
           recipientCount?: number;
           scheduledFor: number;
           sentAt?: number;
-          status: "scheduled" | "sent" | "cancelled";
+          status: "scheduled" | "sending" | "sent" | "partial" | "cancelled";
           totalClickCount: number;
           totalOpenCount: number;
           uniqueClickCount: number;
@@ -4992,6 +5063,44 @@ export declare const internal: {
       >;
     };
     emails: {
+      deliverAnnouncementPage: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          batchIndex: number;
+          eventId: Id<"events">;
+          eventMarketingEmailId: Id<"eventMarketingEmails">;
+          organizerId: Id<"organizers">;
+          recipients: Array<{
+            email: string;
+            globalMarketingOptOut?: boolean;
+            marketingPreference?: {
+              _id: Id<"marketingEmailPreferences">;
+              organizerId: Id<"organizers">;
+              userId: Id<"users">;
+            };
+            userId: Id<"users">;
+            vettedViaOrganizerIds?: Array<Id<"organizers">>;
+          }>;
+          sentAt: number;
+        },
+        null
+      >;
+      dispatchAnnouncementPage: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          batchIndex: number;
+          cursor: string | null;
+          eventId: Id<"events">;
+          eventMarketingEmailId: Id<"eventMarketingEmails">;
+          laneIndex: number;
+          organizerId: Id<"organizers">;
+          sentAt: number;
+          trustedOrganizerIds: Array<Id<"organizers">>;
+        },
+        null
+      >;
       getPreferencesByToken: FunctionReference<
         "query",
         "internal",
@@ -5021,6 +5130,29 @@ export declare const internal: {
           numItems: number;
         },
         { continueCursor: string; emails: Array<string>; isDone: boolean }
+      >;
+      onAnnouncementPageComplete: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          context: {
+            batchIndex: number;
+            eventId: Id<"events">;
+            eventMarketingEmailId: Id<"eventMarketingEmails">;
+            hasMore: boolean;
+            nextCursor: string | null;
+            nextLaneIndex: number;
+            organizerId: Id<"organizers">;
+            sentAt: number;
+            trustedOrganizerIds: Array<Id<"organizers">>;
+          };
+          result:
+            | { kind: "success"; returnValue: null }
+            | { error: string; errorData?: any; kind: "failed" }
+            | { kind: "canceled" };
+          workId: string;
+        },
+        any
       >;
       recordDeliveryClick: FunctionReference<
         "mutation",
@@ -5073,21 +5205,6 @@ export declare const internal: {
             vettedViaOrganizerIds?: Array<Id<"organizers">>;
           }>;
           sentAt: number;
-        },
-        null
-      >;
-      sendAnnouncementPage: FunctionReference<
-        "mutation",
-        "internal",
-        {
-          batchIndex: number;
-          cursor: string | null;
-          eventId: Id<"events">;
-          eventMarketingEmailId: Id<"eventMarketingEmails">;
-          laneIndex: number;
-          organizerId: Id<"organizers">;
-          sentAt: number;
-          trustedOrganizerIds: Array<Id<"organizers">>;
         },
         null
       >;
@@ -6505,6 +6622,7 @@ export declare const components: {
   resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;
   payoutPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"payoutPool">;
   stripePool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"stripePool">;
+  announcementPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"announcementPool">;
   migrations: import("@convex-dev/migrations/_generated/component.js").ComponentApi<"migrations">;
   shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
   authz: import("@djpanda/convex-authz/_generated/component.js").ComponentApi<"authz">;

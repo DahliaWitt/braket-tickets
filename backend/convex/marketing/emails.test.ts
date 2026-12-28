@@ -8,6 +8,7 @@ import {
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, addTrustLink, authz} from '../lib/authz';
+import {resend} from '../lib/resend_component';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
 
 const convexTest = createAutoDrainConvexTest();
@@ -635,6 +636,7 @@ describe('marketing_emails.sendAnnouncement', () => {
         eventMarketingEmailId: recordId,
       });
     });
+    await finishAllScheduledFunctions(t);
 
     const record = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),
@@ -686,17 +688,12 @@ describe('marketing_emails.sendAnnouncement', () => {
         });
       });
 
-      // The first page processes 100 members inline and schedules the next
-      // sendAnnouncementPage continuation rather than materializing all 550 in
-      // one transaction.
-      const scheduledAfterFirstPage = await t.run((ctx) =>
-        ctx.db.system.query('_scheduled_functions').collect(),
+      // sendAnnouncement transitions the campaign to 'sending' and dispatches
+      // page 0 through announcementPool rather than sending all 550 inline.
+      const inFlight = await t.run((ctx) =>
+        ctx.db.get('eventMarketingEmails', recordId),
       );
-      expect(
-        scheduledAfterFirstPage.some((job) =>
-          JSON.stringify(job).includes('sendAnnouncementPage'),
-        ),
-      ).toBe(true);
+      expect(inFlight?.status).toBe('sending');
 
       await finishAllScheduledFunctions(t);
 
@@ -722,6 +719,134 @@ describe('marketing_emails.sendAnnouncement', () => {
             `batched-recipient-${recipientCount - 1}@test.com`,
         ),
       ).toBe(true);
+    },
+  );
+
+  it(
+    'continues later pages, marks status partial, and never double-emails when one page throws',
+    {timeout: 120_000},
+    async () => {
+      const envKeys = [
+        'IS_TEST',
+        'CONVEX_CLOUD_URL',
+        'RESEND_API_KEY',
+        'EMAIL_FROM',
+      ] as const;
+      const env = snapshotEnv(envKeys);
+      process.env['IS_TEST'] = 'false';
+      process.env['CONVEX_CLOUD_URL'] = 'https://prod-sim.convex.cloud';
+      process.env['RESEND_API_KEY'] = 're_test_partial_failure';
+      process.env['EMAIL_FROM'] = 'events@braket.example';
+
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      type SendEmailReturn = Awaited<ReturnType<typeof resend.sendEmail>>;
+      const sendEmailSpy = vi.spyOn(resend, 'sendEmail').mockImplementation(((
+        _ctx: unknown,
+        optionsOrFrom: string | {to: string | string[]},
+        maybeTo?: string,
+      ) => {
+        const to =
+          typeof optionsOrFrom === 'string'
+            ? (maybeTo ?? '')
+            : Array.isArray(optionsOrFrom.to)
+              ? (optionsOrFrom.to[0] ?? '')
+              : optionsOrFrom.to;
+        // Force a developer error inside page 1 (recipients 100..199).
+        if (to === 'partial-recipient-150@test.com') {
+          return Promise.reject(new Error('Simulated batch 1 failure'));
+        }
+        return Promise.resolve(`resend-id-${to}` as SendEmailReturn);
+      }) as typeof resend.sendEmail);
+
+      try {
+        const t = convexTest();
+        const {orgId, adminId, eventId, recordId} =
+          await setupScheduledRecord(t);
+        const totalRecipients = 250; // 3 pages: 100, 100 (fails), 50
+
+        /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- bulk seed 250 opted-in members across 3 pages to verify page-level fault isolation */
+        await t.run(async (ctx) => {
+          for (let index = 0; index < totalRecipients; index += 1) {
+            const userId = await ctx.db.insert('users', {
+              name: `partial-recipient-${index}`,
+              email: `partial-recipient-${index}@test.com`,
+            });
+            await ctx.db.insert('applications', {
+              userId,
+              organizerId: orgId,
+              status: 'approved',
+              answers: {},
+            });
+            await addMember(ctx, userId, orgId);
+            await ctx.db.insert('marketingEmailPreferences', {
+              userId,
+              organizerId: orgId,
+              optedIn: true,
+              unsubToken: `partial-token-${index}-${crypto.randomUUID()}`,
+              updatedAt: Date.now(),
+            });
+          }
+        });
+        /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+
+        await t.run(async (ctx) => {
+          await ctx.runMutation(internal.marketing.emails.sendAnnouncement, {
+            eventMarketingEmailId: recordId,
+          });
+        });
+
+        await finishAllScheduledFunctions(t);
+
+        const record = await t.run((ctx) =>
+          ctx.db.get('eventMarketingEmails', recordId),
+        );
+        // Page 0 (100) and Page 2 (50) succeeded; Page 1 (100) rolled back.
+        expect(record?.status).toBe('partial');
+        expect(record?.recipientCount).toBe(150);
+        expect(record?.failedBatchCount).toBe(1);
+        expect(record?.lastFailureError).toContain('Simulated batch 1 failure');
+
+        // Operators see the partial send via getAnnouncementStatus.
+        const status = await t
+          .withIdentity({subject: adminId})
+          .query(api.marketing.emails.getAnnouncementStatus, {eventId});
+        expect(status).toEqual(
+          expect.objectContaining({
+            _id: recordId,
+            status: 'partial',
+            recipientCount: 150,
+            failedBatchCount: 1,
+          }),
+        );
+        expect(status?.lastFailureError).toContain('Simulated batch 1 failure');
+
+        const deliveries = await t.run((ctx) =>
+          ctx.db
+            .query('marketingEmailDeliveries')
+            .withIndex('by_eventMarketingEmail', (q) =>
+              q.eq('eventMarketingEmailId', recordId),
+            )
+            .collect(),
+        );
+        expect(deliveries).toHaveLength(150);
+        // Zero duplicate recipients across pages.
+        const uniqueRecipients = new Set(deliveries.map((d) => d.recipient));
+        expect(uniqueRecipients.size).toBe(150);
+        // Page 0 and Page 2 recipients both received emails; Page 1 rolled back.
+        expect(uniqueRecipients.has('partial-recipient-0@test.com')).toBe(true);
+        expect(uniqueRecipients.has('partial-recipient-150@test.com')).toBe(
+          false,
+        );
+        expect(uniqueRecipients.has('partial-recipient-249@test.com')).toBe(
+          true,
+        );
+      } finally {
+        sendEmailSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+        restoreEnv(envKeys, env);
+      }
     },
   );
 
@@ -804,6 +929,7 @@ describe('marketing_emails.sendAnnouncement', () => {
         eventMarketingEmailId: recordId,
       });
     });
+    await finishAllScheduledFunctions(t);
 
     const record = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),
@@ -2157,6 +2283,7 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
         eventMarketingEmailId: recordId,
       });
     });
+    await finishAllScheduledFunctions(t);
 
     const record = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),
@@ -2245,6 +2372,7 @@ describe('sendAnnouncement passes stored scope to recipient resolution', () => {
         eventMarketingEmailId: recordId,
       });
     });
+    await finishAllScheduledFunctions(t);
 
     const record = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),

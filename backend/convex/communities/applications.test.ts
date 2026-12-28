@@ -1798,6 +1798,145 @@ describe('applications.list', () => {
   });
 });
 
+describe('applications.search', () => {
+  it('finds an applicant across 250 applications by name, email, or mid-string substring without paging', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t);
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Searchable Community',
+    })) as Id<'organizers'>;
+    const otherOrgId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Other Community'},
+    )) as Id<'organizers'>;
+    const communityAdminId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Community Admin', email: 'search-admin@test.com'},
+    )) as Id<'users'>;
+    await assignCommunityAdmin(t, communityAdminId, orgId);
+
+    // Seed an older target applicant first so they sit far past page 1 (25).
+    const targetUserId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
+        name: 'Zelda Vanguard',
+        email: 'zelda@unique-domain.example',
+      },
+    )) as Id<'users'>;
+    const otherOrgUserId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
+        name: 'Zelda OtherOrg',
+        email: 'zelda-other@unique-domain.example',
+      },
+    )) as Id<'users'>;
+
+    await t.run(async (ctx) => {
+      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- bulk seed 250 history applications to prove full-tab search reaches beyond page 1 */
+      await ctx.db.insert('applications', {
+        userId: targetUserId,
+        organizerId: orgId,
+        status: 'approved',
+        answers: {},
+      });
+      await ctx.db.insert('applications', {
+        userId: otherOrgUserId,
+        organizerId: otherOrgId,
+        status: 'approved',
+        answers: {},
+      });
+      for (let index = 0; index < 250; index += 1) {
+        const fillerUserId = await ctx.db.insert('users', {
+          name: `Applicant ${index}`,
+          email: `applicant-${index}@filler.test`,
+        });
+        await ctx.db.insert('applications', {
+          userId: fillerUserId,
+          organizerId: orgId,
+          status: 'approved',
+          answers: {},
+        });
+      }
+      // Also seed a pending application for Zelda to verify tab filtering.
+      await ctx.db.insert('applications', {
+        userId: targetUserId,
+        organizerId: orgId,
+        status: 'pending',
+        answers: {},
+      });
+      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    });
+
+    const asCommunityAdmin = t.withIdentity({subject: communityAdminId});
+
+    // Exact email lookup in history tab reaches past all 250 newer rows.
+    const byEmail = await asCommunityAdmin.query(
+      api.communities.applications.search,
+      {
+        searchTerm: 'zelda@unique-domain.example',
+        organizerId: orgId,
+        excludeStatus: 'pending',
+      },
+    );
+    expect(byEmail.searchCapped).toBe(false);
+    expect(byEmail.results).toHaveLength(1);
+    expect(byEmail.results[0]?.status).toBe('approved');
+    expect(byEmail.results[0]?.user?.name).toBe('Zelda Vanguard');
+
+    // Mid-string substring (domain suffix) falls back to exact scan <= 500 apps
+    // and never leaks applications from otherOrgId.
+    const byDomain = await asCommunityAdmin.query(
+      api.communities.applications.search,
+      {
+        searchTerm: '@unique-domain.example',
+        organizerId: orgId,
+        excludeStatus: 'pending',
+      },
+    );
+    expect(byDomain.searchCapped).toBe(false);
+    expect(byDomain.results).toHaveLength(1);
+    expect(byDomain.results[0]?.user?.email).toBe(
+      'zelda@unique-domain.example',
+    );
+
+    // Pending tab search returns only the pending row.
+    const pendingSearch = await asCommunityAdmin.query(
+      api.communities.applications.search,
+      {
+        searchTerm: 'Zelda',
+        organizerId: orgId,
+        status: 'pending',
+      },
+    );
+    expect(pendingSearch.searchCapped).toBe(false);
+    expect(pendingSearch.results).toHaveLength(1);
+    expect(pendingSearch.results[0]?.status).toBe('pending');
+
+    // Broad search exceeding `limit` explicitly flags searchCapped: true.
+    const capped = await t
+      .withIdentity({subject: adminId})
+      .query(api.communities.applications.search, {
+        searchTerm: 'Applicant',
+        organizerId: orgId,
+        excludeStatus: 'pending',
+        limit: 10,
+      });
+    expect(capped.results).toHaveLength(10);
+    expect(capped.searchCapped).toBe(true);
+
+    // Community admin cannot search an unmanaged community.
+    const unauthorized = await asCommunityAdmin.query(
+      api.communities.applications.search,
+      {
+        searchTerm: 'Zelda',
+        organizerId: otherOrgId,
+        excludeStatus: 'pending',
+      },
+    );
+    expect(unauthorized).toEqual({results: [], searchCapped: false});
+  });
+});
+
 describe('applications — denyReason and reason fields', () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>;

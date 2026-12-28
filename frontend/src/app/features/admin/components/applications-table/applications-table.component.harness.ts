@@ -135,10 +135,14 @@ export class AdminApplicationsTableHarness extends ComponentHarness {
     await button.click();
   }
 
-  private getSearchLoadedOnlyNoticeEl = this.locatorForOptional(
-    '[data-testid="search-loaded-only-notice"]',
+  private getSearchCappedNoticeEl = this.locatorForOptional(
+    '[data-testid="search-capped-notice"]',
   );
-  async hasSearchLoadedOnlyNotice(): Promise<boolean> {
-    return (await this.getSearchLoadedOnlyNoticeEl()) !== null;
+  async hasSearchCappedNotice(): Promise<boolean> {
+    return (await this.getSearchCappedNoticeEl()) !== null;
+  }
+  async getSearchCappedNoticeText(): Promise<string> {
+    const el = await this.getSearchCappedNoticeEl();
+    return el ? (await el.text()).trim() : '';
   }
 }

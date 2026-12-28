@@ -521,11 +521,13 @@ export type DataModel = {
       adminId: Id<"users">;
       audienceScope?: "community" | "community_and_trusted";
       eventId: Id<"events">;
+      failedBatchCount?: number;
+      lastFailureError?: string;
       recipientCount?: number;
       scheduledFor: number;
       schedulerJobId?: Id<"_scheduled_functions">;
       sentAt?: number;
-      status: "scheduled" | "sent" | "cancelled";
+      status: "scheduled" | "sending" | "sent" | "partial" | "cancelled";
       _id: Id<"eventMarketingEmails">;
       _creationTime: number;
     };
@@ -535,6 +537,8 @@ export type DataModel = {
       | "adminId"
       | "audienceScope"
       | "eventId"
+      | "failedBatchCount"
+      | "lastFailureError"
       | "recipientCount"
       | "scheduledFor"
       | "schedulerJobId"

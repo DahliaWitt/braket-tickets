@@ -38,9 +38,11 @@ describe('MarketingAnnouncementCardComponent', () => {
   let convexMock: MockConvexClient;
   let marketingStatus: {
     _id: Id<'eventMarketingEmails'>;
-    status: 'scheduled' | 'sent' | 'cancelled';
+    status: 'scheduled' | 'sending' | 'sent' | 'partial' | 'cancelled';
     scheduledFor: number;
     recipientCount?: number;
+    failedBatchCount?: number;
+    lastFailureError?: string;
     sentAt?: number;
     totalClickCount: number;
     totalOpenCount: number;
@@ -255,6 +257,31 @@ describe('MarketingAnnouncementCardComponent', () => {
     expect(trackingText).toContain('Opens 3 / 7 · 4 total');
     expect(trackingText).toContain('Clicks 1 / 7 · 2 total');
     expect(await harness.getTrackingDisclaimerText()).toMatch(/directional/i);
+    expect(await harness.hasScheduleForm()).toBe(false);
+    expect(await harness.hasQueueNowButton()).toBe(false);
+  });
+
+  it('surfaces partial sends visibly with failed batch count and hides resend controls', async () => {
+    marketingStatus = {
+      _id: 'marketing-partial' as Id<'eventMarketingEmails'>,
+      status: 'partial',
+      scheduledFor: Date.now() - 5 * 60_000,
+      recipientCount: 150,
+      failedBatchCount: 1,
+      lastFailureError: 'Simulated batch 1 failure',
+      sentAt: Date.now() - 60_000,
+      totalClickCount: 0,
+      totalOpenCount: 0,
+      uniqueClickCount: 0,
+      uniqueOpenCount: 0,
+    };
+
+    await createComponent();
+
+    expect(await harness.getStatusText()).toContain('Partially sent');
+    expect(await harness.getPartialNoticeText()).toContain(
+      'Sent to 150 recipients, but 1 batch failed',
+    );
     expect(await harness.hasScheduleForm()).toBe(false);
     expect(await harness.hasQueueNowButton()).toBe(false);
   });

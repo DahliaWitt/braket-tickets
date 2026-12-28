@@ -9,7 +9,8 @@ import {
 } from '../_generated/server';
 import {internal} from '../_generated/api';
 import {throwAppError, throwInvalidInput} from '../lib/errors';
-import type {Id} from '../_generated/dataModel';
+import type {DataModel, Id} from '../_generated/dataModel';
+import {announcementPool} from '../lib/resilience';
 import {getAuthUser, getAuthUserId, requireUser} from '../lib/auth_identity';
 import {
   canOptOutOfCommunityMarketing,
@@ -55,12 +56,15 @@ import {
   findMarketingPreferenceByToken,
 } from '../lib/marketing_emails/tokens';
 import {
+  announcementPageCompleteContextValidator,
   assertMarketingAnnouncementScheduleWindow,
   cancelScheduledAnnouncement,
+  deliverScheduledAnnouncementPage,
+  dispatchScheduledAnnouncementPage,
+  handleAnnouncementPageComplete,
   replaceScheduledAnnouncement,
   sendScheduledAnnouncement,
   sendScheduledAnnouncementBatch,
-  sendScheduledAnnouncementPage,
 } from '../lib/marketing_emails/announcements';
 
 export const resolveRecipientCountScopeInternal = internalQuery({
@@ -301,7 +305,21 @@ export const sendAnnouncement = internalMutation({
   },
 });
 
-export const sendAnnouncementPage = internalMutation({
+const announcementRecipientValidator = v.object({
+  userId: v.id('users'),
+  email: v.string(),
+  marketingPreference: v.optional(
+    v.object({
+      _id: v.id('marketingEmailPreferences'),
+      userId: v.id('users'),
+      organizerId: v.id('organizers'),
+    }),
+  ),
+  vettedViaOrganizerIds: v.optional(v.array(v.id('organizers'))),
+  globalMarketingOptOut: v.optional(v.boolean()),
+});
+
+export const dispatchAnnouncementPage = internalMutation({
   args: {
     eventMarketingEmailId: v.id('eventMarketingEmails'),
     eventId: v.id('events'),
@@ -314,31 +332,46 @@ export const sendAnnouncementPage = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await sendScheduledAnnouncementPage(ctx, args);
+    await dispatchScheduledAnnouncementPage(ctx, args);
     return null;
   },
 });
 
+export const deliverAnnouncementPage = internalMutation({
+  args: {
+    eventMarketingEmailId: v.id('eventMarketingEmails'),
+    eventId: v.id('events'),
+    organizerId: v.id('organizers'),
+    recipients: v.array(announcementRecipientValidator),
+    sentAt: v.number(),
+    batchIndex: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await deliverScheduledAnnouncementPage(ctx, args);
+    return null;
+  },
+});
+
+export const onAnnouncementPageComplete = announcementPool.defineOnComplete<
+  DataModel,
+  typeof announcementPageCompleteContextValidator,
+  ReturnType<typeof v.null>
+>({
+  context: announcementPageCompleteContextValidator,
+  returnValue: v.null(),
+  handler: async (ctx, args) => {
+    await handleAnnouncementPageComplete(ctx, args);
+  },
+});
+
+/** Retained for any in-flight `sendAnnouncementBatch` jobs scheduled before deploy. */
 export const sendAnnouncementBatch = internalMutation({
   args: {
     eventMarketingEmailId: v.id('eventMarketingEmails'),
     eventId: v.id('events'),
     organizerId: v.id('organizers'),
-    recipients: v.array(
-      v.object({
-        userId: v.id('users'),
-        email: v.string(),
-        marketingPreference: v.optional(
-          v.object({
-            _id: v.id('marketingEmailPreferences'),
-            userId: v.id('users'),
-            organizerId: v.id('organizers'),
-          }),
-        ),
-        vettedViaOrganizerIds: v.optional(v.array(v.id('organizers'))),
-        globalMarketingOptOut: v.optional(v.boolean()),
-      }),
-    ),
+    recipients: v.array(announcementRecipientValidator),
     sentAt: v.number(),
     batchIndex: v.number(),
   },
@@ -659,6 +692,8 @@ export const getAnnouncementStatus = query({
       ),
       scheduledFor: v.number(),
       recipientCount: v.optional(v.number()),
+      failedBatchCount: v.optional(v.number()),
+      lastFailureError: v.optional(v.string()),
       sentAt: v.optional(v.number()),
       uniqueOpenCount: v.number(),
       totalOpenCount: v.number(),
@@ -681,13 +716,29 @@ export const getAnnouncementStatus = query({
 
     if (!latest) return null;
 
-    const sent = await ctx.db
-      .query('eventMarketingEmails')
-      .withIndex('by_event_and_status', (query) =>
-        query.eq('eventId', args.eventId).eq('status', 'sent'),
-      )
-      .order('desc')
-      .first();
+    const [latestSent, latestPartial] = await Promise.all([
+      ctx.db
+        .query('eventMarketingEmails')
+        .withIndex('by_event_and_status', (query) =>
+          query.eq('eventId', args.eventId).eq('status', 'sent'),
+        )
+        .order('desc')
+        .first(),
+      ctx.db
+        .query('eventMarketingEmails')
+        .withIndex('by_event_and_status', (query) =>
+          query.eq('eventId', args.eventId).eq('status', 'partial'),
+        )
+        .order('desc')
+        .first(),
+    ]);
+
+    const sent =
+      latestSent && latestPartial
+        ? latestPartial._creationTime > latestSent._creationTime
+          ? latestPartial
+          : latestSent
+        : (latestSent ?? latestPartial);
 
     const stats = await readShardedMarketingEmailStats(ctx, latest._id);
     return {
@@ -699,6 +750,12 @@ export const getAnnouncementStatus = query({
       },
       scheduledFor: latest.scheduledFor,
       recipientCount: latest.recipientCount,
+      ...(latest.failedBatchCount !== undefined
+        ? {failedBatchCount: latest.failedBatchCount}
+        : {}),
+      ...(latest.lastFailureError !== undefined
+        ? {lastFailureError: latest.lastFailureError}
+        : {}),
       sentAt: latest.sentAt,
       uniqueOpenCount: stats.uniqueOpenCount,
       totalOpenCount: stats.totalOpenCount,

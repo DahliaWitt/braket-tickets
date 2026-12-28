@@ -71,6 +71,7 @@ app.use(rateLimiter);
 app.use(resend);
 app.use(workpool, {name: 'payoutPool'});
 app.use(workpool, {name: 'stripePool'});
+app.use(workpool, {name: 'announcementPool'});
 app.use(migrations);
 app.use(shardedCounter);
 app.use(authz);
