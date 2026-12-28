@@ -5,6 +5,7 @@ import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {
   addTrustLink,
   countOrganizerMembers,
+  hasDirectTrustedOrganizers,
   listDirectTrustedOrganizers,
   listDirectTrustingOrganizers,
   removeTrustLink,
@@ -204,6 +205,18 @@ export async function listTrustLinksHandler(
   return outgoingRows.filter(
     (row): row is Exclude<(typeof outgoingRows)[number], null> => row !== null,
   );
+}
+
+export async function hasOutgoingTrustLinksHandler(
+  ctx: QueryCtx,
+  args: {
+    organizerId: Id<'organizers'>;
+  },
+): Promise<boolean> {
+  const {_id: userId} = await requireUser(ctx);
+  await requireManageCommunity(ctx, userId, args.organizerId);
+  await assertOrganizerExists(ctx, args.organizerId);
+  return hasDirectTrustedOrganizers(ctx, args.organizerId);
 }
 
 export async function checkUserTrustHandler(

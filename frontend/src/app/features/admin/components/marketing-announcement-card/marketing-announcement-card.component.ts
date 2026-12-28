@@ -423,12 +423,11 @@ export class MarketingAnnouncementCardComponent {
             args: {eventId: eventId as Id<'events'>, audienceScope},
           }
         : skipToken,
-      trustLinks: organizerId
+      hasTrustLinks: organizerId
         ? {
-            query: api.communities.trust_links.list,
+            query: api.communities.trust_links.hasOutgoing,
             args: {
               organizerId: organizerId as Id<'organizers'>,
-              direction: 'outgoing' as const,
             },
           }
         : skipToken,
@@ -458,10 +457,9 @@ export class MarketingAnnouncementCardComponent {
       this.queries.statuses().announcementStatus === 'pending',
   );
 
-  readonly hasTrustLinks = computed(() => {
-    const links = this.queries.results().trustLinks;
-    return (links?.length ?? 0) > 0;
-  });
+  readonly hasTrustLinks = computed(
+    () => this.queries.results().hasTrustLinks === true,
+  );
 
   readonly recipientCountError = computed(() => {
     return this.queries.errors().recipientCount

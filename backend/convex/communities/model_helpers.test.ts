@@ -70,28 +70,38 @@ describe('communities model helpers', () => {
           args: {objectId?: string; subjectId?: string},
         ) => {
           if (args.subjectId !== undefined) {
-            return [
-              {
-                _id: 'relation_out' as never,
-                relation: 'trusts',
-                objectType: 'organizer',
-                objectId: 'org_1',
-              },
-            ];
+            return {
+              page: [
+                {
+                  _id: 'relation_out' as never,
+                  relation: 'trusts',
+                  objectType: 'organizer',
+                  objectId: 'org_1',
+                  createdAt: 0,
+                },
+              ],
+              isDone: true,
+              continueCursor: '',
+            };
           }
 
           if (args.objectId !== undefined) {
-            return [
-              {
-                _id: 'relation_in' as never,
-                relation: 'trusts',
-                subjectType: 'organizer',
-                subjectId: 'org_1',
-              },
-            ];
+            return {
+              page: [
+                {
+                  _id: 'relation_in' as never,
+                  relation: 'trusts',
+                  subjectType: 'organizer',
+                  subjectId: 'org_1',
+                  createdAt: 0,
+                },
+              ],
+              isDone: true,
+              continueCursor: '',
+            };
           }
 
-          return [];
+          return {page: [], isDone: true, continueCursor: ''};
         },
         runMutation: async (
           _ref: never,
@@ -136,21 +146,26 @@ describe('communities model helpers', () => {
           args: {objectId?: string; subjectId?: string},
         ) => {
           if (args.subjectId !== undefined) {
-            return [];
+            return {page: [], isDone: true, continueCursor: ''};
           }
 
           if (args.objectId !== undefined) {
-            return [
-              {
-                _id: 'relation_in' as never,
-                relation: 'trusts',
-                subjectType: 'organizer',
-                subjectId: 'org_survivor',
-              },
-            ];
+            return {
+              page: [
+                {
+                  _id: 'relation_in' as never,
+                  relation: 'trusts',
+                  subjectType: 'organizer',
+                  subjectId: 'org_survivor',
+                  createdAt: 0,
+                },
+              ],
+              isDone: true,
+              continueCursor: '',
+            };
           }
 
-          return [];
+          return {page: [], isDone: true, continueCursor: ''};
         },
         runMutation: async () => true,
         scheduler: {
