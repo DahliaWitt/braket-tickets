@@ -122,6 +122,30 @@ describe('public event RLS', () => {
     expect(events).toHaveLength(0);
   });
 
+  it('list and get leave out management fields', async () => {
+    const t = convexTest();
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Test Org',
+    });
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Paid Out Rave',
+      price: 2000,
+      totalTickets: 100,
+      date: '2020-01-01T00:00:00.000Z',
+      status: 'published',
+      visibility: 'public',
+      organizerId: orgId,
+      paidOutAt: Date.parse('2020-01-05T00:00:00.000Z'),
+    });
+
+    const [listed] = await t.query(api.events.public.list, {});
+    const event = await t.query(api.events.public.get, {id: eventId});
+    expect(listed).toMatchObject({title: 'Paid Out Rave'});
+    expect(listed).not.toHaveProperty('paidOutAt');
+    expect(event).toMatchObject({title: 'Paid Out Rave'});
+    expect(event).not.toHaveProperty('paidOutAt');
+  });
+
   it('unauthenticated user cannot read public visibility cancelled events via get', async () => {
     const t = convexTest();
     const orgId = await t.mutation(api.testing.communities.seedOrganizer, {

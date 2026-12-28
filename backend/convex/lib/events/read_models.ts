@@ -35,7 +35,6 @@ export function toEventDocShape(event: EventDoc) {
     resaleEnabled: event.resaleEnabled,
     resaleFeePct: event.resaleFeePct,
     visibility: event.visibility,
-    paidOutAt: event.paidOutAt,
   };
 }
 
