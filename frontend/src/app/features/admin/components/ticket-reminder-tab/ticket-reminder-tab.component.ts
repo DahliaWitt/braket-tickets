@@ -144,7 +144,7 @@ export class TicketReminderTabComponent {
       this.latestReminderQuery.isLoading() ||
       this.reminderAudienceResource.isLoading(),
   );
-  /** People the latest reminder should have reached but did not. */
+  /** People who qualify but have not had the latest reminder. */
   readonly missedCount = computed(
     () => this.reminderAudience()?.missedCount ?? null,
   );
@@ -254,8 +254,7 @@ export class TicketReminderTabComponent {
     } catch (error) {
       logger.error('Failed to retry ticket reminder', error);
       toast.error(
-        extractErrorMessage(error) ||
-          "couldn't send to the people we missed. try again",
+        extractErrorMessage(error) || "couldn't send the reminder. try again",
       );
     }
   }

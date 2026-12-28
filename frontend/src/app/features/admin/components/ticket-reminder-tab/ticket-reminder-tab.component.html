@@ -146,7 +146,7 @@
               {{ latest.recipientCount === 1 ? 'person' : 'people' }}, but an
               error interrupted it.
               @if (missedCount() === 0) {
-                everyone we missed has since bought a ticket or opted out.
+                everyone who still needs it has had it.
               }
             </p>
             @if (missedCount(); as missed) {
@@ -159,8 +159,8 @@
                 [zLoading]="isRetrying()"
                 (click)="sendToMissed()"
               >
-                send to the {{ missed }}
-                {{ missed === 1 ? 'person' : 'people' }} we missed
+                send to the other {{ missed }}
+                {{ missed === 1 ? 'person' : 'people' }}
               </button>
             }
           }

@@ -124,7 +124,7 @@ describe('TicketReminderTabComponent', () => {
     expect(convexMock.action).toHaveBeenCalledTimes(2);
   });
 
-  it('says how many people a failed send missed and sends to them', async () => {
+  it('says how many people have not had a failed send and sends to them', async () => {
     convexMock.action.mockResolvedValue({
       segment: 'approved_no_ticket',
       recipientCount: 250,
@@ -136,7 +136,7 @@ describe('TicketReminderTabComponent', () => {
 
     const status = await harness.getLatestReminderText();
     expect(status).toContain('to 150 people');
-    expect(status).toContain('send to the 100 people we missed');
+    expect(status).toContain('send to the other 100 people');
 
     await harness.clickSendToMissed();
     expect(convexMock.mutation).toHaveBeenCalledTimes(1);

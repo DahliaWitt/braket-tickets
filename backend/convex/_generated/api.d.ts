@@ -4761,6 +4761,7 @@ export declare const internal: {
           context: {
             actorId: Id<"users">;
             cursor: string | null;
+            emailedBefore: number;
             sendId: Id<"ticketReminderSends">;
           };
           result:
@@ -4777,6 +4778,7 @@ export declare const internal: {
         {
           actorId: Id<"users">;
           cursor: string | null;
+          emailedBefore: number;
           sendId: Id<"ticketReminderSends">;
         },
         null

@@ -2,7 +2,6 @@ import type {RunResult} from '@convex-dev/workpool';
 import {sanitize} from '@shared/log-sanitizer';
 import type {Infer} from 'convex/values';
 import {internal} from '../../_generated/api';
-import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {loadEventOrThrow} from '../../lib/access';
 import {applicationsByOrganizerStatusQuery} from '../../lib/applications/loaders';
@@ -143,9 +142,9 @@ async function continueTicketReminder(
 
 async function finishTicketReminder(
   ctx: MutationCtx,
-  args: {sendId: Id<'ticketReminderSends'>; actorId: Id<'users'>},
+  job: TicketReminderPageJob,
 ): Promise<void> {
-  const send = await ctx.db.get('ticketReminderSends', args.sendId);
+  const send = await ctx.db.get('ticketReminderSends', job.sendId);
   if (!send) return;
 
   const isPartial = send.lastFailureError !== undefined;
@@ -173,12 +172,13 @@ async function finishTicketReminder(
   }
 
   const event = await ctx.db.get('events', send.eventId);
-  if (!event) return;
+  const emailedCount = send.recipientCount - job.emailedBefore;
+  if (!event || emailedCount === 0) return;
   await recordAuditLog(ctx, {
     organizerId: event.organizerId,
-    actorId: args.actorId,
+    actorId: job.actorId,
     type: 'event.reminder-email.send.approved_no_ticket',
-    summary: `Emailed a ticket reminder for "${event.title}" to ${send.recipientCount} member(s)${isPartial ? '. Some were missed because of an error' : ''}`,
+    summary: `Emailed a ticket reminder for "${event.title}" to ${emailedCount} member(s)${isPartial ? '. Some were missed because of an error' : ''}`,
     eventId: event._id,
   });
 }

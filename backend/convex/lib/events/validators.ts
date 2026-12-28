@@ -288,7 +288,7 @@ export const ticketReminderAudienceValidator = v.object({
   segment: v.literal(TICKET_REMINDER_SEGMENT),
   /** Everyone who qualifies right now. */
   recipientCount: v.number(),
-  /** Those the latest reminder missed. 0 unless that reminder is `partial`. */
+  /** Those who have not had the latest reminder. 0 unless it is `partial`. */
   missedCount: v.number(),
   missingOrganizer: v.boolean(),
 });
@@ -320,6 +320,8 @@ export const ticketReminderPageJobValidator = v.object({
   sendId: v.id('ticketReminderSends'),
   /** The admin who started or retried the send, for the audit log. */
   actorId: v.id('users'),
+  /** People this send had already emailed when they did. */
+  emailedBefore: v.number(),
   cursor: v.union(v.string(), v.null()),
 });
 

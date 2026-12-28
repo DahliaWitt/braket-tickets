@@ -830,7 +830,7 @@ Publishing an event requires the parent community to be published. Publishing th
 
 - Unsafe links, unsupported rich content, or an unfinished image upload: send is blocked with validation feedback.
 - Same subject again within 24 hours: nothing is sent and the draft stays.
-- Part of the send fails: everyone else is still emailed, and the card shows how many were missed with a button to send to them. Nobody is emailed twice.
+- Part of the send fails: everyone else is still emailed, and the card shows how many people haven't had it, with a button to send to them. Nobody is emailed twice.
 
 **Code anchors**
 

@@ -1159,7 +1159,7 @@ describe('Ticket Reminder Large Audiences', () => {
 
   it('skips a failed page, reports who was missed, and retries only them', async () => {
     const t = convexTest();
-    const {eventId, asAdmin} = await seedEventWithMembers(t, 250);
+    const {organizerId, eventId, asAdmin} = await seedEventWithMembers(t, 250);
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const enqueue = emailDelivery.enqueueEmailDelivery;
@@ -1210,6 +1210,15 @@ describe('Ticket Reminder Large Audiences', () => {
     const reminded = await emailedAddresses(t);
     expect(reminded).toHaveLength(250);
     expect(new Set(reminded).size).toBe(250);
+
+    // Each audit entry counts only the people that run emailed.
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(new Set(entries.map((entry) => entry.metadata?.summary))).toEqual(
+      new Set([
+        'Emailed a ticket reminder for "Large Event" to 150 member(s). Some were missed because of an error',
+        'Emailed a ticket reminder for "Large Event" to 100 member(s)',
+      ]),
+    );
   });
 
   it('ends as partial, not stuck sending, when the audience cannot be read', async () => {

@@ -241,6 +241,7 @@ export async function sendTicketPurchaseReminder(
   await enqueueTicketReminderPage(ctx, {
     sendId,
     actorId: userId,
+    emailedBefore: 0,
     cursor: null,
   });
 
@@ -248,10 +249,11 @@ export async function sendTicketPurchaseReminder(
 }
 
 /**
- * Sends a partial reminder to the people it missed, with its original content.
- * Walks the whole audience again; `ticketReminderDeliveries` skips everyone it
- * already emailed. Needs no rate limit for that reason, and only one walk can
- * run at a time because it starts from `partial`.
+ * Sends a partial reminder, with its original content, to everyone who qualifies
+ * and has not had it. That includes people approved since. Walks the whole
+ * audience again; `ticketReminderDeliveries` skips everyone it already emailed.
+ * Needs no rate limit for that reason, and only one walk can run at a time
+ * because it starts from `partial`.
  */
 export async function retryTicketPurchaseReminder(
   ctx: MutationCtx,
@@ -273,6 +275,7 @@ export async function retryTicketPurchaseReminder(
   await enqueueTicketReminderPage(ctx, {
     sendId: send._id,
     actorId: userId,
+    emailedBefore: send.recipientCount,
     cursor: null,
   });
   return null;

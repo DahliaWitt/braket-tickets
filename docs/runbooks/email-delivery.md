@@ -364,11 +364,11 @@ Each page checks who still qualifies, queues their emails, and records each addr
 
 `ticketReminderSends.status`:
 
-| Status    | Meaning                                                                                                                                              |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sending` | Pages are still going out. `recipientCount` goes up as they do.                                                                                      |
-| `sent`    | Every page went through. Sends from before paging have no status and count as sent; those stopped at 500 people.                                     |
-| `partial` | At least one page failed. The admin sees how many people were missed and a button that sends the same email to them (`retryTicketPurchaseReminder`). |
+| Status    | Meaning                                                                                                                                                                                                          |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sending` | Pages are still going out. `recipientCount` goes up as they do.                                                                                                                                                  |
+| `sent`    | Every page went through. Sends from before paging have no status and count as sent; those stopped at 500 people.                                                                                                 |
+| `partial` | At least one page failed. The admin sees how many people who qualify have not had it, and a button that sends them the same email (`retryTicketPurchaseReminder`). That includes anyone approved since the send. |
 
 A retry works through everyone again and skips addresses already in `ticketReminderDeliveries`. Do not delete those rows: they are what stops a retry from emailing someone twice.
 
