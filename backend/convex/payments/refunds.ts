@@ -91,6 +91,7 @@ async function executeAndApplyOrderRefund(
       amountCents: args.refundAmountCents,
       reason: args.stripeReason,
       stripeIdempotencyKey: args.stripeIdempotencyKey,
+      ticketIds: args.ticketIdsToRefund,
     });
   }
 
