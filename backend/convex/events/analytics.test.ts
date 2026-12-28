@@ -17,8 +17,10 @@ import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {describe, it, expect, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
-import {buildTicketRosterProjection} from '../lib/ticket_roster_projection';
 import {addMember, authz} from '../lib/authz';
+import {decrementEventCheckInCount} from '../lib/events/check_in_counter';
+import {insertSeedTicket} from '../testing/tickets';
+import {insertSeedUsers} from '../testing/users';
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -48,11 +50,9 @@ async function setupEvent(
     soldCount: overrides.soldCount,
   });
   if (overrides.checkedInCount !== undefined) {
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- checkedInCount is a legacy pre-rollout baseline not exposed by seedEvent; patching directly simulates pre-rollout analytics state
-      await ctx.db.patch('events', eventId, {
-        checkedInCount: overrides.checkedInCount,
-      });
+    await t.mutation(api.testing.events.overrideCheckedInBaseline, {
+      eventId,
+      checkedInCount: overrides.checkedInCount,
     });
   }
   return eventId;
@@ -120,30 +120,16 @@ async function insertTicket(
     name: overrides.name ?? 'Attendee',
     email,
   });
-  const ticketId = await t.run(async (ctx) => {
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seedTicket does not expose checkedInAt/checkedInBy; these fields are required by check-in analytics tests to seed controlled timestamps
-    const tid = await ctx.db.insert('tickets', {
+  const ticketId = await t.run((ctx) =>
+    insertSeedTicket(ctx, {
       userId,
       eventId,
       status: overrides.status ?? 'valid',
       tier: overrides.tier ?? 'regular',
       checkedInAt: overrides.checkedInAt,
       checkedInBy: overrides.checkedInBy,
-    });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- patching roster projection fields that applySeedTicketRosterProjection would set; required because we bypassed seedTicket above to preserve checkedInAt
-    await ctx.db.patch(
-      'tickets',
-      tid,
-      buildTicketRosterProjection({
-        ticketId: tid,
-        status: overrides.status ?? 'valid',
-        attendeeName: overrides.name ?? 'Attendee',
-        email: overrides.email ?? null,
-        checkedInByName: null,
-      }),
-    );
-    return tid;
-  });
+    }),
+  );
   return {userId, ticketId};
 }
 
@@ -174,16 +160,11 @@ describe('getEventCheckInSummary', () => {
   it('fails closed when the canonical inventory link is missing', async () => {
     const t = convexTest();
     const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId, {
-      soldCount: 8,
-      checkedInCount: 2,
-    });
+    const eventId = await t.mutation(
+      api.testing.events.seedEventWithoutInventory,
+      {organizerId: orgId, title: 'Broken Event', totalTickets: 10},
+    );
     const adminId = await setupAdmin(t);
-
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- unsetting inventoryId is intentionally invalid; tests the fail-closed guard when inventory link is missing
-      await ctx.db.patch('events', eventId, {inventoryId: undefined});
-    });
 
     await expect(
       t
@@ -274,6 +255,9 @@ describe('getEventCheckInSummary', () => {
       name: 'Fresh Attendee',
       status: 'valid',
     });
+
+    // The seed helper counts check-ins, but these two predate the counter.
+    await t.run((ctx) => decrementEventCheckInCount(ctx, eventId, 2));
 
     const beforeEvent = await t.run((ctx) => ctx.db.get('events', eventId));
 
@@ -1074,35 +1058,17 @@ describe('_getEventAttendeeRosterInternal', () => {
 
     for (let batch = 0; batch < Math.ceil(totalTickets / batchSize); batch++) {
       const count = Math.min(batchSize, totalTickets - batch * batchSize);
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 5001
-      // users+tickets to trigger the EXPORT_TOO_LARGE size cap. Using seedTicket here would
-      // also update event_inventory soldCount on each call, making this test impractically slow
-      // and causing inventory state drift. Raw batch inserts are the only viable approach.
       await t.run(async (ctx) => {
         for (let i = 0; i < count; i++) {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert for EXPORT_TOO_LARGE size cap test; seedTicket would update inventory on every call, making this test impractically slow
-          const userId = await ctx.db.insert('users', {
-            name: `Bulk${batch * batchSize + i}`,
-          });
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert (see above)
-          const ticketId = await ctx.db.insert('tickets', {
+          const [userId] = await insertSeedUsers(ctx, [
+            {name: `Bulk${batch * batchSize + i}`},
+          ]);
+          await insertSeedTicket(ctx, {
             userId,
             eventId,
             status: 'valid',
             tier: 'regular',
           });
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert (see above)
-          await ctx.db.patch(
-            'tickets',
-            ticketId,
-            buildTicketRosterProjection({
-              ticketId,
-              status: 'valid',
-              attendeeName: `Bulk${batch * batchSize + i}`,
-              email: null,
-              checkedInByName: null,
-            }),
-          );
         }
       });
     }
@@ -1132,9 +1098,20 @@ describe('_getEventAttendeeRosterInternal', () => {
       status: 'valid',
     });
 
+    await t
+      .withIdentity({subject: userId})
+      .mutation(api.users.profile.update, {name: 'Renamed Later'});
+    // The first sync links the account, the second changes its email.
+    for (const email of ['original@test.com', 'renamed@test.com']) {
+      await t.mutation(internal.auth.sync.syncUser, {
+        betterAuthUserId: 'ba-renamed-user',
+        email,
+        name: 'Renamed Later',
+        authEmailVerified: true,
+      });
+    }
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentional post-hoc user profile rename to verify the roster snapshot uses denormalized ticket fields, not live user lookups. No production mutation exists for arbitrary profile edits.
-      await ctx.db.patch('users', userId, {
+      expect(await ctx.db.get('users', userId)).toMatchObject({
         name: 'Renamed Later',
         email: 'renamed@test.com',
       });

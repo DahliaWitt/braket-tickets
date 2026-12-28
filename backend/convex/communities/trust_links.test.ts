@@ -304,15 +304,16 @@ describe('trust_links', () => {
 
   it('returns organizerLogoUrl when an organizer has a logo', async () => {
     const t = convexTest();
-    const organizerId = await createOrganizer(t, 'Logo Org');
+    const logoStorageId = await t.run((ctx) =>
+      ctx.storage.store(new Blob(['fake-logo'], {type: 'image/png'})),
+    );
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Logo Org', logoStorageId},
+    );
     const userId = await createUser(t, 'Member');
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seeding logoStorageId to test URL resolution; no production mutation accepts unconfirmed uploads
     await t.run(async (ctx) => {
-      const id = await ctx.storage.store(
-        new Blob(['fake-logo'], {type: 'image/png'}),
-      );
-      await ctx.db.patch('organizers', organizerId, {logoStorageId: id});
       await addMember(ctx, userId, organizerId);
     });
 

@@ -6,6 +6,7 @@ import {
   sellerRefundStateValidator,
 } from '../lib/validators/ticketing';
 import type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
+import {buildReopenPatch} from '../lib/resale_listing_transitions';
 import {testingMutation} from './wrappers';
 
 interface InsertSeedResaleListingArgs {
@@ -73,6 +74,19 @@ export async function insertSeedResaleListing(
 }
 
 /**
+ * Subscribes a user to resale alerts with a chosen stored email. The production
+ * subscribe mutation copies the user's current email, so it cannot store an
+ * outdated one or subscribe a user who has none.
+ */
+export async function insertSeedResaleNotification(
+  ctx: MutationCtx,
+  args: {userId: Id<'users'>; eventId: Id<'events'>; email: string},
+): Promise<Id<'resale_notifications'>> {
+  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper: chosen stored email
+  return await ctx.db.insert('resale_notifications', args);
+}
+
+/**
  * Forces a resale listing into a target status, simulating a state transition
  * that happens outside the order-hold path (e.g. the listing settled/sold or was
  * cancelled through another flow). Production code reaches these states through
@@ -95,6 +109,8 @@ export const setResaleListingStatus = testingMutation({
     if (!listing) throw new Error('Resale listing not found');
     // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper: simulate a resale listing leaving its prior status outside the order-hold path.
     await ctx.db.patch('resale_listings', args.listingId, {
+      // A reopened listing has no buyer or order, as in production.
+      ...(args.status === 'listed' ? buildReopenPatch() : {}),
       status: args.status,
       ...(args.buyerId !== undefined ? {buyerId: args.buyerId} : {}),
       ...(args.pendingOrderId !== undefined

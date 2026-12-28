@@ -54,6 +54,21 @@ export const seedGuestSession = testingMutation({
   },
 });
 
+/**
+ * Deletes a guest session row but leaves its orders and tickets, as older
+ * cleanup code did.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const deleteGuestSessionLeavingReferences = testingMutation({
+  args: {sessionId: v.id('guest_sessions')},
+  returns: v.null(),
+  handler: async ({db}, {sessionId}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Legacy missing-row state
+    await db.delete('guest_sessions', sessionId);
+    return null;
+  },
+});
+
 export const getGuestSessionByEmail = testingQuery({
   args: {email: v.string()},
   returns: v.union(guestSessionDocValidator, v.null()),

@@ -4,6 +4,7 @@ import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, removeMember, authz, authzUserId} from '../lib/authz';
 import {deactivateActiveMagicLinksForCreator} from '../lib/magic_links/deactivation';
+import {insertSeedMagicLinkRedemption} from '../testing/magic_links';
 
 type MagicLinkSeedArgs = {
   token?: string;
@@ -13,7 +14,7 @@ type MagicLinkSeedArgs = {
   label?: string;
   expiresAt?: number;
   maxRedemptions?: number;
-  deletedAt?: number;
+  deleted?: boolean;
 };
 
 async function seedOrganizerHelper(
@@ -51,13 +52,18 @@ async function seedMagicLinkHelper(
     token,
   })) as {linkId: Id<'magic_links'>; token: string};
 
-  if (args.deletedAt !== undefined) {
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: deletedAt is not settable via seedMagicLink composite; raw patch needed to test soft-deleted link behavior
-      await ctx.db.patch('magic_links', result.linkId, {
-        deletedAt: args.deletedAt,
-      });
+  if (args.deleted) {
+    const deleterId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Link Deleter',
+      email: `link-deleter-${crypto.randomUUID()}@test.com`,
+      isRootAdmin: true,
     });
+    await t
+      .withIdentity({subject: deleterId})
+      .mutation(api.communities.invite_links.updateStatus, {
+        linkId: result.linkId,
+        action: 'delete',
+      });
   }
 
   return {linkId: result.linkId, createdBy, organizerId, token: result.token};
@@ -123,7 +129,7 @@ describe('validateToken', () => {
     await seedMagicLinkHelper(t, {
       token: 'deleted-token',
       status: 'disabled',
-      deletedAt: Date.now(),
+      deleted: true,
     });
 
     const result = await t.query(api.communities.invite_links.validateToken, {
@@ -169,19 +175,13 @@ describe('validateToken', () => {
     });
 
     // Insert 2 redemptions to hit the cap
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_link_redemption_log state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_link_redemption_log', {
-        magicLinkId: linkId,
-        userId,
-        redeemedAt: Date.now(),
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_link_redemption_log state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_link_redemption_log', {
-        magicLinkId: linkId,
-        userId,
-        redeemedAt: Date.now(),
-      });
+    await t.mutation(api.testing.magic_links.seedMagicLinkRedemption, {
+      magicLinkId: linkId,
+      userId,
+    });
+    await t.mutation(api.testing.magic_links.seedMagicLinkRedemption, {
+      magicLinkId: linkId,
+      userId,
     });
 
     const result = await t.query(api.communities.invite_links.validateToken, {
@@ -199,13 +199,9 @@ describe('validateToken', () => {
     });
 
     // Insert only 1 redemption (cap is 3)
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_link_redemption_log state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_link_redemption_log', {
-        magicLinkId: linkId,
-        userId,
-        redeemedAt: Date.now(),
-      });
+    await t.mutation(api.testing.magic_links.seedMagicLinkRedemption, {
+      magicLinkId: linkId,
+      userId,
     });
 
     const result = await t.query(api.communities.invite_links.validateToken, {
@@ -222,16 +218,12 @@ describe('validateToken', () => {
     });
 
     // Insert many redemptions -- should still be valid
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 10; i++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_link_redemption_log state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-        await ctx.db.insert('magic_link_redemption_log', {
-          magicLinkId: linkId,
-          userId,
-          redeemedAt: Date.now(),
-        });
-      }
-    });
+    for (let i = 0; i < 10; i++) {
+      await t.mutation(api.testing.magic_links.seedMagicLinkRedemption, {
+        magicLinkId: linkId,
+        userId,
+      });
+    }
 
     const result = await t.query(api.communities.invite_links.validateToken, {
       token: 'unlimited-token',
@@ -296,17 +288,11 @@ describe('validateToken', () => {
 describe('create mutation', () => {
   /** Helper to create a community admin user and return authenticated test client + userId. */
   async function setupCommunityAdmin(t: ReturnType<typeof convexTest>) {
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup organizer creation; to be replaced with seedOrganizer composite
-      ctx.db.insert('organizers', {
-        name: 'Test Community',
-        isPublicDirectory: true,
-      }),
-    );
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'promoter@test.com'}),
-    );
+    const orgId = await seedOrganizerHelper(t, 'Test Community');
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Promoter',
+      email: 'promoter@test.com',
+    });
     await assignCommunityAdmin(t, userId, orgId);
     const asCommunityAdmin = t.withIdentity({subject: userId});
     const createLink = (
@@ -326,10 +312,10 @@ describe('create mutation', () => {
   it('regular user (no community_admin role) cannot create', async () => {
     const t = convexTest();
     const organizerId = await seedOrganizerHelper(t, 'Regular User Org');
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'regular@test.com'}),
-    );
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Regular User',
+      email: 'regular@test.com',
+    });
     const asUser = t.withIdentity({subject: userId});
 
     await expect(
@@ -340,10 +326,10 @@ describe('create mutation', () => {
   it('admin can create', async () => {
     const t = convexTest();
     const organizerId = await seedOrganizerHelper(t, 'Admin Org');
-    const adminId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'admin@test.com'}),
-    );
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'admin@test.com',
+    });
     await assignRootAdmin(t, adminId);
     const asAdmin = t.withIdentity({subject: adminId});
 
@@ -441,17 +427,14 @@ describe('create mutation', () => {
     const {userId, orgId, createLink} = await setupCommunityAdmin(t);
 
     // Insert 20 active links directly via DB
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 20; i++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-        await ctx.db.insert('magic_links', {
-          token: `existing-token-${i}`,
-          createdBy: userId,
-          organizerId: orgId,
-          status: 'active',
-        });
-      }
-    });
+    for (let i = 0; i < 20; i++) {
+      await seedMagicLinkHelper(t, {
+        token: `existing-token-${i}`,
+        createdBy: userId,
+        organizerId: orgId,
+        status: 'active',
+      });
+    }
 
     await expect(createLink()).rejects.toThrow(/maximum 20 active/i);
   });
@@ -461,17 +444,14 @@ describe('create mutation', () => {
     const {userId, createLink} = await setupCommunityAdmin(t);
     const otherOrgId = await seedOrganizerHelper(t, 'Other Community');
 
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 20; i++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links rows in a different community
-        await ctx.db.insert('magic_links', {
-          token: `other-community-token-${i}`,
-          createdBy: userId,
-          organizerId: otherOrgId,
-          status: 'active',
-        });
-      }
-    });
+    for (let i = 0; i < 20; i++) {
+      await seedMagicLinkHelper(t, {
+        token: `other-community-token-${i}`,
+        createdBy: userId,
+        organizerId: otherOrgId,
+        status: 'active',
+      });
+    }
 
     await expect(createLink()).resolves.toMatchObject({
       linkId: expect.any(String),
@@ -528,15 +508,18 @@ describe('create mutation', () => {
     const {userId, orgId, createLink} = await setupCommunityAdmin(t);
 
     // Insert 20 active links, but 5 are soft-deleted
+    for (let i = 0; i < 15; i++) {
+      await seedMagicLinkHelper(t, {createdBy: userId, organizerId: orgId});
+    }
     await t.run(async (ctx) => {
-      for (let i = 0; i < 20; i++) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
+      for (let i = 0; i < 5; i++) {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- production delete also sets status to 'disabled', which the limit's index already skips; only an active row with deletedAt reaches the filter under test
         await ctx.db.insert('magic_links', {
           token: `limit-test-token-${i}`,
           createdBy: userId,
           organizerId: orgId,
           status: 'active',
-          deletedAt: i < 5 ? Date.now() : undefined,
+          deletedAt: Date.now(),
         });
       }
     });
@@ -612,26 +595,23 @@ describe('updateStatus mutation', () => {
   /** Helper to create a community admin user, authenticate, and insert an active magic link. */
   async function setupCommunityAdminWithLink(
     t: ReturnType<typeof convexTest>,
-    overrides?: {status?: 'active' | 'paused' | 'disabled'; deletedAt?: number},
+    overrides?: {status?: 'active' | 'paused' | 'disabled'; deleted?: boolean},
   ) {
     const organizerId = await seedOrganizerHelper(t, 'Update Test Community');
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'promoter@test.com'}),
-    );
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Promoter',
+      email: 'promoter@test.com',
+    });
     await assignCommunityAdmin(t, userId, organizerId);
     const asCommunityAdmin = t.withIdentity({subject: userId});
 
-    const linkId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      ctx.db.insert('magic_links', {
-        token: 'update-test-token',
-        createdBy: userId,
-        organizerId,
-        status: overrides?.status ?? 'active',
-        deletedAt: overrides?.deletedAt,
-      }),
-    );
+    const {linkId} = await seedMagicLinkHelper(t, {
+      token: 'update-test-token',
+      createdBy: userId,
+      organizerId,
+      status: overrides?.status ?? 'active',
+      deleted: overrides?.deleted,
+    });
 
     return {userId, organizerId, asCommunityAdmin, linkId};
   }
@@ -828,7 +808,7 @@ describe('updateStatus mutation', () => {
     const t = convexTest();
     const {asCommunityAdmin, linkId} = await setupCommunityAdminWithLink(t, {
       status: 'disabled',
-      deletedAt: Date.now(),
+      deleted: true,
     });
 
     await expect(
@@ -845,10 +825,10 @@ describe('updateStatus mutation', () => {
     const {linkId} = await setupCommunityAdminWithLink(t);
 
     // Create a different community admin
-    const otherUserId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'other@test.com'}),
-    );
+    const otherUserId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Other User',
+      email: 'other@test.com',
+    });
     const asOther = t.withIdentity({subject: otherUserId});
 
     await expect(
@@ -864,10 +844,10 @@ describe('updateStatus mutation', () => {
     const {linkId} = await setupCommunityAdminWithLink(t);
 
     // Create an admin user
-    const adminId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'admin@test.com'}),
-    );
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'admin@test.com',
+    });
     await assignRootAdmin(t, adminId);
     const asAdmin = t.withIdentity({subject: adminId});
 
@@ -889,10 +869,10 @@ describe('updateStatus mutation', () => {
     const {organizerId, linkId} = await setupCommunityAdminWithLink(t);
 
     // Assign a second community admin to the same community
-    const coAdminId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'co-admin@test.com'}),
-    );
+    const coAdminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Co-Admin',
+      email: 'co-admin@test.com',
+    });
     await assignCommunityAdmin(t, coAdminId, organizerId);
     const asCoAdmin = t.withIdentity({subject: coAdminId});
 
@@ -930,39 +910,30 @@ describe('redeem mutation', () => {
       status?: 'active' | 'paused' | 'disabled';
       expiresAt?: number;
       maxRedemptions?: number;
-      deletedAt?: number;
+      deleted?: boolean;
     },
   ) {
-    const [promoterId, organizerId] = await t.run(async (ctx) =>
-      Promise.all([
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-        ctx.db.insert('users', {email: 'promoter@test.com'}),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup organizer creation; to be replaced with seedOrganizer composite
-        ctx.db.insert('organizers', {
-          name: 'Redeem Test Community',
-          isPublicDirectory: true,
-        }),
-      ]),
-    );
+    const promoterId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Promoter',
+      email: 'promoter@test.com',
+    });
+    const organizerId = await seedOrganizerHelper(t, 'Redeem Test Community');
 
-    const linkId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      ctx.db.insert('magic_links', {
-        token: 'redeem-test-token',
-        createdBy: promoterId,
-        organizerId,
-        status: linkOverrides?.status ?? 'active',
-        expiresAt: linkOverrides?.expiresAt,
-        maxRedemptions: linkOverrides?.maxRedemptions,
-        deletedAt: linkOverrides?.deletedAt,
-      }),
-    );
+    const {linkId} = await seedMagicLinkHelper(t, {
+      token: 'redeem-test-token',
+      createdBy: promoterId,
+      organizerId,
+      status: linkOverrides?.status ?? 'active',
+      expiresAt: linkOverrides?.expiresAt,
+      maxRedemptions: linkOverrides?.maxRedemptions,
+      deleted: linkOverrides?.deleted,
+    });
     await assignCommunityAdmin(t, promoterId, organizerId);
 
-    const redeemerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'redeemer@test.com'}),
-    );
+    const redeemerId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Redeemer',
+      email: 'redeemer@test.com',
+    });
     const asRedeemer = t.withIdentity({subject: redeemerId});
 
     return {promoterId, organizerId, linkId, redeemerId, asRedeemer};
@@ -994,6 +965,35 @@ describe('redeem mutation', () => {
     );
     expect(redemptions).toHaveLength(1);
 
+    const member = await t.run(async (ctx) =>
+      authz.hasRole(ctx, redeemerId as string, 'member', {
+        type: 'organizer',
+        id: organizerId as string,
+      }),
+    );
+    expect(member).toBe(true);
+  });
+
+  it('redeems a link stored before tokens were hashed', async () => {
+    const t = convexTest();
+    const {promoterId, organizerId, redeemerId, asRedeemer} =
+      await setupRedeemScenario(t);
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Legacy Link Event',
+      date: '2030-01-01',
+      organizerId,
+    });
+    const {tokens} = await t.mutation(
+      api.testing.token_migration_fixtures.seedLegacyTokenRows,
+      {userId: promoterId, organizerId, eventId, email: 'promoter@test.com'},
+    );
+
+    const result = await asRedeemer.mutation(
+      api.communities.invite_links.redeem,
+      {token: tokens.magicLink},
+    );
+
+    expect(result.success).toBe(true);
     const member = await t.run(async (ctx) =>
       authz.hasRole(ctx, redeemerId as string, 'member', {
         type: 'organizer',
@@ -1052,24 +1052,16 @@ describe('redeem mutation', () => {
     });
 
     // Create 2 existing redemptions to hit the cap
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      const user1 = await ctx.db.insert('users', {email: 'u1@test.com'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      const user2 = await ctx.db.insert('users', {email: 'u2@test.com'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_link_redemption_log state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_link_redemption_log', {
-        magicLinkId: linkId,
-        userId: user1,
-        redeemedAt: Date.now(),
+    for (const name of ['u1', 'u2']) {
+      const userId = await t.mutation(api.testing.users.createUserDirectly, {
+        name,
+        email: `${name}@test.com`,
       });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_link_redemption_log state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_link_redemption_log', {
+      await t.mutation(api.testing.magic_links.seedMagicLinkRedemption, {
         magicLinkId: linkId,
-        userId: user2,
-        redeemedAt: Date.now(),
+        userId,
       });
-    });
+    }
 
     await expect(
       asRedeemer.mutation(api.communities.invite_links.redeem, {
@@ -1109,7 +1101,7 @@ describe('redeem mutation', () => {
     const t = convexTest();
     const {asRedeemer} = await setupRedeemScenario(t, {
       status: 'disabled',
-      deletedAt: Date.now(),
+      deleted: true,
     });
 
     await expect(
@@ -1277,10 +1269,10 @@ describe('redeem mutation', () => {
     expect(logs[0].action).toBe('magic_link.redemption');
 
     // A new user should be rejected (cap reached)
-    const newUserId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'newuser@test.com'}),
-    );
+    const newUserId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'New User',
+      email: 'newuser@test.com',
+    });
     const asNewUser = t.withIdentity({subject: newUserId});
 
     await expect(
@@ -1321,18 +1313,15 @@ describe('redeem mutation', () => {
     );
 
     // Create a link so the token exists (to confirm failure is auth, not token)
-    const promoterId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'p@test.com'}),
-    );
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'unauth-test-token',
-        createdBy: promoterId,
-        organizerId,
-        status: 'active',
-      });
+    const promoterId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Promoter',
+      email: 'p@test.com',
+    });
+    await seedMagicLinkHelper(t, {
+      token: 'unauth-test-token',
+      createdBy: promoterId,
+      organizerId,
+      status: 'active',
     });
 
     await expect(
@@ -1345,9 +1334,9 @@ describe('redeem mutation', () => {
   describe('redeem security logging', () => {
     it('logs sanitized warning for invalid token redemption', async () => {
       const t = convexTest();
-      const redeemerId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-        ctx.db.insert('users', {email: 'redeemer@test.com'}),
+      const redeemerId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Redeemer', email: 'redeemer@test.com'},
       );
       const asRedeemer = t.withIdentity({subject: redeemerId});
 
@@ -1378,17 +1367,11 @@ describe('redeem mutation', () => {
 describe('listMyLinks query', () => {
   /** Helper to create a community admin user and return authenticated test client + userId. */
   async function setupCommunityAdmin(t: ReturnType<typeof convexTest>) {
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup organizer creation; to be replaced with seedOrganizer composite
-      ctx.db.insert('organizers', {
-        name: 'Test Community',
-        isPublicDirectory: true,
-      }),
-    );
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'promoter@test.com'}),
-    );
+    const orgId = await seedOrganizerHelper(t, 'Test Community');
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Promoter',
+      email: 'promoter@test.com',
+    });
     await assignCommunityAdmin(t, userId, orgId);
     const asCommunityAdmin = t.withIdentity({subject: userId});
     return {userId, orgId, asCommunityAdmin};
@@ -1408,27 +1391,23 @@ describe('listMyLinks query', () => {
     const t = convexTest();
     const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
 
-    const otherUserId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'other@test.com'}),
-    );
+    const otherUserId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Other User',
+      email: 'other@test.com',
+    });
     await assignCommunityAdmin(t, otherUserId, orgId);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'my-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'other-link',
-        createdBy: otherUserId,
-        organizerId: orgId,
-        status: 'active',
-      });
+    await seedMagicLinkHelper(t, {
+      token: 'my-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'active',
+    });
+    await seedMagicLinkHelper(t, {
+      token: 'other-link',
+      createdBy: otherUserId,
+      organizerId: orgId,
+      status: 'active',
     });
 
     const result = await asCommunityAdmin.query(
@@ -1447,21 +1426,17 @@ describe('listMyLinks query', () => {
     const otherOrgId = await seedOrganizerHelper(t, 'Second Managed Org');
     await assignCommunityAdmin(t, userId, otherOrgId);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for cross-community magic_links filtering
-      await ctx.db.insert('magic_links', {
-        token: 'selected-community-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for cross-community magic_links filtering
-      await ctx.db.insert('magic_links', {
-        token: 'other-managed-community-link',
-        createdBy: userId,
-        organizerId: otherOrgId,
-        status: 'active',
-      });
+    await seedMagicLinkHelper(t, {
+      token: 'selected-community-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'active',
+    });
+    await seedMagicLinkHelper(t, {
+      token: 'other-managed-community-link',
+      createdBy: userId,
+      organizerId: otherOrgId,
+      status: 'active',
     });
 
     const result = await asCommunityAdmin.query(
@@ -1477,14 +1452,12 @@ describe('listMyLinks query', () => {
     const t = convexTest();
     const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
 
+    await seedMagicLinkHelper(t, {
+      token: 'revoked-admin-link',
+      createdBy: userId,
+      organizerId: orgId,
+    });
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for legacy active link left behind after role revocation
-      await ctx.db.insert('magic_links', {
-        token: 'revoked-admin-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-      });
       await authz.revokeRole(
         ctx,
         authzUserId(userId),
@@ -1505,24 +1478,20 @@ describe('listMyLinks query', () => {
     const t = convexTest();
     const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
 
-    await t.run(async (ctx) => {
-      // Visible link
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'visible-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-      });
-      // Soft-deleted link
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'deleted-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'disabled',
-        deletedAt: Date.now(),
-      });
+    // Visible link
+    await seedMagicLinkHelper(t, {
+      token: 'visible-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'active',
+    });
+    // Soft-deleted link
+    await seedMagicLinkHelper(t, {
+      token: 'deleted-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'disabled',
+      deleted: true,
     });
 
     const result = await asCommunityAdmin.query(
@@ -1537,31 +1506,27 @@ describe('listMyLinks query', () => {
     const t = convexTest();
     const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
 
-    const linkId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      ctx.db.insert('magic_links', {
-        token: 'last-used-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-      }),
-    );
+    const {linkId} = await seedMagicLinkHelper(t, {
+      token: 'last-used-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'active',
+    });
 
     const timestamps = [1000, 3000, 2000];
-    await t.run(async (ctx) => {
-      for (const ts of timestamps) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-        const redeemer = await ctx.db.insert('users', {
-          email: `r${ts}@test.com`,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_link_redemption_log state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-        await ctx.db.insert('magic_link_redemption_log', {
+    for (const ts of timestamps) {
+      const redeemer = await t.mutation(api.testing.users.createUserDirectly, {
+        name: `Redeemer ${ts}`,
+        email: `r${ts}@test.com`,
+      });
+      await t.run((ctx) =>
+        insertSeedMagicLinkRedemption(ctx, {
           magicLinkId: linkId,
           userId: redeemer,
           redeemedAt: ts,
-        });
-      }
-    });
+        }),
+      );
+    }
 
     const result = await asCommunityAdmin.query(
       api.communities.invite_links.listMyLinks,
@@ -1576,14 +1541,11 @@ describe('listMyLinks query', () => {
     const t = convexTest();
     const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'unused-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-      });
+    await seedMagicLinkHelper(t, {
+      token: 'unused-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'active',
     });
 
     const result = await asCommunityAdmin.query(
@@ -1599,28 +1561,23 @@ describe('listMyLinks query', () => {
     const t = convexTest();
     const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'active-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'paused-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'paused',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'disabled-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'disabled',
-      });
+    await seedMagicLinkHelper(t, {
+      token: 'active-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'active',
+    });
+    await seedMagicLinkHelper(t, {
+      token: 'paused-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'paused',
+    });
+    await seedMagicLinkHelper(t, {
+      token: 'disabled-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'disabled',
     });
 
     const result = await asCommunityAdmin.query(
@@ -1638,17 +1595,14 @@ describe('listMyLinks query', () => {
     const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
 
     const futureDate = Date.now() + 3_600_000;
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'full-link',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-        label: 'My Party Link',
-        expiresAt: futureDate,
-        maxRedemptions: 50,
-      });
+    await seedMagicLinkHelper(t, {
+      token: 'full-link',
+      createdBy: userId,
+      organizerId: orgId,
+      status: 'active',
+      label: 'My Party Link',
+      expiresAt: futureDate,
+      maxRedemptions: 50,
     });
 
     const result = await asCommunityAdmin.query(

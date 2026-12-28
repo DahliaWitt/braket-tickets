@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {createAutoDrainConvexTest} from '../../setup.testing';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
+import {insertSeedResaleNotification} from '../../testing/resale';
 import {addMember} from '../authz';
 
 const convexTest = createAutoDrainConvexTest();
@@ -24,8 +25,9 @@ async function setupSoldOutEventWithSubscriber(options: {
 
   const subscriberId: Id<'users'> =
     options.userEmail === null
-      ? // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production seed path for a user without an email; canonical user lookup must return null for this branch
-        await t.run(async (ctx) => ctx.db.insert('users', {name: 'Subscriber'}))
+      ? await t.mutation(api.testing.users.seedEmaillessUser, {
+          name: 'Subscriber',
+        })
       : await t.mutation(api.testing.users.createUserDirectly, {
           name: 'Subscriber',
           email: options.userEmail,
@@ -44,10 +46,8 @@ async function setupSoldOutEventWithSubscriber(options: {
     resaleEnabled: true,
   });
 
-  // Use production seed helpers to get a real ticket + order pair, then
-  // directly insert the resale_listing and resale_notifications rows (no
-  // production mutation creates these minimal shapes without driving the
-  // full purchase/list flow, which is out of scope for this test).
+  // Seed the listing and subscription directly; driving the full purchase
+  // and list flow is out of scope for this test.
   const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
     userId: sellerId,
     eventId,
@@ -63,9 +63,8 @@ async function setupSoldOutEventWithSubscriber(options: {
     status: 'listed',
   });
 
-  const subscriptionId = await t.run(async (ctx) =>
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for resale_notifications with a stored email distinct from the canonical user email
-    ctx.db.insert('resale_notifications', {
+  const subscriptionId = await t.run((ctx) =>
+    insertSeedResaleNotification(ctx, {
       userId: subscriberId,
       eventId,
       email: options.subscriptionEmail,

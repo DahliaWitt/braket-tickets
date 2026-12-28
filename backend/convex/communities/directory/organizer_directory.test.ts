@@ -4,6 +4,12 @@ import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
 import {addMember, addTrustLink} from '../../lib/authz';
 import {
+  insertSeedApplication,
+  insertSeedApplicationsOnly,
+} from '../../testing/applications';
+import {insertSeedOrganizer} from '../../testing/communities';
+import {insertSeedUsers} from '../../testing/users';
+import {
   enqueueOrganizerDirectoryRebuild,
   enqueueMembershipPropagation,
   refreshOrganizerDirectoryForMembershipChange,
@@ -152,13 +158,13 @@ describe('Users', () => {
     // member. Their count exceeds the former global email-scan cap (1024), so a
     // global email-index scan that stopped at the cap would miss the member.
     await t.run(async (ctx) => {
-      for (let index = 0; index < 1025; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk seed of >1024 global users to exceed the former global email-scan cap; individual mutations would be far too many
-        await ctx.db.insert('users', {
+      await insertSeedUsers(
+        ctx,
+        Array.from({length: 1025}, (_, index) => ({
           name: `Outside Directory ${index}`,
           email: `bound-org-${String(index).padStart(4, '0')}@example.com`,
-        });
-      }
+        })),
+      );
     });
 
     // Scoped directory member whose email sorts after every out-of-scope user.
@@ -460,21 +466,20 @@ describe('Users', () => {
       },
     )) as Id<'applications'>;
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 100 organizers + applications for deep-history pagination test; too many individual mutations
     await t.run(async (ctx) => {
       for (let index = 0; index < 100; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        const otherOrganizerId = await ctx.db.insert('organizers', {
+        const otherOrganizerId = await insertSeedOrganizer(ctx, {
           name: `Other Community ${index}`,
           isPublicDirectory: true,
         });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk application insert for pagination test; seedApplication would be too many individual mutations
-        await ctx.db.insert('applications', {
-          userId,
-          organizerId: otherOrganizerId,
-          status: 'approved',
-          answers: {},
-        });
+        await insertSeedApplicationsOnly(ctx, [
+          {
+            userId,
+            organizerId: otherOrganizerId,
+            status: 'approved',
+            answers: {},
+          },
+        ]);
       }
     });
 
@@ -693,31 +698,29 @@ describe('Users', () => {
 
     await seedCommunityAdmin(t, adminId, targetOrgId);
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 26 organizers + users + applications for trust link cap stress test; too many individual mutations
     const {trustedOrganizerIds} = await t.run(async (ctx) => {
       const sharedMemberIds: Id<'users'>[] = [];
       const trustedOrganizerIds: Id<'organizers'>[] = [];
       for (let index = 0; index < 26; index += 1) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        const trustedOrgId = await ctx.db.insert('organizers', {
+        const trustedOrgId = await insertSeedOrganizer(ctx, {
           name: `Trusted Community ${index}`,
           isPublicDirectory: true,
         });
         trustedOrganizerIds.push(trustedOrgId);
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        const memberId = await ctx.db.insert('users', {
-          name: `Shared Member ${index}`,
-        });
+        const [memberId] = await insertSeedUsers(ctx, [
+          {name: `Shared Member ${index}`},
+        ]);
         sharedMemberIds.push(memberId);
         await addMember(ctx, memberId, trustedOrgId);
 
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk application insert for pagination test; seedApplication would be too many individual mutations
-        await ctx.db.insert('applications', {
-          userId: memberId,
-          organizerId: trustedOrgId,
-          status: 'approved',
-          answers: {},
-        });
+        await insertSeedApplicationsOnly(ctx, [
+          {
+            userId: memberId,
+            organizerId: trustedOrgId,
+            status: 'approved',
+            answers: {},
+          },
+        ]);
       }
       return {sharedMemberIds, trustedOrganizerIds};
     });
@@ -783,7 +786,6 @@ describe('Users', () => {
       },
     )) as Id<'applications'>;
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally creates the stale projection shape that caused pagination to hide real members.
     await t.run(async (ctx) => {
       const staleSortTime = Date.now() + 10_000;
       // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- stale directory rows are not producible through production writes.
@@ -894,34 +896,21 @@ describe('Users', () => {
 
     await seedRootAdmin(t, adminId);
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk insert of 505 users + applications + directory rows for pagination coverage; production writes are exercised elsewhere
     const memberIds = await t.run(async (ctx) => {
       const ids: Id<'users'>[] = [];
       for (let index = 0; index < 505; index += 1) {
-        const createdAt = Date.now() + index;
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        const userId = await ctx.db.insert('users', {
-          name: `Large Organizer Member ${index}`,
-          email: `large-organizer-${index}@example.com`,
-        });
+        const [userId] = await insertSeedUsers(ctx, [
+          {
+            name: `Large Organizer Member ${index}`,
+            email: `large-organizer-${index}@example.com`,
+          },
+        ]);
         ids.push(userId);
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- bulk application insert for pagination test; seedApplication would be too many individual mutations
-        const applicationId = await ctx.db.insert('applications', {
+        await insertSeedApplication(ctx, {
           userId,
           organizerId,
           status: 'approved',
           answers: {},
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- projection rows are seeded directly here to keep the >500 pagination test fast and focused on read-path behavior
-        await ctx.db.insert('organizer_user_directory', {
-          organizerId,
-          userId,
-          sortTime: createdAt,
-          applicationId,
-          applicationCreationTime: createdAt,
-          applicationStatus: 'approved',
-          applicationAnswers: {},
-          communityAccessSource: 'approved_application',
         });
       }
       return ids;
@@ -1319,16 +1308,15 @@ describe('Users', () => {
   it('current does not expose emailChangeToken', async () => {
     const t = convexTest();
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailChangeToken/emailChangeTokenExpiry not settable via createUserDirectly; needed to test field stripping
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {
+    const userId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Token User',
         email: 'token@example.com',
         emailChangeToken: 'secret-token-abc',
         emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
+      },
+    );
 
     const asUser = t.withIdentity({subject: userId});
     const result = await asUser.query(api.users.profile.current, {});
@@ -1345,16 +1333,15 @@ describe('Users', () => {
   it('get does not expose emailChangeToken (self)', async () => {
     const t = convexTest();
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailChangeToken/emailChangeTokenExpiry not settable via createUserDirectly; needed to test field stripping
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {
+    const userId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Token User Self',
         email: 'token-self@example.com',
         emailChangeToken: 'secret-self-token',
         emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
+      },
+    );
 
     const asUser = t.withIdentity({subject: userId});
     const result = await asUser.query(api.users.profile.get, {id: userId});
@@ -1377,16 +1364,15 @@ describe('Users', () => {
     })) as Id<'users'>;
     await seedRootAdmin(t, adminId);
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailChangeToken/emailChangeTokenExpiry not settable via createUserDirectly; needed to test field stripping
-    const targetUserId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {
+    const targetUserId = await t.mutation(
+      api.testing.users.seedUserWithLegacyEmailChange,
+      {
         name: 'Target User',
         email: 'target@example.com',
         emailChangeToken: 'secret-admin-view-token',
         emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
+      },
+    );
 
     const asAdmin = t.withIdentity({subject: adminId});
     const result = await asAdmin.query(api.users.profile.get, {

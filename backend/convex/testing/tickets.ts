@@ -201,3 +201,18 @@ export const seedGuestTicketWithoutOrder = testingMutation({
   handler: async (ctx, args) =>
     insertSeedTicket(ctx, {...args, status: 'valid', tier: 'regular'}),
 });
+
+/**
+ * Deletes a ticket row, so a test can pass a well-formed ID that no longer
+ * exists. No production mutation deletes tickets.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const deleteTicketLeavingReferences = testingMutation({
+  args: {ticketId: v.id('tickets')},
+  returns: v.null(),
+  handler: async ({db}, {ticketId}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Missing-row state: no production mutation deletes tickets
+    await db.delete('tickets', ticketId);
+    return null;
+  },
+});

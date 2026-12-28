@@ -3,6 +3,8 @@ import {describe, it, expect, vi} from 'vitest';
 import type {Id} from '../_generated/dataModel';
 import {api} from '../_generated/api';
 import {authz} from '../lib/authz';
+import {insertSeedGuest} from '../testing/guests';
+import {insertSeedTicket} from '../testing/tickets';
 
 async function createRootAdmin(
   t: ReturnType<typeof convexTest>,
@@ -231,9 +233,8 @@ describe('ticketCheckIn.checkIn', () => {
         organizerId: orgId,
       });
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- seedTicket does not support pre-set checkedInAt/checkedInBy state; raw insert required to simulate already-used ticket */
       const ticketId = await t.run(async (ctx) =>
-        ctx.db.insert('tickets', {
+        insertSeedTicket(ctx, {
           userId: attendeeId,
           eventId,
           status: 'used', // Already used
@@ -242,7 +243,6 @@ describe('ticketCheckIn.checkIn', () => {
           checkedInBy: adminId,
         }),
       );
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const asAdmin = t.withIdentity({subject: adminId});
 
@@ -291,8 +291,9 @@ describe('ticketCheckIn.checkIn', () => {
         tier: 'regular',
         trustSource: 'open_access',
       });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- deleting ticket to simulate non-existent ID; no public delete mutation for tickets
-      await t.run(async (ctx) => ctx.db.delete(ticketId));
+      await t.mutation(api.testing.tickets.deleteTicketLeavingReferences, {
+        ticketId,
+      });
 
       const asAdmin = t.withIdentity({subject: adminId});
 
@@ -387,10 +388,9 @@ describe('ticketCheckIn.checkIn', () => {
         organizerId: orgId,
       });
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- seedGuest does not support pre-set checkedInAt/checkedInBy; raw insert required to simulate already-checked-in guest */
       const checkedInAt = new Date('2026-02-27T07:30:00.000Z').getTime();
       const guestId = await t.run(async (ctx) =>
-        ctx.db.insert('guests', {
+        insertSeedGuest(ctx, {
           eventId,
           name: 'Already Here Guest',
           type: 'guest',
@@ -398,7 +398,6 @@ describe('ticketCheckIn.checkIn', () => {
           checkedInBy: adminId,
         }),
       );
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const asAdmin = t.withIdentity({subject: adminId});
 
@@ -437,10 +436,8 @@ describe('ticketCheckIn.checkIn', () => {
         name: 'Temporary',
         type: 'guest',
       });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- deleting guest to simulate non-existent ID; no public delete mutation for guests
-      await t.run(async (ctx) => ctx.db.delete(guestId));
-
       const asAdmin = t.withIdentity({subject: adminId});
+      await asAdmin.mutation(api.events.guests.remove, {id: guestId});
 
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         guestId,

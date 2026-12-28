@@ -24,21 +24,15 @@ async function createEventWithInventory(
     visibility: overrides.visibility ?? 'public',
     organizerId,
   });
-  const inventoryId = await t.run(async (ctx) => {
-    const event = await ctx.db.get('events', eventId as Id<'events'>);
-    return event!.inventoryId!;
-  });
   // Override soldCount/heldCount on the inventory if requested
   if (overrides.soldCount !== undefined || overrides.heldCount !== undefined) {
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- overriding inventory soldCount/heldCount to test availability math boundary conditions; seedEvent does not expose per-inventory counts
-      await ctx.db.patch(inventoryId, {
-        soldCount: overrides.soldCount ?? 0,
-        heldCount: overrides.heldCount ?? 0,
-      });
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: overrides.soldCount ?? 0,
+      heldCount: overrides.heldCount ?? 0,
     });
   }
-  return {eventId, inventoryId};
+  return {eventId};
 }
 
 describe('events.getAvailability', () => {
@@ -197,9 +191,9 @@ describe('events.getAvailability resaleTierIds', () => {
       .query(api.events.public.getAvailability, {eventId, now: Date.now()});
     expect(withResale?.resaleTierIds).toEqual(['regular']);
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: toggle resaleEnabled off to verify resale queries are skipped.
-      await ctx.db.patch('events', eventId, {resaleEnabled: false});
+    await t.mutation(api.testing.events.setResaleEnabled, {
+      eventId,
+      resaleEnabled: false,
     });
     const withoutResale = await t
       .withIdentity({subject: buyer})
@@ -240,18 +234,13 @@ describe('events.getAvailability resaleTierIds', () => {
         },
       ],
     });
-    await t.run(async (ctx) => {
-      const ev = await ctx.db.get('events', eventId);
-      if (ev?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: mark Early Bird sold out in canonical inventory.
-        await ctx.db.patch('event_inventory', ev.inventoryId, {
-          soldCount: 1,
-          tierCounts: {
-            early: {soldCount: 1, heldCount: 0},
-            ga: {soldCount: 0, heldCount: 0},
-          },
-        });
-      }
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: 1,
+      tierCounts: {
+        early: {soldCount: 1, heldCount: 0},
+        ga: {soldCount: 0, heldCount: 0},
+      },
     });
 
     const cards = await t.query(
@@ -455,14 +444,6 @@ describe("events.getAvailability counts the caller's own open orders as released
       status: 'valid',
       tier: TIER_A,
       trustSource: 'open_access',
-    });
-    await t.run(async (ctx) => {
-      const event = await ctx.db.get('events', eventId);
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: count the seller's ticket as sold so primary is sold out and resale opens.
-      await ctx.db.patch('event_inventory', event!.inventoryId!, {
-        soldCount: 1,
-        tierCounts: {[TIER_A]: {soldCount: 1, heldCount: 0}},
-      });
     });
     await t.mutation(api.testing.resale.seedResaleListing, {
       ticketId,

@@ -1,8 +1,10 @@
+import type {WithoutSystemFields} from 'convex/server';
 import {v} from 'convex/values';
 import type {Doc, Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {ORDER_HOLD_EXPIRATION_MS} from '../lib/constants';
 import {assertOrderTrustMetadata} from '../lib/orders/trust';
+import {appendFinancialEvent} from '../lib/orders/financial_events';
 import {withTicketTierCountDelta} from '../lib/orders/inventory';
 import {
   deriveLegacyTicketTiers,
@@ -135,6 +137,191 @@ export async function insertSeedOrder(
   return {orderId};
 }
 /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+
+type SeedOrderRow = Pick<
+  Doc<'ticket_orders'>,
+  'eventId' | 'amountCents' | 'state'
+> &
+  Partial<WithoutSystemFields<Doc<'ticket_orders'>>>;
+
+/**
+ * Inserts one order row and nothing else: no ledger entry, no tickets and no
+ * inventory change. For states `insertSeedOrder` cannot produce, such as a
+ * released order or a completed order with no captured payment.
+ */
+export async function insertSeedOrderRow(
+  ctx: MutationCtx,
+  order: SeedOrderRow,
+): Promise<Id<'ticket_orders'>> {
+  const now = Date.now();
+  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper: order states without the ledger and inventory writes production makes
+  return await ctx.db.insert('ticket_orders', {
+    kind: 'primary',
+    quantity: 1,
+    tier: 'regular',
+    currency: 'USD',
+    expiresAt: now + 60_000,
+    trustSource: 'open_access',
+    ...(order.state === 'completed' ? {completedAt: now} : {}),
+    ...(order.state === 'released' ? {releasedAt: now} : {}),
+    ...order,
+  });
+}
+
+/**
+ * Seeds a completed order whose captured payment already has its net amount on
+ * the connected account. In production that amount comes from Stripe's balance
+ * transaction, and payout math counts only captures that have it.
+ */
+export async function insertSeedCapturedOrder(
+  ctx: MutationCtx,
+  args: {
+    eventId: Id<'events'>;
+    connectedAccountId: string;
+    amountCents: number;
+    netCents: number;
+    processorFeeCents?: number;
+    platformFeeCents?: number;
+  },
+): Promise<Id<'ticket_orders'>> {
+  const {eventId, connectedAccountId, amountCents, netCents, ...fees} = args;
+  const orderId = await insertSeedOrderRow(ctx, {
+    eventId,
+    amountCents,
+    state: 'completed',
+    connectedAccountId,
+  });
+  await appendFinancialEvent(ctx.db, {
+    orderId,
+    eventId,
+    kind: 'payment_captured',
+    amountCents,
+    connectedAccountId,
+    connectedAccountNetCents: netCents,
+    ...fees,
+  });
+  return orderId;
+}
+
+/**
+ * Seeds many one-ticket sales, each with its order, capture and ticket. Skips
+ * the lookups and inventory counts of the single-row helpers, which are too
+ * slow for tests that need thousands of rows.
+ */
+export async function insertSeedSalesInBulk(
+  ctx: MutationCtx,
+  args: {
+    count: number;
+    userId: Id<'users'>;
+    eventId: Id<'events'>;
+    tier: TicketTierId;
+    amountCents: number;
+  },
+): Promise<void> {
+  const {count, ...sale} = args;
+  const start = Date.now();
+  for (let index = 0; index < count; index += 1) {
+    const completedAt = start + index;
+    const orderId = await insertSeedOrderRow(ctx, {
+      ...sale,
+      state: 'completed',
+      expiresAt: completedAt + 60_000,
+      completedAt,
+    });
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- Test seed helper: bulk rows for dataset-size tests */
+    await ctx.db.insert('order_financial_events', {
+      orderId,
+      eventId: sale.eventId,
+      currency: 'USD',
+      kind: 'payment_captured',
+      amountCents: sale.amountCents,
+      occurredAt: completedAt,
+    });
+    await ctx.db.insert('tickets', {
+      userId: sale.userId,
+      eventId: sale.eventId,
+      orderId,
+      status: 'valid',
+      tier: sale.tier,
+    });
+    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+  }
+}
+
+/**
+ * Parks a refund confirmation email for retry. Production parks one only when
+ * queueing the email fails, and always stamps the current time.
+ */
+export async function insertSeedRefundConfirmationRetry(
+  ctx: MutationCtx,
+  retry: Pick<
+    Doc<'refundConfirmationRetries'>,
+    'orderId' | 'dedupKey' | 'recipient' | 'attempts' | 'lastFailedAt'
+  >,
+): Promise<Id<'refundConfirmationRetries'>> {
+  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper: chosen attempt counts and failure times
+  return await ctx.db.insert('refundConfirmationRetries', {
+    ...retry,
+    sourceId: `${retry.orderId}:${retry.dedupKey}`,
+    subject: 'Your refund',
+    html: '<p>refund</p>',
+    lastError: 'scheduler unavailable',
+  });
+}
+
+/**
+ * Overwrites stored order fields that production sets only at checkout or never
+ * changes, to simulate time passing, older rows and corrupt rows. Pass `null`
+ * for `stripePaymentIntentId` to clear it.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const overrideOrder = testingMutation({
+  args: {
+    orderId: v.id('ticket_orders'),
+    expiresAt: v.optional(v.number()),
+    quantity: v.optional(v.number()),
+    connectedAccountId: v.optional(v.string()),
+    stripeCheckoutSessionId: v.optional(v.string()),
+    stripeCheckoutSessionState: v.optional(v.literal('needs_review')),
+    stripePaymentIntentId: v.optional(v.null()),
+  },
+  returns: v.null(),
+  handler: async ({db}, {orderId, stripePaymentIntentId, ...fields}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Order states that production mutations cannot be asked for
+    await db.patch('ticket_orders', orderId, {
+      ...fields,
+      ...(stripePaymentIntentId === null
+        ? {stripePaymentIntentId: undefined}
+        : {}),
+    });
+    return null;
+  },
+});
+
+/**
+ * Changes the total of a paid order, and its captured payment to match. Current
+ * tier pricing cannot produce a total that does not divide evenly by quantity,
+ * but older orders can have one.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const overridePaidOrderTotal = testingMutation({
+  args: {orderId: v.id('ticket_orders'), amountCents: v.number()},
+  returns: v.null(),
+  handler: async ({db}, {orderId, amountCents}) => {
+    const capture = await db
+      .query('order_financial_events')
+      .withIndex('by_order_and_kind', (q) =>
+        q.eq('orderId', orderId).eq('kind', 'payment_captured'),
+      )
+      .first();
+    if (!capture) throw new Error('Test seed error: order has no capture');
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- Legacy total that current pricing cannot produce */
+    await db.patch('ticket_orders', orderId, {amountCents});
+    await db.patch('order_financial_events', capture._id, {amountCents});
+    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    return null;
+  },
+});
 
 /**
  * Seeds a ticket order for testing.

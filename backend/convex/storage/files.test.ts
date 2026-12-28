@@ -528,9 +528,8 @@ describe('files', () => {
         ]);
         const storageId = await storeTestFile(t, jpegBytes, 'image/jpeg');
 
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally testing legacy confirmedUploads record without uploaderUserId; no production path creates this shape
         await t.run(async (ctx) => {
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for confirmedUploads
+          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally testing legacy confirmedUploads record without uploaderUserId; no production path creates this shape
           await ctx.db.insert('confirmedUploads', {
             storageId,
             confirmedAt: Date.now(),
