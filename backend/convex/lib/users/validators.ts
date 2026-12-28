@@ -76,7 +76,7 @@ export const userApplicationValidator = v.object({
 
 export const userApplicationRowValidator = v.object({
   user: userProfileValidator,
-  application: v.union(userApplicationValidator, v.null()),
+  application: v.nullable(userApplicationValidator),
   isCommunityAdmin: v.optional(v.boolean()),
   communityAccessSource: v.optional(communityAccessSourceValidator),
   trustedViaOrganizerName: v.optional(v.string()),

@@ -364,7 +364,7 @@ const schemaTables = {
      * derives `lastCheckInAt` from `tickets.by_event_status_checkedInAt`.
      * Retained optional until a backfill migration removes the legacy field.
      */
-    lastCheckInAt: v.optional(v.union(v.number(), v.null())),
+    lastCheckInAt: v.optional(v.nullable(v.number())),
     /**
      * Timestamp (ms since epoch) when the event revenue was paid out to the organizer.
      */
@@ -1028,9 +1028,9 @@ const schemaTables = {
     sellerRefundState: v.optional(sellerRefundStateValidator),
     sellerRefundAttempts: v.optional(v.number()),
     sellerRefundCompletedAt: v.optional(v.number()),
-    sellerRefundFailedAt: v.optional(v.union(v.number(), v.null())),
-    sellerRefundNextRetryAt: v.optional(v.union(v.number(), v.null())),
-    sellerRefundLastError: v.optional(v.union(v.string(), v.null())),
+    sellerRefundFailedAt: v.optional(v.nullable(v.number())),
+    sellerRefundNextRetryAt: v.optional(v.nullable(v.number())),
+    sellerRefundLastError: v.optional(v.nullable(v.string())),
     completedAt: v.optional(v.number()),
     cancelledAt: v.optional(v.number()),
   })
@@ -1084,7 +1084,7 @@ const schemaTables = {
      * abandoned (crashed action) and is reclaimable. See
      * `events/_impl/guests.ts` `beginGuestTicketSend`.
      */
-    emailSendLockedAt: v.optional(v.union(v.number(), v.null())),
+    emailSendLockedAt: v.optional(v.nullable(v.number())),
     checkedInAt: v.optional(v.number()),
     checkedInBy: v.optional(v.id('users')),
   }).index('by_event', ['eventId']),

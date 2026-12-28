@@ -156,7 +156,7 @@ export const _verifyAccountAndUserInternal = internalMutation({
  */
 export const getUserByEmail = testingQuery({
   args: {email: v.string()},
-  returns: v.union(userProfileValidator, v.null()),
+  returns: v.nullable(userProfileValidator),
   handler: async ({db}, {email}) => {
     return await db
       .query('users')
@@ -172,7 +172,7 @@ export const getUserByEmail = testingQuery({
  */
 export const getByEmail = testingQuery({
   args: {email: v.string()},
-  returns: v.union(userProfileValidator, v.null()),
+  returns: v.nullable(userProfileValidator),
   handler: async ({db}, {email}) => {
     return await db
       .query('users')
@@ -381,7 +381,7 @@ export const makeUserVetted = testingMutation({
 // via ctx.runQuery / ctx.runMutation.
 export const _getByEmailInternal = internalQuery({
   args: {email: v.string()},
-  returns: v.union(userProfileValidator, v.null()),
+  returns: v.nullable(userProfileValidator),
   handler: async ({db}, {email}) => {
     return await db
       .query('users')

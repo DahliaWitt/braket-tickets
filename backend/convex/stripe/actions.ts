@@ -38,7 +38,7 @@ export const startTicketOrderCheckoutSession = internalAction({
     clientSecret: v.string(),
     stripeCheckoutSessionId: v.string(),
     expiresAt: v.number(),
-    connectedAccountId: v.union(v.string(), v.null()),
+    connectedAccountId: v.nullable(v.string()),
   }),
   handler: async (ctx, args) => {
     return await startTicketOrderCheckoutSessionImpl(ctx, args);

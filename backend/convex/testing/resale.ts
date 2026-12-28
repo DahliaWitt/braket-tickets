@@ -124,9 +124,9 @@ export const seedResaleListing = testingMutation({
     sellerRefundState: v.optional(sellerRefundStateValidator),
     sellerRefundAttempts: v.optional(v.number()),
     sellerRefundCompletedAt: v.optional(v.number()),
-    sellerRefundFailedAt: v.optional(v.union(v.number(), v.null())),
-    sellerRefundNextRetryAt: v.optional(v.union(v.number(), v.null())),
-    sellerRefundLastError: v.optional(v.union(v.string(), v.null())),
+    sellerRefundFailedAt: v.optional(v.nullable(v.number())),
+    sellerRefundNextRetryAt: v.optional(v.nullable(v.number())),
+    sellerRefundLastError: v.optional(v.nullable(v.string())),
   },
   returns: v.id('resale_listings'),
   handler: async (ctx, args) => {
