@@ -74,13 +74,12 @@ export async function updateMarketingPreferenceByToken(
   args: {
     token: string;
     optedIn: boolean;
-    updatedAt?: number;
   },
 ): Promise<void> {
   const preference = await getMarketingPreferenceByTokenOrThrow(db, args.token);
   await db.patch('marketingEmailPreferences', preference._id, {
     optedIn: args.optedIn,
-    updatedAt: args.updatedAt ?? Date.now(),
+    updatedAt: Date.now(),
   });
 }
 
@@ -90,7 +89,6 @@ export async function updateMarketingPreferenceInTokenScope(
     token: string;
     organizerId: Id<'organizers'>;
     optedIn: boolean;
-    updatedAt?: number;
   },
 ): Promise<void> {
   const userId = await getUserIdByTokenOrThrow(db, args.token);
@@ -102,7 +100,7 @@ export async function updateMarketingPreferenceInTokenScope(
 
   await db.patch('marketingEmailPreferences', preference._id, {
     optedIn: args.optedIn,
-    updatedAt: args.updatedAt ?? Date.now(),
+    updatedAt: Date.now(),
   });
 }
 
@@ -183,7 +181,6 @@ export async function issueUserMarketingUnsubscribeToken(
     preferenceId: Id<'marketingEmailPreferences'>;
     userId: Id<'users'>;
     organizerId: Id<'organizers'>;
-    createdAt?: number;
   },
 ): Promise<string> {
   const token = generateBearerToken();
@@ -194,7 +191,7 @@ export async function issueUserMarketingUnsubscribeToken(
     userPreferenceId: args.preferenceId,
     userId: args.userId,
     organizerId: args.organizerId,
-    createdAt: args.createdAt ?? Date.now(),
+    createdAt: Date.now(),
   });
   return token;
 }
@@ -205,7 +202,6 @@ export async function issueAddressMarketingUnsubscribeToken(
     preferenceId: Id<'emailAddressMarketingPreferences'>;
     email: string;
     organizerId: Id<'organizers'>;
-    createdAt?: number;
   },
 ): Promise<string> {
   const token = generateBearerToken();
@@ -219,7 +215,7 @@ export async function issueAddressMarketingUnsubscribeToken(
     addressPreferenceId: args.preferenceId,
     email: args.email,
     organizerId: args.organizerId,
-    createdAt: args.createdAt ?? Date.now(),
+    createdAt: Date.now(),
   });
   return token;
 }
