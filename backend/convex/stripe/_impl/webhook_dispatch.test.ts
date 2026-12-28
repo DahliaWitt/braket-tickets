@@ -6,6 +6,7 @@ import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {logger} from '../../lib/logger';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
+import {handleSellerRefundCompletionState} from '../../lib/resale/settlement';
 import {convexTest} from '../../setup.testing';
 
 type DispatchCtx = Parameters<typeof dispatchStripeEvent>[0];
@@ -586,7 +587,13 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
   }
 
   /** A paid order for three $25.00 tickets on a connected account. */
-  async function seedPaidOrder() {
+  async function seedPaidOrder(
+    eventOverrides: {
+      totalTickets?: number;
+      resaleEnabled?: boolean;
+      resaleFeePct?: number;
+    } = {},
+  ) {
     const t = convexTest();
     const buyerId = await t.mutation(api.testing.users.createUserDirectly, {
       name: 'Refund Buyer',
@@ -611,6 +618,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       visibility: 'public',
       ticketSalesStatus: 'active',
       organizerId,
+      ...eventOverrides,
     });
     const {orderId} = await t
       .withIdentity({subject: buyerId})
@@ -645,6 +653,8 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       );
     return {
       t,
+      buyerId,
+      eventId,
       orderId,
       ctx: {
         runMutation: t.mutation,
@@ -969,6 +979,120 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       ]);
       expect(await ticketStatuses()).toEqual(['used', 'valid', 'refunded']);
     }
+  });
+
+  it('counts the kept resale fees of sold tickets toward later dashboard refunds', async () => {
+    // Resale needs a sold-out event. Each resale keeps $12.50 of the $25.00.
+    const {
+      t,
+      buyerId: sellerId,
+      eventId,
+      orderId,
+      ctx,
+      ticketIds,
+      ticketStatuses,
+    } = await seedPaidOrder({
+      totalTickets: 3,
+      resaleEnabled: true,
+      resaleFeePct: 50,
+    });
+    const {stripe, setRefunds} = stripeWithRefunds();
+    /** Sells the ticket on resale. The seller's payout stays queued. */
+    const resell = async (ticketId: Id<'tickets'>, suffix: string) => {
+      const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+      const resaleBuyerId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Resale Buyer', email: `resale-${suffix}@example.com`},
+      );
+      const {orderId: resaleOrderId} = await t
+        .withIdentity({subject: resaleBuyerId})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: resaleOrderId,
+        stripePaymentIntentId: `pi_resale_${suffix}`,
+        stripeChargeId: `ch_resale_${suffix}`,
+        note: 'resale_test',
+      });
+      return listingId;
+    };
+    /** The app records the queued payout as paid. */
+    const settlePayout = async (
+      listingId: Id<'resale_listings'>,
+      stripeRefundId: string,
+    ) =>
+      t.run(async (testCtx) =>
+        handleSellerRefundCompletionState(testCtx, {
+          context: {
+            sellerOrderId: orderId,
+            listingId,
+            eventId,
+            refundAmountCents: 1250,
+            lostProcessingFeeCents: 0,
+            idempotencyKey: stripeRefundId,
+            retryCount: 0,
+          },
+          result: {kind: 'success', returnValue: {stripeRefundId}},
+        }),
+      );
+    const deliver = async (stripeEventId: string, amountRefunded: number) =>
+      dispatchStripeEvent(
+        ctx,
+        chargeRefundedEvent(stripeEventId, amountRefunded),
+        stripe,
+        ACCOUNT_ID,
+      );
+
+    // The first ticket was withdrawn from resale once before it sold.
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: ticketIds[0]!,
+      eventId,
+      sellerId,
+      status: 'cancelled',
+    });
+    const firstListingId = await resell(ticketIds[0]!, 'first');
+    const secondListingId = await resell(ticketIds[1]!, 'second');
+
+    // One payout's webhook arrives after the app settles it, the other before.
+    // The two kept fees add up to a full ticket, but must not cancel one.
+    const firstPayout = stripeRefund('re_1_payout', 1250);
+    const secondPayout = stripeRefund('re_2_payout', 1250);
+    await settlePayout(firstListingId, 're_1_payout');
+    setRefunds(firstPayout);
+    await deliver('evt_settled_payout', 1250);
+    expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
+
+    setRefunds(secondPayout, firstPayout);
+    await deliver('evt_early_payout', 2500);
+    expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
+    await settlePayout(secondListingId, 're_2_payout');
+
+    // $24 is $1 short of the last ticket.
+    const almostTicket = stripeRefund('re_3_dashboard', 2400);
+    setRefunds(almostTicket, secondPayout, firstPayout);
+    await deliver('evt_almost', 4900);
+    expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
+
+    setRefunds(
+      stripeRefund('re_4_dashboard', 100),
+      almostTicket,
+      secondPayout,
+      firstPayout,
+    );
+    await deliver('evt_rest', 5000);
+    expect(await ticketStatuses()).toEqual([
+      'refunded',
+      'refunded',
+      'refunded',
+    ]);
   });
 });
 
