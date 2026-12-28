@@ -1,15 +1,18 @@
-import {createEnvironment, test, expect} from '../helpers/test-setup';
+import {test, expect, uniqueName} from '../helpers/test-setup';
 import {EmailHarness} from '../helpers/email-harness';
-import {waitForAuthenticatedDashboard} from '../test-utils/auth-helpers';
+import {getHarnessWhenVisible} from '../helpers/harness-helpers';
+import {seedStripeReadyOrganizer} from '../test-utils/stripe-organizer-fixture';
 import {api} from '@convex/_generated/api';
 import {LoginComponentHarness} from '../../src/app/features/auth/pages/login/login.component.harness';
 import {ConfirmPasswordResetComponentHarness} from '../../src/app/features/auth/pages/confirm/confirm-password-reset.component.harness';
+import {CheckoutSidebarHarness} from '../../src/app/features/tickets/components/checkout-sidebar/checkout-sidebar.component.harness';
 
-test.describe('Password Reset Flow', () => {
+test.describe('Password reset', () => {
   test.slow();
 
-  test('should complete a full password reset flow', async ({
+  test('returns to event checkout after resetting a password and signing in', async ({
     page,
+    loginPage,
     convexHelper,
   }) => {
     test.setTimeout(120000);
@@ -17,32 +20,47 @@ test.describe('Password Reset Flow', () => {
     const testEmail = `reset-${Date.now()}-${Math.floor(Math.random() * 100000)}@example.com`;
     const newPassword = 'NewSecurePassword789!';
 
-    // 1. Seed user with Better Auth
     await convexHelper.action(api.testing.users_node.seedUserViaSignUp, {
       email: testEmail,
       name: `Reset User ${Date.now()}`,
       password: 'OldSecurePassword123!',
     });
 
-    // 2. Trigger Reset Request via UI
-    await page.goto('/login');
-    await expect(page).toHaveURL(/\/login(?:\?.*)?$/, {timeout: 10000});
-    await expect(page.locator('app-login')).toBeVisible({timeout: 10000});
-    const loginHarness = await createEnvironment(page).getHarness(
+    const organizerId = await seedStripeReadyOrganizer(convexHelper, 'Reset');
+    const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
+      organizerId,
+      title: uniqueName('Password reset'),
+      date: new Date(Date.now() + 86_400_000).toISOString(),
+      price: 1200,
+      totalTickets: 50,
+      status: 'published',
+      visibility: 'public',
+    });
+    const returnUrl = `/events/${eventId}?buy=true&source=sidebar#details`;
+    await page.goto(returnUrl);
+    const guestCheckout = await getHarnessWhenVisible(
+      page,
+      CheckoutSidebarHarness,
+      15000,
+      'attached',
+    );
+    await expect.poll(() => guestCheckout.isGuestEmailFormVisible()).toBe(true);
+    await guestCheckout.clickGuestSidebarSignIn();
+
+    const loginHarness = await getHarnessWhenVisible(
+      page,
       LoginComponentHarness,
     );
     await loginHarness.enterResetMode();
     await loginHarness.setResetEmail(testEmail);
     await loginHarness.submitResetRequest();
 
-    // Wait for success message
     await expect
       .poll(async () => (await loginHarness.getResetSuccessText()) ?? '', {
         timeout: 15000,
       })
       .toMatch(/check.*email|reset.*sent|success/i);
 
-    // 3. Navigate to captured reset email
     await emailHarness.navigateToLatestEmail(
       testEmail,
       /password reset link/i,
@@ -52,39 +70,41 @@ test.describe('Password Reset Flow', () => {
     );
     await emailHarness.expectText(/password reset time|make new password/i);
 
-    // 4. Click Reset Link (button in our email template)
     await emailHarness.clickLink(/make new password/i);
 
-    // 5. Set New Password
     await expect(page).toHaveURL(/\/confirm\/password-reset(?:\?.*)?$/, {
       timeout: 10000,
     });
-    await expect(page.locator('app-confirm-password-reset')).toBeVisible({
-      timeout: 10000,
-    });
-    const confirmHarness = await createEnvironment(page).getHarness(
+    const confirmHarness = await getHarnessWhenVisible(
+      page,
       ConfirmPasswordResetComponentHarness,
     );
     await confirmHarness.setPassword(newPassword);
     await confirmHarness.setPasswordConfirm(newPassword);
     await confirmHarness.submit();
 
-    // 6. Verify Success and Login
     await expect
       .poll(() => confirmHarness.isSuccess(), {timeout: 10000})
       .toBe(true);
 
-    // Navigate to login
-    await page.goto('/login');
-    await expect(page).toHaveURL(/\/login(?:\?.*)?$/, {timeout: 10000});
-    await expect(page.locator('app-login')).toBeVisible({timeout: 10000});
-    const reloginHarness = await createEnvironment(page).getHarness(
-      LoginComponentHarness,
+    await confirmHarness.clickLoginLink();
+    await expect(page).toHaveURL(
+      `/login?returnUrl=${encodeURIComponent(returnUrl)}`,
     );
-    await reloginHarness.setLoginEmail(testEmail);
-    await reloginHarness.setLoginPassword(newPassword);
-    await reloginHarness.submitLogin();
+    await loginPage.waitForReady();
+    await loginPage.setLoginEmail(testEmail);
+    await loginPage.setLoginPassword(newPassword);
+    await loginPage.submitLogin();
 
-    await waitForAuthenticatedDashboard(page);
+    await expect(page).toHaveURL(returnUrl, {timeout: 20000});
+    const checkout = await getHarnessWhenVisible(
+      page,
+      CheckoutSidebarHarness,
+      15000,
+      'attached',
+    );
+    await expect.poll(() => checkout.getQuantity()).toBe('1');
+    await checkout.increaseQuantity();
+    await expect.poll(() => checkout.getQuantity()).toBe('2');
   });
 });

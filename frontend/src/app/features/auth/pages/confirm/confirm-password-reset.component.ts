@@ -140,6 +140,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
               <a
                 id="login-link"
                 routerLink="/login"
+                [queryParams]="{returnUrl: returnUrl()}"
                 z-button
                 zType="default"
                 class="w-full font-display tracking-wider uppercase"
@@ -161,6 +162,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
             >
               <a
                 routerLink="/login"
+                [queryParams]="{returnUrl: returnUrl()}"
                 z-button
                 zType="ghost"
                 class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
@@ -182,6 +184,7 @@ export class ConfirmPasswordResetComponent implements OnInit {
   });
 
   readonly token = computed(() => this.queryParamMap().get('token'));
+  readonly returnUrl = computed(() => this.queryParamMap().get('returnUrl'));
   readonly resetLinkError = computed(() => this.queryParamMap().get('error'));
   readonly state = signal<ConfirmState>('form');
   readonly error = signal<string | null>(null);
