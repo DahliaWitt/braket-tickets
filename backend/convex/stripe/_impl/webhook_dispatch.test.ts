@@ -693,7 +693,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
   }
 
   it('records every refund on the charge once and cancels only fully covered tickets', async () => {
-    const {ctx, ticketStatuses, refundRows, readRefundEvents} =
+    const {t, ctx, orderId, ticketStatuses, refundRows, readRefundEvents} =
       await seedPaidOrder();
     const {stripe, setRefunds} = stripeWithRefunds();
     const goodwill = stripeRefund('re_1_goodwill', 1000);
@@ -750,6 +750,16 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       'valid',
       'valid',
     ]);
+    const tracked = await t.run((testCtx) =>
+      testCtx.db
+        .query('refund_requests')
+        .withIndex('by_orderId', (q) => q.eq('orderId', orderId))
+        .unique(),
+    );
+    expect(tracked).toMatchObject({
+      stripeRefundId: 're_4_slow',
+      status: 'pending',
+    });
 
     // Once it is paid, the total covers a second ticket. The last two deliveries
     // are a redelivery and a second event.

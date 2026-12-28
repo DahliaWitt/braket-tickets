@@ -227,10 +227,17 @@ export async function openAdminRefundHandler(
     throwInvalidState(ErrorMessages.INVALID_STATE('order cannot be refunded'));
   }
   // Another unpaid refund has claimed money that these tickets need. If it
-  // failed, they would have been cancelled without being paid for.
+  // failed, they would have been cancelled without being paid for. A resale
+  // seller's money was never meant for them.
+  const sellerCents = sumOpenRefundCents(
+    openRequests.filter((r) => r.kind === 'resale_seller'),
+  );
   if (
     amountCents <
-    Math.min(selectedShareCents, order.amountCents - paidBackCents)
+    Math.min(
+      selectedShareCents,
+      order.amountCents - paidBackCents - sellerCents,
+    )
   ) {
     throwConflict('Another refund on this order has not been paid yet');
   }
@@ -399,24 +406,43 @@ export async function recordRefundRejectedHandler(
   for (const failed of replaced) {
     if (failed) await setStatus(ctx, failed, 'failed');
   }
-  // The admin sees the refusal and the ticket stays usable. Nobody is watching
-  // the other kinds, so those stay owed until someone deals with them.
+  const isAdmin = request.kind === 'admin';
+  const isReplacement = replaced.length > 0;
   await setStatus(
     ctx,
     request,
-    request.kind === 'admin' || replaced.length > 0 ? 'closed' : 'failed',
-    {failureReason: args.reason},
+    isAdmin || isReplacement ? 'closed' : 'failed',
+    {
+      failureReason: args.reason,
+    },
   );
   await markSellerUnpaid(ctx, request, args.reason);
-  if (request.kind === 'admin') {
-    // Its tickets are free again. Money sent another way meanwhile, such as in
-    // Stripe's dashboard, may already have paid for them.
-    const financial = await loadOrderFinancial(ctx.db, request.orderId);
-    await applyExternalRefundHandler(ctx, {
-      orderId: request.orderId,
-      refundedAmountCents: financial?.refundedAmountCents ?? 0,
-    });
-  }
+  if (!isAdmin) return null;
+
+  // Its tickets are free again. Money sent another way meanwhile, such as in
+  // Stripe's dashboard, may already have paid for them.
+  const financial = await loadOrderFinancial(ctx.db, request.orderId);
+  await applyExternalRefundHandler(ctx, {
+    orderId: request.orderId,
+    refundedAmountCents: financial?.refundedAmountCents ?? 0,
+  });
+
+  // The admin who asked sees a refusal that comes at once, and the ticket stays
+  // usable. They were told a later one is pending, so it stays owed until
+  // someone deals with it.
+  const isAdminWatching =
+    Date.now() - request.statusChangedAt < QUEUED_RETRY_AGE_MS;
+  if (isReplacement || isAdminWatching) return null;
+  const tickets = await getOrderTickets(ctx, request.orderId);
+  const isPaidAnotherWay =
+    request.ticketIds.length > 0 &&
+    tickets.every(
+      (ticket) =>
+        !request.ticketIds.includes(ticket._id) ||
+        isRefundedTicketStatus(ticket.status),
+    );
+  if (!isPaidAnotherWay)
+    await setStatus(ctx, request, 'failed', {failureReason: args.reason});
   return null;
 }
 

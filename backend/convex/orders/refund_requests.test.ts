@@ -500,8 +500,14 @@ describe('refund requests', () => {
   ])(
     'settles an admin refund that never reached Stripe when a dashboard refund follows, with $refunds.length paid in all',
     async ({ticketsAfterDashboard, ticketsAfterSweep, refunds}) => {
-      const {ticketIds, readState, refundTicket, stripeReports, sweep} =
-        await seedPaidOrder({quantity: refunds.length});
+      const {
+        ticketIds,
+        readState,
+        readRequests,
+        refundTicket,
+        stripeReports,
+        sweep,
+      } = await seedPaidOrder({quantity: refunds.length});
       await whileConnectionDrops('request lost', () =>
         refundTicket(ticketIds.at(-1)!),
       );
@@ -518,6 +524,8 @@ describe('refund requests', () => {
         soldCount: 0,
         netRefundedCents: 2500 * refunds.length,
       });
+      const statuses = (await readRequests()).map(({status}) => status);
+      expect(statuses).not.toContain('failed');
     },
   );
 
@@ -1099,16 +1107,29 @@ describe('refund requests', () => {
   );
 
   it('leaves the money a resale seller is waiting for out of a full refund', async () => {
-    const {asAdmin, orderId, readState, sellFirstTicketOnResale, submit} =
-      await seedPaidOrder({quantity: 4});
+    const {
+      asAdmin,
+      orderId,
+      readState,
+      stripeReports,
+      sellFirstTicketOnResale,
+      submit,
+    } = await seedPaidOrder({quantity: 4});
+    // Goodwill, so less is left than the other three tickets cost.
+    await stripeReports(
+      stripe.addRefund({amount: 1000, status: 'succeeded'}),
+      'succeeded',
+    );
     const {sellerRefundId} = await sellFirstTicketOnResale();
 
     // The order was $100.00.
     expect(
       await asAdmin.action(api.payments.refunds.forceRefundAll, {orderId}),
-    ).toMatchObject({refundedAmount: 7750});
+    ).toMatchObject({refundedAmount: 6750});
     await submit(sellerRefundId);
-    expect(stripe.refunds.map((refund) => refund.amount)).toEqual([2250, 7750]);
+    expect(stripe.refunds.map((refund) => refund.amount)).toEqual([
+      2250, 6750, 1000,
+    ]);
     expect((await readState()).netRefundedCents).toBe(10000);
   });
 
@@ -1205,12 +1226,14 @@ describe('refund requests', () => {
 
   it('keeps a refund Stripe refuses payable', async () => {
     const {
+      asAdmin,
       ticketIds,
       readState,
       readRequests,
       refundTicket,
       sellFirstTicketOnResale,
       submit,
+      sweep,
     } = await seedPaidOrder({quantity: 4});
     const {sellerRefundId, readSale} = await sellFirstTicketOnResale();
     const beforeRefusal = await readState();
@@ -1220,9 +1243,10 @@ describe('refund requests', () => {
     // Whether the job itself fails does not matter, only what it leaves owed.
     await Promise.allSettled([submit(sellerRefundId)]);
     expect(await readState()).toEqual(beforeRefusal);
-    expect(await readRequests()).toContainEqual(
-      expect.objectContaining({_id: sellerRefundId, status: 'failed'}),
-    );
+    // The admin saw their own refusal, so only the seller is still owed.
+    expect(
+      (await readRequests()).filter(({status}) => status !== 'closed'),
+    ).toMatchObject([{_id: sellerRefundId, status: 'failed'}]);
     expect(await readSale()).toEqual({
       sellerRefundState: 'failed',
       buyerTickets: ['valid'],
@@ -1235,6 +1259,18 @@ describe('refund requests', () => {
       refundedAmount: 2500,
     });
     expect(refusedKeys).not.toContain(stripe.createCalls().at(-1)![0]);
+
+    // This admin was told the refund is pending, so a later refusal must show.
+    const lateId = ticketIds[2]!;
+    await whileConnectionDrops('request lost', () => refundTicket(lateId));
+    stripe.behaviour.refusesRefunds = true;
+    await sweep();
+    expect(await readRequests()).toContainEqual(
+      expect.objectContaining({status: 'failed', ticketIds: [lateId]}),
+    );
+    expect(
+      await asAdmin.mutation(api.events.check_in.checkIn, {ticketId: lateId}),
+    ).toMatchObject({success: false});
     expect((await readState()).tickets).toEqual([
       'refunded',
       'refunded',

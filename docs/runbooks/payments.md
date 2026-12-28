@@ -247,13 +247,13 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 
 Every refund Braket owes is a row in `refund_requests`, written before Stripe is asked to pay ([refund_requests.ts](../../backend/convex/orders/_impl/refund_requests.ts)). Paid money is then recorded in `order_financial_events`.
 
-| `status`    | Meaning                                                                                       | What Braket does by itself                                                      |
-| ----------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `queued`    | Recorded, but Stripe's answer is not known                                                    | Checks Stripe and tries again every 15 minutes (`orders/refund_requests:sweep`) |
-| `pending`   | Stripe accepted it and has not paid it                                                        | Rechecks every 15 minutes once it is an hour old                                |
-| `succeeded` | Stripe paid it                                                                                | Nothing. It moves to `failed` if Stripe reports a late failure                  |
-| `failed`    | Stripe will not pay it. **The money is still owed**                                           | Nothing. An operator has to act                                                 |
-| `closed`    | Nothing is owed on this row: another refund replaced it, or Stripe refused an admin's request | Nothing                                                                         |
+| `status`    | Meaning                                                                                                    | What Braket does by itself                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `queued`    | Recorded, but Stripe's answer is not known                                                                 | Checks Stripe and tries again every 15 minutes (`orders/refund_requests:sweep`) |
+| `pending`   | Stripe accepted it and has not paid it                                                                     | Rechecks every 15 minutes once it is an hour old                                |
+| `succeeded` | Stripe paid it                                                                                             | Nothing. It moves to `failed` if Stripe reports a late failure                  |
+| `failed`    | Stripe will not pay it. **The money is still owed**                                                        | Nothing. An operator has to act                                                 |
+| `closed`    | Nothing is owed on this row: another refund replaced it, or Stripe refused it while the admin was watching | Nothing                                                                         |
 
 While a buyer refund is `queued`, `pending` or `failed`, its tickets can't be checked in, listed for resale or refunded again. Scheduled payouts for that connected account also wait.
 
