@@ -74,7 +74,7 @@ type ConfirmState = 'loading' | 'success' | 'error';
                 [queryParams]="{returnUrl: returnUrl()}"
                 z-button
                 zType="ghost"
-                class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="flex-1 border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Back to Login
               </a>

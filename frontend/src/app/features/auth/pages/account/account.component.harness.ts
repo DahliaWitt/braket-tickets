@@ -25,7 +25,7 @@ export class AccountComponentHarness extends ComponentHarness {
     const buttons = await this.getAllButtons();
     for (const button of buttons) {
       const text = await button.getText();
-      if (text.includes('UPDATE PASSWORD')) {
+      if (/update password/i.test(text)) {
         return button;
       }
     }
@@ -137,7 +137,7 @@ export class AccountComponentHarness extends ComponentHarness {
       const type = await button
         .host()
         .then((host) => host.getAttribute('data-provider-action-type'));
-      if (name === provider && type === 'connect' && text.includes('CONNECT')) {
+      if (name === provider && type === 'connect' && /connect/i.test(text)) {
         return button;
       }
     }
@@ -159,7 +159,7 @@ export class AccountComponentHarness extends ComponentHarness {
       if (
         name === provider &&
         type === 'disconnect' &&
-        text.includes('DISCONNECT')
+        /disconnect/i.test(text)
       ) {
         return button;
       }
@@ -396,7 +396,7 @@ export class AccountComponentHarness extends ComponentHarness {
     const buttons = await this.getAllButtons();
     for (const button of buttons) {
       const text = await button.getText();
-      if (text.includes('REQUEST CHANGE')) {
+      if (/request change/i.test(text)) {
         return !(await button.isDisabled());
       }
     }

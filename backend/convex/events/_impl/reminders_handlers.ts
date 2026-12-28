@@ -1,17 +1,15 @@
-import type {Id} from '../../_generated/dataModel';
-import type {QueryCtx, MutationCtx} from '../../_generated/server';
-import {recordAuditLog} from '../../lib/audit_log';
-import {guardEmailDedup, hasEmailDedup} from '../../lib/email_dedup';
-import {communityReplyTo} from '../../lib/email/reply_to';
+import type {Infer} from 'convex/values';
+import {internal} from '../../_generated/api';
+import type {Doc, Id} from '../../_generated/dataModel';
+import type {ActionCtx, MutationCtx, QueryCtx} from '../../_generated/server';
+import {guardEmailDedup} from '../../lib/email_dedup';
 import {rateLimiter} from '../../lib/rate_limits';
 import {resolveEditableEventForCaller} from './editor';
-import {
-  countTicketReminderRecipients,
-  loadTicketReminderRecipients,
-  queueTicketPurchaseReminderEmails,
-} from './reminders';
+import {loadTicketReminderPage} from './reminders';
+import {enqueueTicketReminderPage} from './reminder_delivery';
 import {
   buildTicketReminderDedupKey,
+  buildTicketReminderRateLimitKey,
   normalizeTicketReminderContent,
 } from './reminder_content';
 import {
@@ -29,41 +27,115 @@ import {
 import {areImagesUploadedBy, publishEmailImages} from '../../lib/images';
 import {resolveEmailApiBaseUrl} from '../../lib/public_site_urls';
 import {resolveSiteUrl} from '../../lib/site_url';
-import {throwInvalidInput} from '../../lib/errors';
-import {TICKET_REMINDER_SEGMENT} from '../../lib/events/validators';
+import {throwInvalidInput, throwNotFound} from '../../lib/errors';
+import {
+  TICKET_REMINDER_SEGMENT,
+  type latestTicketReminderValidator,
+  type ticketReminderAudiencePageValidator,
+  type ticketReminderAudienceValidator,
+  type ticketReminderSendResultValidator,
+} from '../../lib/events/validators';
 
-export async function getTicketReminderAudience(
+/** Approved applications per query while counting. */
+const TICKET_REMINDER_COUNT_PAGE_SIZE = 250;
+
+async function findLatestTicketReminder(
   ctx: QueryCtx,
-  args: {eventId: Id<'events'>},
-) {
-  await resolveEditableEventForCaller(ctx, ctx.db, args.eventId);
+  eventId: Id<'events'>,
+): Promise<Doc<'ticketReminderSends'> | null> {
+  return await ctx.db
+    .query('ticketReminderSends')
+    .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
+    .order('desc')
+    .first();
+}
 
-  const {approximateCount} = await countTicketReminderRecipients(
-    ctx,
-    args.eventId,
-  );
+/**
+ * Counts everyone a reminder would reach. Reads one page per transaction: at
+ * 5,000 members a single query passes Convex's limit of 4,096 index reads.
+ */
+export async function getTicketReminderAudience(
+  ctx: ActionCtx,
+  args: {eventId: Id<'events'>},
+): Promise<Infer<typeof ticketReminderAudienceValidator>> {
+  const emails = new Set<string>();
+  const missedEmails = new Set<string>();
+  let cursor: string | null = null;
+  while (true) {
+    const page: Infer<typeof ticketReminderAudiencePageValidator> =
+      // eslint-disable-next-line no-sequential-db-queries/sequential-db-get -- Cursor pagination is inherently sequential: each page's cursor comes from the previous result. Not an N+1 per-id fetch.
+      await ctx.runQuery(
+        internal.events.reminders.loadTicketReminderAudiencePage,
+        {eventId: args.eventId, cursor},
+      );
+    for (const email of page.emails) emails.add(email);
+    for (const email of page.missedEmails) missedEmails.add(email);
+    if (page.isDone) break;
+    cursor = page.continueCursor;
+  }
 
   return {
     segment: TICKET_REMINDER_SEGMENT,
-    recipientCount: approximateCount,
+    recipientCount: emails.size,
+    missedCount: missedEmails.size,
     missingOrganizer: false,
+  };
+}
+
+export async function loadTicketReminderAudiencePage(
+  ctx: QueryCtx,
+  args: {eventId: Id<'events'>; cursor: string | null},
+): Promise<Infer<typeof ticketReminderAudiencePageValidator>> {
+  const {event} = await resolveEditableEventForCaller(
+    ctx,
+    ctx.db,
+    args.eventId,
+  );
+  const latest = await findLatestTicketReminder(ctx, args.eventId);
+  const partialSend = latest?.status === 'partial' ? latest : null;
+  const page = await loadTicketReminderPage(ctx, {
+    event,
+    cursor: args.cursor,
+    numItems: TICKET_REMINDER_COUNT_PAGE_SIZE,
+    sendId: partialSend?._id,
+  });
+
+  return {
+    emails: page.recipients.map((recipient) => recipient.email),
+    missedEmails: partialSend
+      ? page.recipients
+          .filter((recipient) => !recipient.alreadyEmailed)
+          .map((recipient) => recipient.email)
+      : [],
+    isDone: page.isDone,
+    continueCursor: page.continueCursor,
+  };
+}
+
+/** The newest reminder for an event, so its admins can follow the send. */
+export async function getLatestTicketReminder(
+  ctx: QueryCtx,
+  args: {eventId: Id<'events'>},
+): Promise<Infer<typeof latestTicketReminderValidator> | null> {
+  await resolveEditableEventForCaller(ctx, ctx.db, args.eventId);
+  const latest = await findLatestTicketReminder(ctx, args.eventId);
+  if (!latest) return null;
+  return {
+    _id: latest._id,
+    subject: latest.subject,
+    status: latest.status ?? 'sent',
+    recipientCount: latest.recipientCount,
+    sentAt: latest.sentAt,
   };
 }
 
 /**
  * Ordering contract:
- *   auth → validate → committed-dedup read → audience load →
- *   soft-return (0 recipients) → dedup insert → rate-limit →
- *   unsub token gen + fan-out → history → audit
+ *   auth → validate → dedup insert → rate-limit → publish images →
+ *   send record + first page
  *
- * The read-only committed-dedup check sits BEFORE audience load so a
- * retry of a committed send always returns early even if the current
- * audience later changes.
- *
- * The dedup insert sits AFTER audience load so zero-recipient sends
- * do not burn the 24h dedup slot — those paths `return` (committing
- * the transaction), and an inserted row before them would persist and
- * block legitimate retries.
+ * The emails go out afterwards, one page per transaction (see
+ * reminder_delivery.ts), so this returns before anyone is emailed.
  *
  * Rate-limit sits AFTER dedup insert so a retry of an already-committed
  * send sees the dedup early-return instead of consuming a rate-limit
@@ -78,9 +150,9 @@ export async function sendTicketPurchaseReminder(
     message: string;
     bodyJson?: string;
   },
-) {
+): Promise<Infer<typeof ticketReminderSendResultValidator>> {
   // 1. Auth + authz
-  const {userId, event} = await resolveEditableEventForCaller(
+  const {userId} = await resolveEditableEventForCaller(
     ctx,
     ctx.db,
     args.eventId,
@@ -117,76 +189,43 @@ export async function sendTicketPurchaseReminder(
     );
   }
 
-  // Render once, BEFORE the dedup read: the renderer enforces the rendered-size
-  // amplification cap, and an over-cap (or unresolved-image) body must fail
-  // validation without burning the dedup slot. Rendering is cheap under the
-  // 32KB input/output caps and identical across recipients; each confirmed
-  // image resolves to a durable server-owned URL on the api-site base.
-  const bodyHtml = richDoc
-    ? renderValidatedRichBody(
-        richDoc,
-        buildImageUrlMap(
-          imageStorageIds,
-          resolveEmailApiBaseUrl(resolveSiteUrl()),
-        ),
-      )
-    : undefined;
-
-  // 3. Dedup READ — cheap early exit for client retries of committed sends
-  const dedupKey = buildTicketReminderDedupKey({
-    userId,
-    eventId: args.eventId,
-    subject,
-  });
-  if (await hasEmailDedup(ctx, dedupKey)) {
-    return {segment: TICKET_REMINDER_SEGMENT, recipientCount: 0};
+  // Render BEFORE the dedup check: the renderer enforces the rendered-size
+  // cap, and an over-cap (or unresolved-image) body must fail here, where the
+  // admin sees it, without burning the dedup slot. Each page renders the stored
+  // document again.
+  if (richDoc) {
+    renderValidatedRichBody(
+      richDoc,
+      buildImageUrlMap(
+        imageStorageIds,
+        resolveEmailApiBaseUrl(resolveSiteUrl()),
+      ),
+    );
   }
 
-  // 4. Load audience (bounded reads — candidate-first with indexed pref lookups)
-  const {recipients} = await loadTicketReminderRecipients(ctx, args.eventId);
-
-  // 5. Soft-return: zero recipients → don't burn the dedup slot
-  if (recipients.length === 0) {
-    return {segment: TICKET_REMINDER_SEGMENT, recipientCount: 0};
-  }
-
-  // 6. Dedup INSERT — only burns the slot when we're committed to sending
-  const alreadySent = await guardEmailDedup(ctx, dedupKey);
+  // 3. Dedup
+  const alreadySent = await guardEmailDedup(
+    ctx,
+    buildTicketReminderDedupKey({userId, eventId: args.eventId, subject}),
+  );
   if (alreadySent) {
-    return {segment: TICKET_REMINDER_SEGMENT, recipientCount: 0};
+    return {segment: TICKET_REMINDER_SEGMENT, outcome: 'duplicate'};
   }
 
-  // 7. Rate limit — after dedup so retries see "already sent" not "rate limited"
+  // 4. Rate limit — after dedup so retries see "already sent" not "rate limited"
   await rateLimiter.limit(ctx, 'ticketPurchaseReminder', {
-    key: `${userId}:${args.eventId}`,
+    key: buildTicketReminderRateLimitKey(userId, args.eventId),
     throws: true,
   });
 
-  // 8. Resolve organizer name for the template and Reply-To for the send
-  const organizer = await ctx.db.get('organizers', event.organizerId);
-  const organizerName = organizer?.name ?? 'your community';
-  const replyTo = communityReplyTo(organizer);
-
-  // 9. Queue emails (unsub tokens generated per-recipient inside; the shared
-  //    rich HTML was rendered once, pre-dedup, in step 2).
-  // Register the inline images as published-in-a-sent-email — the public
-  // /api/images route serves ONLY registered images. Same transaction as the
-  // queued sends, so recipients can never open an email whose images are not
-  // yet servable.
+  // 5. Register the inline images as published-in-a-sent-email — the public
+  // /api/images route serves ONLY registered images. Commits before the first
+  // page runs, so recipients can never open an email whose images are not yet
+  // servable.
   await publishEmailImages(ctx, imageStorageIds);
 
-  const recipientCount = await queueTicketPurchaseReminderEmails(ctx, {
-    event,
-    recipients,
-    subject,
-    message,
-    bodyHtml,
-    organizerName,
-    replyTo,
-  });
-
-  // 10. Record send history
-  await ctx.db.insert('ticketReminderSends', {
+  // 6. Record the send and queue its first page
+  const sendId = await ctx.db.insert('ticketReminderSends', {
     eventId: args.eventId,
     adminId: userId,
     subject,
@@ -195,21 +234,49 @@ export async function sendTicketPurchaseReminder(
     // bodyJson carries preview image URLs, which anyone can open, and any
     // attributes the validator stripped. Neither may outlive the request.
     bodyJson: richDoc ? JSON.stringify(richDoc) : undefined,
-    recipientCount,
+    status: 'sending',
+    recipientCount: 0,
     sentAt: Date.now(),
   });
-
-  // 11. Audit log
-  await recordAuditLog(ctx, {
-    organizerId: event.organizerId,
+  await enqueueTicketReminderPage(ctx, {
+    sendId,
     actorId: userId,
-    type: 'event.reminder-email.send.approved_no_ticket',
-    summary: `Emailed a ticket reminder for "${event.title}" to ${recipientCount} member(s)`,
-    eventId: args.eventId,
+    emailedBefore: 0,
+    cursor: null,
   });
 
-  return {
-    segment: TICKET_REMINDER_SEGMENT,
-    recipientCount,
-  };
+  return {segment: TICKET_REMINDER_SEGMENT, outcome: 'started'};
+}
+
+/**
+ * Sends a partial reminder, with its original content, to everyone who qualifies
+ * and has not had it. That includes people approved since. Walks the whole
+ * audience again; `ticketReminderDeliveries` skips everyone it already emailed.
+ * Needs no rate limit for that reason, and only one walk can run at a time
+ * because it starts from `partial`.
+ */
+export async function retryTicketPurchaseReminder(
+  ctx: MutationCtx,
+  args: {sendId: Id<'ticketReminderSends'>},
+): Promise<null> {
+  const send = await ctx.db.get('ticketReminderSends', args.sendId);
+  if (!send) throwNotFound('Ticket reminder');
+  const {userId} = await resolveEditableEventForCaller(
+    ctx,
+    ctx.db,
+    send.eventId,
+  );
+  if (send.status !== 'partial') return null;
+
+  await ctx.db.patch('ticketReminderSends', send._id, {
+    status: 'sending',
+    lastFailureError: undefined,
+  });
+  await enqueueTicketReminderPage(ctx, {
+    sendId: send._id,
+    actorId: userId,
+    emailedBefore: send.recipientCount,
+    cursor: null,
+  });
+  return null;
 }

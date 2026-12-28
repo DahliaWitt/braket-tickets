@@ -126,7 +126,7 @@ export interface HeaderAction {
                 [routerLinkActiveOptions]="{exact: !!item.exactMatch}"
                 [class]="
                   item.class ??
-                  'border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase hover:border-foreground/50 hover:text-foreground'
+                  'border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase hover:border-foreground/50 hover:text-foreground'
                 "
               >
                 {{ item.label }}
@@ -138,7 +138,7 @@ export interface HeaderAction {
                 zType="ghost"
                 [class]="
                   item.class ??
-                  'border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase hover:border-foreground/50 hover:text-foreground'
+                  'border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase hover:border-foreground/50 hover:text-foreground'
                 "
                 (click)="item.onClick?.()"
               >
@@ -151,7 +151,7 @@ export interface HeaderAction {
               z-button
               zType="default"
               [routerLink]="action.routerLink"
-              class="border border-primary/60 bg-primary font-mono text-xs tracking-widest text-primary-foreground uppercase hover:bg-primary/90"
+              class="border border-primary/60 bg-primary font-mono text-xs tracking-widest text-primary-foreground lowercase hover:bg-primary/90"
             >
               {{ action.label }}
             </a>
@@ -167,7 +167,7 @@ export interface HeaderAction {
               zType="default"
               zSize="sm"
               [routerLink]="action.routerLink"
-              class="border border-primary/60 bg-primary font-mono text-2xs tracking-widest text-primary-foreground uppercase hover:bg-primary/90"
+              class="border border-primary/60 bg-primary font-mono text-2xs tracking-widest text-primary-foreground lowercase hover:bg-primary/90"
             >
               {{ action.label }}
             </a>
@@ -211,7 +211,7 @@ export interface HeaderAction {
                   [queryParams]="item.queryParams"
                   routerLinkActive="bg-foreground/10 text-foreground"
                   [routerLinkActiveOptions]="{exact: !!item.exactMatch}"
-                  class="block w-full rounded px-4 py-3.5 text-left font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:bg-muted/50 hover:text-foreground"
+                  class="block w-full rounded px-4 py-3.5 text-left font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:bg-muted/50 hover:text-foreground"
                   (click)="closeMobileMenu()"
                 >
                   {{ item.label }}
@@ -219,7 +219,7 @@ export interface HeaderAction {
               } @else {
                 <button
                   type="button"
-                  class="block w-full rounded px-4 py-3.5 text-left font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:bg-muted/50 hover:text-foreground"
+                  class="block w-full rounded px-4 py-3.5 text-left font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:bg-muted/50 hover:text-foreground"
                   (click)="handleMobileClick(item)"
                 >
                   {{ item.label }}

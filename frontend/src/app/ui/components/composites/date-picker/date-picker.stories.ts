@@ -42,7 +42,7 @@ const datePickerStoryState: DatePickerStoryState = {
       <div class="flex flex-col gap-6">
         <div class="space-y-2">
           <span
-            class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
+            class="block font-mono text-xs tracking-wider text-muted-foreground lowercase"
           >
             Date *
           </span>
@@ -59,7 +59,7 @@ const datePickerStoryState: DatePickerStoryState = {
             [ariaInvalid]="isFieldInvalid(eventForm.date)"
           />
           @if (isFieldInvalid(eventForm.date)) {
-            <p class="text-xs text-destructive-text uppercase">
+            <p class="text-xs text-destructive-text lowercase">
               Date is required
             </p>
           }
@@ -68,7 +68,7 @@ const datePickerStoryState: DatePickerStoryState = {
         @if (showSaleDeadline()) {
           <div class="space-y-2">
             <span
-              class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
+              class="block font-mono text-xs tracking-wider text-muted-foreground lowercase"
             >
               Sale End Date
             </span>

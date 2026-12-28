@@ -31,12 +31,11 @@ export function mountMockConnectComponents(
     el.style.backgroundColor = 'hsl(var(--card))';
     el.style.border = '1px solid hsl(var(--border))';
     el.style.borderRadius = '4px';
-    el.style.fontFamily =
-      "var(--font-mono, 'Space Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)";
+    el.style.fontFamily = 'var(--font-mono)';
     el.style.fontSize = '0.625rem';
     el.style.lineHeight = '1rem';
-    el.style.textTransform = 'uppercase';
-    el.style.letterSpacing = '0.1em';
+    el.style.textTransform = 'lowercase';
+    el.style.letterSpacing = 'var(--tracking-mono-label)';
     el.textContent = `[MOCK] ${kind}`;
     host.appendChild(el);
   }

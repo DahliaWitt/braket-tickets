@@ -54,7 +54,7 @@ type RouteQueryParams = Readonly<
         zType="default"
         (click)="openCreateEventDialog()"
         data-testid="create-event"
-        class="border-none bg-primary font-mono text-2xs tracking-widest uppercase hover:bg-primary/90"
+        class="border-none bg-primary font-mono text-2xs tracking-widest lowercase hover:bg-primary/90"
       >
         Create Event
       </button>
@@ -136,7 +136,7 @@ type RouteQueryParams = Readonly<
                   </bra-status-badge>
                 </td>
                 <td class="p-5 align-top">
-                  <div class="font-mono text-sm text-foreground/80">
+                  <div class="font-mono text-sm text-foreground/80 lowercase">
                     @if (event.date) {
                       {{ event.date | eventDate: 'mediumDate' }},
                       {{ event.date | eventDate: 'shortTime' }}
@@ -229,7 +229,9 @@ type RouteQueryParams = Readonly<
                       {{ eventDisplayStatus(event) }}
                     </bra-status-badge>
                   </div>
-                  <div class="mt-1 font-mono text-xs text-muted-foreground">
+                  <div
+                    class="mt-1 font-mono text-xs font-normal text-muted-foreground lowercase"
+                  >
                     @if (event.date) {
                       {{ event.date | eventDate: 'mediumDate' }},
                       {{ event.date | eventDate: 'shortTime' }}
@@ -257,7 +259,7 @@ type RouteQueryParams = Readonly<
               >
                 <div>
                   <div
-                    class="mb-1 font-mono text-2xs text-muted-foreground uppercase"
+                    class="mb-1 font-mono text-2xs text-muted-foreground lowercase"
                   >
                     Location
                   </div>
@@ -268,7 +270,7 @@ type RouteQueryParams = Readonly<
                 @if (event.description) {
                   <div>
                     <div
-                      class="mb-1 font-mono text-2xs text-muted-foreground uppercase"
+                      class="mb-1 font-mono text-2xs text-muted-foreground lowercase"
                     >
                       Description
                     </div>

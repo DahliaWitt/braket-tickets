@@ -3,6 +3,10 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {CONVEX} from 'convex-angular';
+import type {FunctionReturnType} from 'convex/server';
+import {toast} from 'ngx-sonner';
+import type {api} from '@convex/_generated/api';
+import type {Id} from '@convex/_generated/dataModel';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
 import {
@@ -23,6 +27,18 @@ const BODY_JSON = JSON.stringify({
   ],
 });
 
+type LatestReminder = FunctionReturnType<
+  typeof api.events.reminders.getLatestTicketReminder
+>;
+
+const PARTIAL_REMINDER: NonNullable<LatestReminder> = {
+  _id: 'send-1' as Id<'ticketReminderSends'>,
+  subject: 'Last call',
+  status: 'partial',
+  recipientCount: 150,
+  sentAt: Date.UTC(2030, 0, 1),
+};
+
 describe('TicketReminderTabComponent', () => {
   let fixture: ComponentFixture<TicketReminderTabComponent>;
   let component: TicketReminderTabComponent;
@@ -30,21 +46,28 @@ describe('TicketReminderTabComponent', () => {
   let harness: TicketReminderTabHarness;
   let sendReminderMock: ReturnType<typeof vi.fn>;
   let dialogServiceMock: {create: ReturnType<typeof vi.fn>};
+  let emitLatestReminder: (latest: LatestReminder) => void;
 
   beforeEach(async () => {
     convexMock = createMockConvexClient();
     const onUpdate = vi.fn(
       (_query: unknown, _args: unknown, onData: (v: unknown) => void) => {
-        onData({recipientCount: 3, missingOrganizer: false});
+        emitLatestReminder = onData;
+        onData(null);
         return () => undefined;
       },
     );
     convexMock.onUpdate = onUpdate;
     convexMock.client.onUpdate = onUpdate;
-    convexMock.query = vi
+    convexMock.action.mockResolvedValue({
+      segment: 'approved_no_ticket',
+      recipientCount: 3,
+      missedCount: 0,
+      missingOrganizer: false,
+    });
+    sendReminderMock = vi
       .fn()
-      .mockResolvedValue({recipientCount: 3, missingOrganizer: false});
-    sendReminderMock = vi.fn().mockResolvedValue({recipientCount: 3});
+      .mockResolvedValue({segment: 'approved_no_ticket', outcome: 'started'});
     dialogServiceMock = {create: vi.fn()};
 
     await TestBed.configureTestingModule({
@@ -81,11 +104,43 @@ describe('TicketReminderTabComponent', () => {
     expect(await editor.isImageButtonEnabled()).toBe(true);
   });
 
-  it('subscribes to the reminder audience and reflects the recipient count', () => {
-    expect(component.reminderRecipientCount()).toBe(3);
-    expect(component.reminderMissingCommunity()).toBe(false);
-    expect(component.reminderAudience()).not.toBeNull();
-    expect(convexMock.onUpdate).toHaveBeenCalled();
+  it('counts the audience once per send, not on every progress update', async () => {
+    expect(await harness.getRecipientCountText()).toContain('3 eligible');
+    expect(await harness.getLatestReminderText()).toBeNull();
+    expect(convexMock.action).toHaveBeenCalledTimes(1);
+
+    for (const recipientCount of [0, 50, 100]) {
+      emitLatestReminder({
+        ...PARTIAL_REMINDER,
+        status: 'sending',
+        recipientCount,
+      });
+      await fixture.whenStable();
+    }
+
+    expect(await harness.getLatestReminderText()).toContain(
+      '100 emailed so far',
+    );
+    expect(convexMock.action).toHaveBeenCalledTimes(2);
+  });
+
+  it('says how many people have not had a failed send and sends to them', async () => {
+    convexMock.action.mockResolvedValue({
+      segment: 'approved_no_ticket',
+      recipientCount: 250,
+      missedCount: 100,
+      missingOrganizer: false,
+    });
+    emitLatestReminder(PARTIAL_REMINDER);
+    await fixture.whenStable();
+
+    const status = await harness.getLatestReminderText();
+    expect(status).toContain('to 150 people');
+    expect(status).toContain('send to the other 100 people');
+
+    await harness.clickSendToMissed();
+    expect(convexMock.mutation).toHaveBeenCalledTimes(1);
+    expect(convexMock.mutation.mock.calls[0]?.[1]).toEqual({sendId: 'send-1'});
   });
 
   it('skips the audience query when eventId is empty', async () => {
@@ -151,5 +206,23 @@ describe('TicketReminderTabComponent', () => {
       'Grab your ticket.',
       BODY_JSON,
     );
+
+    // A duplicate sends nothing, so the admin keeps their draft.
+    const errorToast = vi.spyOn(toast, 'error').mockReturnValue('');
+    const draft = {
+      subject: 'Last call',
+      message: 'Grab your ticket.',
+      bodyJson: BODY_JSON,
+    };
+    component.reminderFormModel.set(draft);
+    sendReminderMock.mockResolvedValue({
+      segment: 'approved_no_ticket',
+      outcome: 'duplicate',
+    });
+    await config.zOnOk();
+    expect(errorToast).toHaveBeenCalledWith(
+      expect.stringContaining('already sent this subject'),
+    );
+    expect(component.reminderFormModel()).toEqual(draft);
   });
 });

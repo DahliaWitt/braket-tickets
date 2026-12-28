@@ -14,6 +14,13 @@ export function buildTicketReminderDedupKey(args: {
   return `reminder:${args.userId}:${args.eventId}:${args.subject.trim()}`;
 }
 
+export function buildTicketReminderRateLimitKey(
+  userId: Id<'users'>,
+  eventId: Id<'events'>,
+): string {
+  return `${userId}:${eventId}`;
+}
+
 export function normalizeTicketReminderContent(args: {
   subject: string;
   message: string;

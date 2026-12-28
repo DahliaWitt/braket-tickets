@@ -65,6 +65,7 @@
  *
  * @see convex/orders.ts - Order lifecycle, checkout entrypoints, and completion helpers
  */
+import {ticketReminderStatusValidator} from './lib/events/validators';
 import {ticketOrderFields} from './lib/orders/validators';
 import {refundRequestFields} from './lib/payments/refund_request_validators';
 import {ticketFields} from './lib/tickets/validators';
@@ -999,9 +1000,28 @@ const schemaTables = {
     message: v.string(),
     /** Optional serialized ProseMirror JSON rich body (see lib/email/rich_text_validator.ts). */
     bodyJson: v.optional(v.string()),
+    /** Absent on sends from before reminders went out in pages; those are done. */
+    status: v.optional(ticketReminderStatusValidator),
+    /** People emailed so far. */
     recipientCount: v.number(),
+    /** Set while a page has failed since the send started or was last retried. */
+    lastFailureError: v.optional(v.string()),
     sentAt: v.number(),
   }).index('by_event_and_sentAt', ['eventId', 'sentAt']),
+
+  /**
+   * Who each ticket reminder has emailed: one row per (send, address). A
+   * reminder can be retried long after it was sent, so unlike `emailDedup`
+   * these rows do not expire.
+   */
+  ticketReminderDeliveries: defineTable({
+    sendId: v.id('ticketReminderSends'),
+    /** Normalized via normalizeEmailOrNull (trim + lowercase). */
+    email: v.string(),
+  })
+    .index('by_send_and_email', ['sendId', 'email'])
+    // Email-only lookup for privacy export/erasure by recipient.
+    .index('by_email', ['email']),
 
   /**
    * Admin invites for onboarding new community admins.

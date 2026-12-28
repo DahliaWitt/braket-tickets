@@ -51,7 +51,7 @@ export const CapacityOverview: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Event capacity
           </p>
           <h3 class="text-lg font-semibold">Ticket sales and check-in progress at a glance</h3>
@@ -60,7 +60,7 @@ export const CapacityOverview: Story = {
         <div class="space-y-4">
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-4">
-              <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+              <span class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
                 Tickets sold
               </span>
               <span class="font-mono text-2xs text-muted-foreground">72 / 100</span>
@@ -70,7 +70,7 @@ export const CapacityOverview: Story = {
 
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-4">
-              <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+              <span class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
                 Check-ins
               </span>
               <span class="font-mono text-2xs text-muted-foreground">41 / 72</span>
@@ -97,7 +97,7 @@ export const ExportProgress: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Long-running action
           </p>
           <h3 class="text-lg font-semibold">Indeterminate progress for exports and uploads</h3>
@@ -127,7 +127,7 @@ export const CapacityStates: Story = {
     template: `
       <div class="space-y-4 rounded-xl border border-border bg-card p-6">
         <div class="space-y-1">
-          <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          <p class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">
             Capacity states
           </p>
           <h3 class="text-lg font-semibold">Use different colors to surface healthy, warning, and critical states</h3>
@@ -136,7 +136,7 @@ export const CapacityStates: Story = {
         <div class="space-y-3">
           <div class="space-y-1">
             <div class="flex items-center justify-between gap-4">
-              <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">Healthy</span>
+              <span class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">Healthy</span>
               <span class="font-mono text-2xs text-muted-foreground">60%</span>
             </div>
             <z-progress-bar [progress]="60" />
@@ -144,7 +144,7 @@ export const CapacityStates: Story = {
 
           <div class="space-y-1">
             <div class="flex items-center justify-between gap-4">
-              <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">Warning</span>
+              <span class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">Warning</span>
               <span class="font-mono text-2xs text-muted-foreground">82%</span>
             </div>
             <z-progress-bar zType="accent" [progress]="82" />
@@ -152,7 +152,7 @@ export const CapacityStates: Story = {
 
           <div class="space-y-1">
             <div class="flex items-center justify-between gap-4">
-              <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">Critical</span>
+              <span class="font-mono text-2xs lowercase tracking-widest text-muted-foreground">Critical</span>
               <span class="font-mono text-2xs text-muted-foreground">96%</span>
             </div>
             <z-progress-bar zType="destructive" [progress]="96" />

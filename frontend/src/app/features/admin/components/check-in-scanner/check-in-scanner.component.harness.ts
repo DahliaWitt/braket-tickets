@@ -61,14 +61,14 @@ export class CheckInScannerComponentHarness extends ComponentHarness {
     const resultEl = await this.getLastResultEl();
     if (!resultEl) return false;
     const text = await resultEl.text();
-    return text.includes('AUTHENTICATED');
+    return /authenticated/i.test(text);
   }
 
   async isLastResultRejected(): Promise<boolean> {
     const resultEl = await this.getLastResultEl();
     if (!resultEl) return false;
     const text = await resultEl.text();
-    return text.includes('REJECTED');
+    return /rejected/i.test(text);
   }
 
   async getResultMessage(): Promise<string | null> {
@@ -89,7 +89,7 @@ export class CheckInScannerComponentHarness extends ComponentHarness {
       const text = await button.text();
       if (
         ariaLabel === 'Start QR code scanning' ||
-        text.includes('START SCANNER')
+        /start scanner/i.test(text)
       ) {
         await button.click();
         return;

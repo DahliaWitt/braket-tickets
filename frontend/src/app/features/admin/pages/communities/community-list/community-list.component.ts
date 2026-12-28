@@ -59,7 +59,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
             z-button
             zType="ghost"
             (click)="openInviteDialog()"
-            class="w-full font-mono text-2xs tracking-widest uppercase sm:w-auto"
+            class="w-full font-mono text-2xs tracking-widest lowercase sm:w-auto"
             data-testid="invite-admin-btn"
           >
             <z-icon zType="user-plus" class="mr-2" />
@@ -68,7 +68,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
           <a
             routerLink="/admin/communities/new"
             z-button
-            class="w-full font-mono text-2xs tracking-widest uppercase sm:w-auto"
+            class="w-full font-mono text-2xs tracking-widest lowercase sm:w-auto"
             data-testid="create-community-btn"
           >
             <z-icon zType="plus" class="mr-2" />
@@ -84,17 +84,23 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
         <table class="w-full border-collapse text-left">
           <thead class="border-b border-border bg-muted">
             <tr>
-              <th class="mono-label px-6 py-4 text-xs text-muted-foreground">
+              <th
+                class="mono-label px-6 py-4 text-xs font-medium text-muted-foreground"
+              >
                 Name
               </th>
-              <th class="mono-label px-6 py-4 text-xs text-muted-foreground">
+              <th
+                class="mono-label px-6 py-4 text-xs font-medium text-muted-foreground"
+              >
                 Email
               </th>
-              <th class="mono-label px-6 py-4 text-xs text-muted-foreground">
+              <th
+                class="mono-label px-6 py-4 text-xs font-medium text-muted-foreground"
+              >
                 Status
               </th>
               <th
-                class="mono-label px-6 py-4 text-right text-xs text-muted-foreground"
+                class="mono-label px-6 py-4 text-right text-xs font-medium text-muted-foreground"
               >
                 Actions
               </th>
@@ -166,7 +172,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
                         z-button
                         zType="ghost"
                         zSize="sm"
-                        class="font-mono text-2xs tracking-widest text-foreground uppercase"
+                        class="font-mono text-2xs tracking-widest text-foreground lowercase"
                         data-testid="manage-community-btn"
                       >
                         Manage
@@ -179,7 +185,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
                         z-button
                         zType="outline"
                         zSize="sm"
-                        class="font-mono text-2xs tracking-widest uppercase"
+                        class="font-mono text-2xs tracking-widest lowercase"
                         data-testid="edit-community-btn"
                       >
                         <z-icon zType="pencil" class="mr-2" />
@@ -269,7 +275,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
 
               <div class="border-y border-border/50 py-3">
                 <div
-                  class="mb-1 font-mono text-2xs text-muted-foreground uppercase"
+                  class="mb-1 font-mono text-2xs text-muted-foreground lowercase"
                 >
                   Email
                 </div>
@@ -286,7 +292,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
                     z-button
                     zType="ghost"
                     zSize="sm"
-                    class="font-mono text-2xs tracking-widest text-foreground uppercase"
+                    class="font-mono text-2xs tracking-widest text-foreground lowercase"
                     data-testid="manage-community-btn"
                   >
                     Manage
@@ -296,7 +302,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
                     [queryParams]="{community: community.slug ?? community._id}"
                     z-button
                     zType="outline"
-                    class="flex-1 font-mono text-2xs tracking-widest uppercase"
+                    class="flex-1 font-mono text-2xs tracking-widest lowercase"
                     data-testid="edit-community-btn"
                   >
                     <z-icon zType="pencil" class="mr-2" />

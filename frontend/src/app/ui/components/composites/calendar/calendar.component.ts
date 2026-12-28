@@ -105,7 +105,7 @@ const MONTHS = [
             <th
               *brnCalendarWeekday="let weekday"
               scope="col"
-              class="w-8 text-center text-[0.7rem] font-normal tracking-widest text-muted-foreground uppercase"
+              class="w-8 text-center text-[0.7rem] font-normal tracking-widest text-muted-foreground lowercase"
             >
               {{ weekdays[weekday] }}
             </th>

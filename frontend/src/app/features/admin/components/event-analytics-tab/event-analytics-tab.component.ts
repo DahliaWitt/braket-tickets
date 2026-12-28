@@ -213,7 +213,7 @@ export class EventAnalyticsTabComponent {
       chart: {
         type: 'area',
         height: 200,
-        fontFamily: 'Space Mono, monospace',
+        fontFamily: 'var(--font-mono)',
         background: 'transparent',
         toolbar: {show: false},
         zoom: {enabled: false},
@@ -260,7 +260,7 @@ export class EventAnalyticsTabComponent {
           style: {
             colors: mutedForeground,
             fontSize: '10px',
-            fontFamily: 'Space Mono, monospace',
+            fontFamily: 'var(--font-mono)',
           },
           rotate: -45,
           rotateAlways: salesByDay.length > 5,
@@ -282,7 +282,7 @@ export class EventAnalyticsTabComponent {
           style: {
             colors: mutedForeground,
             fontSize: '10px',
-            fontFamily: 'Space Mono, monospace',
+            fontFamily: 'var(--font-mono)',
           },
           formatter: (val: number) => Math.round(val).toString(),
         },
@@ -297,7 +297,7 @@ export class EventAnalyticsTabComponent {
         theme: isDark ? 'dark' : 'light',
         style: {
           fontSize: '12px',
-          fontFamily: 'Space Mono, monospace',
+          fontFamily: 'var(--font-mono)',
         },
         x: {
           show: true,
@@ -354,7 +354,7 @@ export class EventAnalyticsTabComponent {
           formatter: formatPlatformChartTime,
           style: {
             colors: mutedForeground,
-            fontFamily: 'Space Mono',
+            fontFamily: 'var(--font-mono)',
             fontSize: '10px',
           },
         },
@@ -363,7 +363,7 @@ export class EventAnalyticsTabComponent {
         labels: {
           style: {
             colors: mutedForeground,
-            fontFamily: 'Space Mono',
+            fontFamily: 'var(--font-mono)',
             fontSize: '10px',
           },
         },
@@ -384,7 +384,7 @@ export class EventAnalyticsTabComponent {
       tooltip: {
         theme: isDark ? 'dark' : 'light',
         x: {formatter: formatPlatformChartTime},
-        style: {fontFamily: 'Space Mono', fontSize: '11px'},
+        style: {fontFamily: 'var(--font-mono)', fontSize: '11px'},
       },
       markers: {size: 0},
       theme: {mode: isDark ? 'dark' : 'light'},

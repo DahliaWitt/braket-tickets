@@ -94,6 +94,14 @@ export interface EventCardData {
 
       <!-- Content column: grows to fill remaining space -->
       <div class="flex min-w-0 flex-1 flex-col p-5 @[600px]:p-7">
+        @if (isSoldOut()) {
+          <p
+            data-testid="event-card-sold-out"
+            class="-mx-11 -mt-5 mb-5 bg-foreground px-11 py-2 font-display text-xl leading-none font-extrabold tracking-tight text-background uppercase @[600px]:-mx-13 @[600px]:-mt-7 @[600px]:px-13"
+          >
+            Sold out
+          </p>
+        }
         <h3
           data-testid="event-card-title"
           class="mb-2 font-display text-xl font-bold tracking-tight text-foreground uppercase @[600px]:text-2xl"
@@ -106,20 +114,14 @@ export interface EventCardData {
           </a>
         </h3>
 
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <p
-            data-testid="event-card-date"
-            class="font-mono text-sm font-bold text-muted-foreground"
-          >
+        <div class="mb-4 font-mono text-sm text-muted-foreground lowercase">
+          <p data-testid="event-card-date" class="font-bold text-foreground">
             {{ event().date | eventDate: 'mediumDate' }},
             {{ event().date | eventDate: 'shortTime'
             }}{{ event().endDate | eventEndTime: event().date }}
           </p>
           @if (event().location) {
-            <p
-              data-testid="event-card-location"
-              class="rounded-full border border-border px-2 py-0.5 font-mono text-xs tracking-wider text-muted-foreground uppercase"
-            >
+            <p data-testid="event-card-location" class="mt-0.5">
               {{ event().location }}
             </p>
           }
@@ -130,15 +132,6 @@ export interface EventCardData {
         >
           {{ event().description || 'no description provided' }}
         </p>
-
-        @if (isSoldOut()) {
-          <span
-            data-testid="event-card-sold-out"
-            class="mb-3 inline-block rounded-full border border-destructive px-2 py-0.5 font-mono text-xs tracking-widest text-destructive-text uppercase"
-          >
-            SOLD OUT
-          </span>
-        }
 
         <!-- Footer: pinned to bottom of the content column -->
         <div

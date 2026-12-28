@@ -7,6 +7,7 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
+import {PercentPipe} from '@angular/common';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {
@@ -52,6 +53,7 @@ const EVENT_MANAGEMENT_TABS = [
   selector: 'app-event-management',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    PercentPipe,
     ...ZardTabs,
     RouterLink,
     EventDatePipe,
@@ -198,6 +200,17 @@ export class EventManagement {
   readonly allTiersSalesStopped = computed(() =>
     areAllTicketTierSalesStopped(
       this.management.summary()?.event?.ticketTiers ?? [],
+    ),
+  );
+
+  /**
+   * Tickets counted across all tiers. Tier shares use this, not `soldCount`,
+   * which still includes refunded resale tickets.
+   */
+  readonly tierTicketTotal = computed(() =>
+    (this.management.summary()?.tierBreakdown ?? []).reduce(
+      (total, tier) => total + tier.ticketCount,
+      0,
     ),
   );
 

@@ -101,7 +101,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
                 role="alert"
                 class="border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
               >
-                ERROR: {{ error() }}
+                error: {{ error() }}
               </div>
             }
 
@@ -165,7 +165,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
                 [queryParams]="{returnUrl: returnUrl()}"
                 z-button
                 zType="ghost"
-                class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground uppercase"
+                class="w-full border border-border font-mono text-xs tracking-widest text-muted-foreground lowercase"
               >
                 Back to Login
               </a>

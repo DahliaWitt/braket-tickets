@@ -90,7 +90,7 @@ import {queryLoadState} from '@/utils/resource';
                         }
                       </div>
                       <span
-                        class="inline-flex items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors group-hover:text-foreground"
+                        class="inline-flex items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors group-hover:text-foreground"
                       >
                         View Events <span aria-hidden="true">&rarr;</span>
                       </span>
@@ -105,7 +105,7 @@ import {queryLoadState} from '@/utils/resource';
                   <a
                     data-testid="community-picker-empty-home"
                     routerLink="/"
-                    class="mt-2 inline-flex min-h-6 items-center font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+                    class="mt-2 inline-flex min-h-6 items-center font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
                   >
                     &larr; back home
                   </a>
@@ -229,7 +229,7 @@ import {queryLoadState} from '@/utils/resource';
                 <a
                   data-testid="community-events-empty-browse"
                   routerLink="/events"
-                  class="mt-2 inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
+                  class="mt-2 inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
                 >
                   browse other communities
                   <span aria-hidden="true">&rarr;</span>
