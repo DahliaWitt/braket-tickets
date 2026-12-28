@@ -81,11 +81,13 @@ export async function releaseResaleMinimumImpl(
   ctx: ActionCtx,
   args: {organizerId: Id<'organizers'>},
 ): Promise<null> {
-  const organizer = await ctx.runQuery(
-    internal.stripe.connect.getOrganizerInternal,
-    args,
-  );
-  if (organizer) await setResaleMinimum(ctx, organizer, false);
+  const [organizer, isNeededAgain] = await Promise.all([
+    ctx.runQuery(internal.stripe.connect.getOrganizerInternal, args),
+    ctx.runQuery(internal.stripe.payouts.hasUpcomingResale, args),
+  ]);
+  if (organizer && !isNeededAgain) {
+    await setResaleMinimum(ctx, organizer, false);
+  }
   return null;
 }
 

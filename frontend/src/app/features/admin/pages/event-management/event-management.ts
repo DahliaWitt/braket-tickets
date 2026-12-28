@@ -311,10 +311,4 @@ export class EventManagement {
   readonly resaleFeePct = computed(
     () => this.management.summary()?.event?.resaleFeePct ?? null,
   );
-
-  readonly payoutPolicy = computed(() =>
-    this.resaleEnabled()
-      ? 'Stripe pays out your balance every business day. $200 stays in your account for resale refunds until your last resale event ends.'
-      : 'Stripe pays out your balance every business day.',
-  );
 }
