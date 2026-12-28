@@ -326,128 +326,143 @@
               </p>
             }
 
-            @for (provider of connectedProviders; track provider.provider) {
-              <div
-                class="rounded border border-border/60 bg-muted/40 p-3"
-                [attr.data-provider-row]="provider.provider"
-                [attr.data-testid]="'provider-row-' + provider.provider"
-              >
-                <div class="flex items-center justify-between gap-4">
-                  <div class="min-w-0 flex-1">
-                    <div class="mb-1 flex items-center gap-2">
-                      <z-icon
-                        [zType]="provider.provider"
-                        zSize="sm"
-                        class="shrink-0 text-muted-foreground"
-                      />
-                      <span class="font-mono text-sm text-foreground">{{
-                        provider.displayName
-                      }}</span>
-                    </div>
-                    <p
-                      class="provider-status-text font-mono text-xs tracking-widest uppercase"
-                      [class.text-success]="
+            @if (externalAuths()) {
+              @for (provider of connectedProviders; track provider.provider) {
+                <div
+                  class="rounded border border-border/60 bg-muted/40 p-3"
+                  [attr.data-provider-row]="provider.provider"
+                  [attr.data-testid]="'provider-row-' + provider.provider"
+                >
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="min-w-0 flex-1">
+                      <div class="mb-1 flex items-center gap-2">
+                        <z-icon
+                          [zType]="provider.provider"
+                          zSize="sm"
+                          class="shrink-0 text-muted-foreground"
+                        />
+                        <span class="font-mono text-sm text-foreground">{{
+                          provider.displayName
+                        }}</span>
+                      </div>
+                      <p
+                        class="provider-status-text font-mono text-xs tracking-widest uppercase"
+                        [class.text-success]="
+                          providerStatusFor(provider.provider).state ===
+                          'linked'
+                        "
+                        [class.text-muted-foreground]="
+                          providerStatusFor(provider.provider).state !==
+                          'linked'
+                        "
+                        [attr.data-testid]="
+                          'provider-status-' + provider.provider
+                        "
+                      >
+                        {{ providerStatusLabel(provider.provider) }}
+                      </p>
+                      @if (
                         providerStatusFor(provider.provider).state === 'linked'
-                      "
-                      [class.text-muted-foreground]="
-                        providerStatusFor(provider.provider).state !== 'linked'
-                      "
-                      [attr.data-testid]="
-                        'provider-status-' + provider.provider
-                      "
-                    >
-                      {{ providerStatusLabel(provider.provider) }}
-                    </p>
-                    @if (
-                      providerStatusFor(provider.provider).state === 'linked'
-                    ) {
-                      <p
-                        class="provider-message-text mt-1 font-mono text-xs text-foreground"
-                        [attr.data-testid]="
-                          'provider-message-' + provider.provider
-                        "
-                      >
-                        {{ providerMessage(provider.provider) }}
-                      </p>
-                    } @else if (
-                      providerStatusFor(provider.provider).state === 'error'
-                    ) {
-                      <p
-                        class="provider-message-text mt-1 font-mono text-xs text-destructive-text"
-                        [attr.data-testid]="
-                          'provider-message-' + provider.provider
-                        "
-                      >
-                        {{ providerMessage(provider.provider) }}
-                      </p>
-                    } @else if (
-                      providerStatusFor(provider.provider).state ===
-                      'unavailable'
-                    ) {
-                      <p
-                        class="provider-message-text mt-1 font-mono text-xs text-muted-foreground italic"
-                        [attr.data-testid]="
-                          'provider-message-' + provider.provider
-                        "
-                      >
-                        {{ providerMessage(provider.provider) }}
-                      </p>
-                    }
-                  </div>
-                  <div class="shrink-0">
-                    @if (isProviderUnavailable(provider.provider)) {
-                      <button
-                        type="button"
-                        z-button
-                        zSize="sm"
-                        zType="ghost"
-                        [zDisabled]="true"
-                        [attr.data-provider-action]="provider.provider"
-                        [attr.data-provider-state]="'unavailable'"
-                        aria-label="Provider unavailable"
-                        class="font-mono text-2xs"
-                      >
-                        UNAVAILABLE
-                      </button>
-                    } @else if (
-                      providerStatusFor(provider.provider).state === 'linked' ||
-                      providerStatusFor(provider.provider).state === 'error'
-                    ) {
-                      <button
-                        type="button"
-                        z-button
-                        zSize="sm"
-                        zType="destructive"
-                        [zDisabled]="!canUnlinkProvider(provider.provider)"
-                        (click)="onUnlinkSocial(provider.provider)"
-                        [attr.data-provider-action]="provider.provider"
-                        data-provider-action-type="disconnect"
-                        [attr.data-provider-state]="
-                          providerStatusFor(provider.provider).state
-                        "
-                        class="font-mono text-2xs"
-                      >
-                        DISCONNECT
-                      </button>
-                    } @else {
-                      <button
-                        type="button"
-                        z-button
-                        zSize="sm"
-                        zType="outline"
-                        [zLoading]="providerLoading()"
-                        [zDisabled]="providerLoading()"
-                        (click)="onLinkSocial(provider.provider)"
-                        [attr.data-provider-action]="provider.provider"
-                        data-provider-action-type="connect"
-                        data-provider-state="unlinked"
-                        class="font-mono text-2xs"
-                      >
-                        CONNECT
-                      </button>
-                    }
+                      ) {
+                        <p
+                          class="provider-message-text mt-1 font-mono text-xs text-foreground"
+                          [attr.data-testid]="
+                            'provider-message-' + provider.provider
+                          "
+                        >
+                          {{ providerMessage(provider.provider) }}
+                        </p>
+                      } @else if (
+                        providerStatusFor(provider.provider).state === 'error'
+                      ) {
+                        <p
+                          class="provider-message-text mt-1 font-mono text-xs text-destructive-text"
+                          [attr.data-testid]="
+                            'provider-message-' + provider.provider
+                          "
+                        >
+                          {{ providerMessage(provider.provider) }}
+                        </p>
+                      } @else if (
+                        providerStatusFor(provider.provider).state ===
+                        'unavailable'
+                      ) {
+                        <p
+                          class="provider-message-text mt-1 font-mono text-xs text-muted-foreground italic"
+                          [attr.data-testid]="
+                            'provider-message-' + provider.provider
+                          "
+                        >
+                          {{ providerMessage(provider.provider) }}
+                        </p>
+                      }
+                    </div>
+                    <div class="shrink-0">
+                      @if (isProviderUnavailable(provider.provider)) {
+                        <button
+                          type="button"
+                          z-button
+                          zSize="sm"
+                          zType="ghost"
+                          [zDisabled]="true"
+                          [attr.data-provider-action]="provider.provider"
+                          [attr.data-provider-state]="'unavailable'"
+                          aria-label="Provider unavailable"
+                          class="font-mono text-2xs"
+                        >
+                          UNAVAILABLE
+                        </button>
+                      } @else if (
+                        providerStatusFor(provider.provider).state ===
+                          'linked' ||
+                        providerStatusFor(provider.provider).state === 'error'
+                      ) {
+                        <button
+                          type="button"
+                          z-button
+                          zSize="sm"
+                          zType="destructive"
+                          [zDisabled]="!canUnlinkProvider(provider.provider)"
+                          (click)="onUnlinkSocial(provider.provider)"
+                          [attr.data-provider-action]="provider.provider"
+                          data-provider-action-type="disconnect"
+                          [attr.data-provider-state]="
+                            providerStatusFor(provider.provider).state
+                          "
+                          class="font-mono text-2xs"
+                        >
+                          DISCONNECT
+                        </button>
+                      } @else {
+                        <button
+                          type="button"
+                          z-button
+                          zSize="sm"
+                          zType="outline"
+                          [zLoading]="providerLoading()"
+                          [zDisabled]="providerLoading()"
+                          (click)="onLinkSocial(provider.provider)"
+                          [attr.data-provider-action]="provider.provider"
+                          data-provider-action-type="connect"
+                          data-provider-state="unlinked"
+                          class="font-mono text-2xs"
+                        >
+                          CONNECT
+                        </button>
+                      }
+                    </div>
                   </div>
                 </div>
+              }
+            } @else if (providerLoading()) {
+              <div
+                class="space-y-4"
+                role="status"
+                aria-label="Loading social accounts"
+              >
+                @for (provider of connectedProviders; track provider.provider) {
+                  <z-skeleton class="h-16.5 w-full" />
+                }
               </div>
             }
           </div>
@@ -464,7 +479,18 @@
             </span>
           </ng-template>
 
-          @if (!isSocialOnly()) {
+          @if (!externalAuths() && providerLoading()) {
+            <div
+              class="space-y-4 pb-4"
+              role="status"
+              aria-label="Loading password settings"
+            >
+              <z-skeleton class="h-17 w-full" />
+              <z-skeleton class="h-17 w-full" />
+              <z-skeleton class="h-17 w-full" />
+              <z-skeleton class="h-11 w-full" />
+            </div>
+          } @else if (!isSocialOnly()) {
             <form
               (submit)="onUpdatePassword(); $event.preventDefault()"
               class="space-y-4"
