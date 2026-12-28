@@ -1,4 +1,4 @@
-import {describe, it, expect, vi} from 'vitest';
+import {describe, it, expect, onTestFinished, vi} from 'vitest';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
@@ -40,6 +40,13 @@ describe('files', () => {
     });
 
     it('rate limit blocks after 10 requests per minute', async () => {
+      // The limiter starts its window up to a minute back, at random. Zero
+      // starts it at the first call, so it cannot end halfway through the test.
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+      onTestFinished(() => {
+        random.mockRestore();
+      });
+
       const {asUser} = await createAuthenticatedUser();
 
       // First 10 calls consume the full rate limit budget

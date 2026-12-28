@@ -1,5 +1,5 @@
 import {convexTest} from '../setup.testing';
-import {describe, it, expect} from 'vitest';
+import {describe, it, expect, onTestFinished, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Doc, Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
@@ -1883,6 +1883,13 @@ describe('Communities', () => {
   });
 
   it('rate limits after 10 updates per minute', async () => {
+    // The limiter starts its window at a random moment. With the clock still,
+    // the window cannot end halfway through the test.
+    vi.useFakeTimers({toFake: ['Date']});
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
     const t = convexTest();
     const rootAdminId = await t.run(async (ctx) =>
       createRootAdmin(ctx, 'Rate Limit Admin', 'ratelimit@test.com'),
