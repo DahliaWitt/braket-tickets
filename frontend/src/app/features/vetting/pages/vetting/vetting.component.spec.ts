@@ -32,6 +32,11 @@ describe('VettingComponent', () => {
   let harness: VettingComponentHarness;
   let authServiceMock: unknown;
   let vettingAuthSettled: WritableSignal<boolean>;
+  let userSignal: WritableSignal<{
+    _id: string;
+    id: string;
+    email: string;
+  } | null>;
   let appsServiceMock: unknown;
   let communitiesServiceMock: unknown;
   let router: Router;
@@ -130,7 +135,7 @@ describe('VettingComponent', () => {
     emitExisting = undefined;
     emitExistingError = undefined;
 
-    const userSignal = signal({
+    userSignal = signal({
       _id: '123',
       id: '123',
       email: 'test@example.com',
@@ -140,6 +145,7 @@ describe('VettingComponent', () => {
     authServiceMock = {
       user: userSignal,
       currentUser: computed(() => userSignal()),
+      sessionUserId: computed(() => userSignal()?._id ?? null),
       authSettled: vettingAuthSettled,
     };
 
@@ -668,17 +674,41 @@ describe('VettingComponent', () => {
 
       fixture.destroy();
 
-      const draft = readStoredDraft('vetting-form-org-123');
+      const draft = readStoredDraft('vetting-form-123-org-123');
       expect(draft['referral']).toBe('Saved before route teardown');
       expect(draft['whyJoin']).toBe(
         'This draft should be persisted even if navigation happens immediately.',
       );
     });
 
+    it('stores drafts per account', async () => {
+      const author = userSignal();
+      const signIn = async (user: typeof author) => {
+        userSignal.set(user);
+        await fixture.whenStable();
+        await waitForVettingResource();
+      };
+      const answer = () =>
+        fixture.componentInstance.getField('referral')?.().value();
+      await harness.setReferral('Private answer');
+      window.dispatchEvent(new Event('beforeunload'));
+      // A draft under a key without an account.
+      sessionStorage.setItem(
+        'vetting-form-org-123',
+        JSON.stringify({referral: 'Unnamed answer', timestamp: Date.now()}),
+      );
+
+      await signIn({_id: '456', id: '456', email: 'other@example.com'});
+      expect(answer()).toBe('');
+
+      await signIn(author);
+      expect(answer()).toBe('Private answer');
+    });
+
     it('does not save a draft for an untouched form', () => {
       fixture.destroy();
 
-      expect(sessionStorage.getItem('vetting-form-org-123')).toBeNull();
+      expect(sessionStorage.getItem('vetting-form-123-org-123')).toBeNull();
     });
 
     it('saves a draft when only the code of conduct is checked', async () => {
@@ -687,7 +717,7 @@ describe('VettingComponent', () => {
 
       fixture.destroy();
 
-      const draft = readStoredDraft('vetting-form-org-123');
+      const draft = readStoredDraft('vetting-form-123-org-123');
       expect(draft['conduct']).toBe(true);
     });
 
@@ -716,7 +746,7 @@ describe('VettingComponent', () => {
         ],
       });
       sessionStorage.setItem(
-        'vetting-form-restore-community',
+        'vetting-form-123-restore-community',
         JSON.stringify({
           notACop: true,
           genres: ['Techno'],
@@ -769,7 +799,7 @@ describe('VettingComponent', () => {
         ],
       });
       sessionStorage.setItem(
-        'vetting-form-restore-community',
+        'vetting-form-123-restore-community',
         JSON.stringify({
           genres: ['Techno', 'Gabber'],
           night: 'Saturday',
@@ -797,9 +827,11 @@ describe('VettingComponent', () => {
       await fixture.whenStable();
       await waitForVettingResource();
 
-      const originalDraft = readStoredDraft('vetting-form-org-123');
+      const originalDraft = readStoredDraft('vetting-form-123-org-123');
       expect(originalDraft['referral']).toBe('Original community answer');
-      expect(sessionStorage.getItem('vetting-form-other-community')).toBeNull();
+      expect(
+        sessionStorage.getItem('vetting-form-123-other-community'),
+      ).toBeNull();
 
       fixture.componentRef.setInput('id', 'org-123');
       await fixture.whenStable();
@@ -807,7 +839,9 @@ describe('VettingComponent', () => {
 
       const restoredField = fixture.componentInstance.getField('referral');
       expect(restoredField?.().value()).toBe('Original community answer');
-      expect(sessionStorage.getItem('vetting-form-other-community')).toBeNull();
+      expect(
+        sessionStorage.getItem('vetting-form-123-other-community'),
+      ).toBeNull();
     });
   });
 
@@ -992,7 +1026,7 @@ describe('VettingComponent', () => {
 
     it('should not recreate the saved draft when the submitted form is torn down', async () => {
       sessionStorage.setItem(
-        'vetting-form-org-123',
+        'vetting-form-123-org-123',
         JSON.stringify({
           referral: 'Existing draft',
           conduct: true,
@@ -1004,7 +1038,7 @@ describe('VettingComponent', () => {
       await fixture.whenStable();
       fixture.destroy();
 
-      expect(sessionStorage.getItem('vetting-form-org-123')).toBeNull();
+      expect(sessionStorage.getItem('vetting-form-123-org-123')).toBeNull();
     });
 
     it('should set isSubmitting during submission', async () => {
