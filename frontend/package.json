@@ -21,7 +21,7 @@
     "lint:verbose": "npx tsx ../scripts/with-env.ts npx ng lint frontend --verbose --max-warnings=-1",
     "fix": "eslint --config eslint.config.mjs \"src/**/*.{ts,html}\" --fix",
     "deploy": "wrangler pages deploy dist/frontend/browser",
-    "analyze": "ng build --configuration=production --stats-json && npx vite-bundle-analyzer dist/frontend/browser/stats.json",
+    "analyze": "ng build --configuration=production --stats-json && echo 'Writing frontend/reports/bundle-analysis.html' && esbuild-visualizer --metadata dist/frontend/browser-stats.json --filename reports/bundle-analysis.html --title 'Braket Tickets bundle'",
     "bundle-size": "size-limit",
     "storybook": "ng run frontend:storybook",
     "build-storybook": "ng run frontend:build-storybook",
@@ -100,6 +100,7 @@
     "@vitest/coverage-v8": "catalog:",
     "backend": "workspace:*",
     "convex-helpers": "^0.1.139",
+    "esbuild-visualizer": "^0.7.0",
     "jsdom": "^31.0.0",
     "postcss": "^8.5.35",
     "remark-gfm": "^4.0.1",
@@ -110,7 +111,6 @@
     "tw-animate-css": "^1.5.0",
     "typescript": "npm:@typescript/typescript6@~6.0.2",
     "vite": "^8.4.2",
-    "vite-bundle-analyzer": "^1.3.9",
     "vitest": "catalog:",
     "wrangler": "^4.172.1"
   }
