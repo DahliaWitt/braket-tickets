@@ -5546,23 +5546,6 @@ export declare const internal: {
   };
   orders: {
     core: {
-      applyChargeRefunds: FunctionReference<
-        "mutation",
-        "internal",
-        {
-          orderId: Id<"ticket_orders">;
-          refunds: Array<{
-            alreadyApplied?: boolean;
-            amountCents: number;
-            connectedAccountNetCents?: number;
-            platformFeeCents?: number;
-            preferredTicketIds: Array<string>;
-            processorFeeCents?: number;
-            stripeRefundId: string;
-          }>;
-        },
-        null
-      >;
       applyExternalRefund: FunctionReference<
         "mutation",
         "internal",
@@ -5860,17 +5843,13 @@ export declare const internal: {
         },
         {
           completedAt?: number;
-          eventId?: Id<"events">;
           expiresAt: number;
           kind: "primary" | "resale";
           orderId: Id<"ticket_orders">;
           outcome: "completed" | "refund_required" | "already_refunded";
           refundRequestId?: Id<"refund_requests">;
-          refundedAmountCents?: number;
           releasedAt?: number;
           state: "open" | "completed" | "released";
-          stripeChargeId?: string;
-          stripePaymentIntentId?: string;
         }
       >;
       recordFinancialEvent: FunctionReference<
@@ -6040,7 +6019,6 @@ export declare const internal: {
             amountCents: number;
             connectedAccountNetCents?: number;
             failureReason?: string;
-            metadataTicketIds: Array<string>;
             platformFeeCents?: number;
             processorFeeCents?: number;
             requestId?: string;
@@ -6066,19 +6044,6 @@ export declare const internal: {
         "internal",
         { ticketId: Id<"tickets"> },
         Id<"ticket_orders"> | null
-      >;
-      getOrderFinancialInternal: FunctionReference<
-        "query",
-        "internal",
-        { orderId: Id<"ticket_orders"> },
-        {
-          capturedAmountCents: number;
-          eventId: Id<"events">;
-          orderId: Id<"ticket_orders">;
-          originalProcessorFeeCents: number;
-          processorFeeCents: number;
-          refundedAmountCents: number;
-        } | null
       >;
     };
   };

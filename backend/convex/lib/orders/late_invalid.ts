@@ -32,13 +32,11 @@ export async function markLateInvalidRefundedState(
   ctx: MutationCtx,
   args: {
     orderId: Id<'ticket_orders'>;
-    stripeRefundId?: string;
-    stripeEventId?: string;
+    stripeRefundId: string;
     refundedAmountCents: number;
     processorFeeCents?: number;
     platformFeeCents?: number;
     connectedAccountNetCents?: number;
-    now?: number;
   },
 ): Promise<void> {
   const order = await ctx.db.get('ticket_orders', args.orderId);
@@ -46,7 +44,7 @@ export async function markLateInvalidRefundedState(
     return;
   }
 
-  // Idempotent via stripeRefundId (or stripeEventId) dedupe in appendFinancialEvent.
+  // Idempotent via stripeRefundId dedupe in appendFinancialEvent.
   await appendFinancialEvent(ctx.db, {
     orderId: order._id,
     eventId: order.eventId,
@@ -55,11 +53,9 @@ export async function markLateInvalidRefundedState(
     stripePaymentIntentId: order.stripePaymentIntentId,
     stripeChargeId: order.stripeChargeId,
     stripeRefundId: args.stripeRefundId,
-    stripeEventId: args.stripeEventId,
     processorFeeCents: args.processorFeeCents,
     platformFeeCents: args.platformFeeCents,
     connectedAccountNetCents: args.connectedAccountNetCents,
-    occurredAt: args.now,
   });
 
   await settleCheckoutSessionState(ctx, order);
@@ -84,9 +80,6 @@ export async function prepareLateInvalidRefundState(
   /** False once Stripe has accepted or refused the refund. */
   refundNeedsSubmitting: boolean;
   refundRequestId?: Id<'refund_requests'>;
-  refundedAmountCents: number;
-  stripePaymentIntentId?: string;
-  stripeChargeId?: string;
 }> {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) {
@@ -176,9 +169,5 @@ export async function prepareLateInvalidRefundState(
     order: updatedOrder,
     refundNeedsSubmitting,
     refundRequestId,
-    refundedAmountCents: order.amountCents,
-    stripePaymentIntentId:
-      args.stripePaymentIntentId ?? updatedOrder.stripePaymentIntentId,
-    stripeChargeId: args.stripeChargeId ?? updatedOrder.stripeChargeId,
   };
 }
