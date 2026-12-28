@@ -23,7 +23,6 @@ import {
   internalUserValidator,
   userApplicationPageValidator,
   userApplicationSearchResultValidator,
-  userProfileValidator,
 } from '../lib/users/validators';
 import {
   resolveNonRootOrganizerScope,
@@ -95,47 +94,6 @@ export const current = query({
       isRootAdmin: rootAdmin,
       communityAdminOrganizerIds,
       id: user._id, // Compatibility with frontend expecting .id
-    };
-  },
-});
-
-/**
- * Retrieves a user by ID with privacy controls.
- *
- * - If the requester is the user themselves or an admin, returns the full user object.
- * - If the requester is a third party, returns a filtered "Public Profile" object
- *   containing only non-sensitive fields (name, image).
- * - Throws if unauthenticated; returns null if user is not found.
- *
- * @param id - The ID of the user to fetch.
- */
-export const get = query({
-  args: {id: v.id('users')},
-  returns: v.nullable(userProfileValidator),
-  handler: async (ctx, args) => {
-    const requester = await requireUser(ctx);
-
-    const user = await ctx.db.get('users', args.id);
-    if (!user) return null;
-
-    const safeUser = stripSensitiveUserFields(user);
-
-    if (user._id === requester._id) {
-      return safeUser;
-    }
-
-    // Check if requester is root admin (only root admins get full profile access)
-    if (await isPlatformAdmin(ctx, requester._id)) {
-      return safeUser;
-    }
-
-    // Public Profile Filtering
-    return {
-      _id: user._id,
-      _creationTime: user._creationTime,
-      name: user.name,
-      image: user.image,
-      // Explicitly exclude sensitive fields like email and roles.
     };
   },
 });

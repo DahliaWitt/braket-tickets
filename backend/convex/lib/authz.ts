@@ -613,14 +613,6 @@ export async function listCommunityScannerIds(
   return userIds.map((userId) => userId as Id<'users'>);
 }
 
-export async function getCommunityMembers(
-  ctx: AuthzCtx,
-  organizerId: Id<'organizers'>,
-): Promise<Doc<'users'>[]> {
-  const memberIds = await listOrganizerMembers(ctx, organizerId);
-  return pruneNull(await getAll(ctx.db, 'users', memberIds as Id<'users'>[]));
-}
-
 export async function listUserOrganizerIdsByRoles(
   ctx: AuthzCtx,
   userId: Id<'users'>,

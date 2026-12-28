@@ -3917,25 +3917,6 @@ export declare const api: {
         { email: string; organizerId: Id<"organizers"> },
         { _id: Id<"users">; email?: string } | null
       >;
-      get: FunctionReference<
-        "query",
-        "public",
-        { id: Id<"users"> },
-        {
-          _creationTime: number;
-          _id: Id<"users">;
-          authEmailVerified?: boolean;
-          betterAuthUserId?: string;
-          email?: string;
-          emailVerificationTime?: number;
-          globalMarketingOptOut?: boolean;
-          image?: string;
-          name?: string;
-          pendingEmail?: string;
-          socialSignupCompletionRequired?: boolean;
-          termsAcceptedAt?: number;
-        } | null
-      >;
       getConnectedAccounts: FunctionReference<
         "action",
         "public",

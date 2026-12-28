@@ -58,19 +58,26 @@ async function seedTrustLink(
 }
 
 describe('Users and direct community member listing', () => {
-  it('rejects unauthenticated user lookup', async () => {
+  it('listWithApplications denies non-admins access to the member directory', async () => {
     const t = convexTest();
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Non-admin',
+      email: 'non-admin@example.com',
+    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Private Community',
+      },
+    );
 
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Lookup User',
-      email: 'lookup@example.com',
-    })) as Id<'users'>;
-
+    const asUser = t.withIdentity({subject: userId});
     await expect(
-      t.query(api.users.profile.get, {
-        id: userId,
+      asUser.query(api.users.profile.listWithApplications, {
+        organizerId,
+        paginationOpts: {numItems: 10, cursor: null},
       }),
-    ).rejects.toThrow('Unauthenticated');
+    ).rejects.toThrow('Unauthorized');
   });
 
   it('findByExactEmailForAdmin resolves existing non-member users for community team management', async () => {
@@ -964,64 +971,6 @@ describe('Users and direct community member listing', () => {
 
     const asUser = t.withIdentity({subject: userId});
     const result = await asUser.query(api.users.profile.current, {});
-
-    expect(result).not.toBeNull();
-    expect(
-      (result as Record<string, unknown>).emailChangeToken,
-    ).toBeUndefined();
-    expect(
-      (result as Record<string, unknown>).emailChangeTokenExpiry,
-    ).toBeUndefined();
-  });
-
-  it('get does not expose emailChangeToken (self)', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(
-      api.testing.users.seedUserWithLegacyEmailChange,
-      {
-        name: 'Token User Self',
-        email: 'token-self@example.com',
-        emailChangeToken: 'secret-self-token',
-        emailChangeTokenExpiry: Date.now() + 3600000,
-      },
-    );
-
-    const asUser = t.withIdentity({subject: userId});
-    const result = await asUser.query(api.users.profile.get, {id: userId});
-
-    expect(result).not.toBeNull();
-    expect(
-      (result as Record<string, unknown>).emailChangeToken,
-    ).toBeUndefined();
-    expect(
-      (result as Record<string, unknown>).emailChangeTokenExpiry,
-    ).toBeUndefined();
-  });
-
-  it('get does not expose emailChangeToken (admin viewing other user)', async () => {
-    const t = convexTest();
-
-    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Admin',
-      email: 'admin2@example.com',
-    })) as Id<'users'>;
-    await seedRootAdmin(t, adminId);
-
-    const targetUserId = await t.mutation(
-      api.testing.users.seedUserWithLegacyEmailChange,
-      {
-        name: 'Target User',
-        email: 'target@example.com',
-        emailChangeToken: 'secret-admin-view-token',
-        emailChangeTokenExpiry: Date.now() + 3600000,
-      },
-    );
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const result = await asAdmin.query(api.users.profile.get, {
-      id: targetUserId,
-    });
 
     expect(result).not.toBeNull();
     expect(

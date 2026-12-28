@@ -207,6 +207,8 @@ Expected UI states:
 
 ## Inspect community member listing and search
 
+The public profile API no longer looks up users by ID. To check membership, open the Members tab as an admin of the community. It uses `api.users.profile.listWithApplications`, which checks access before reading community membership.
+
 `api.users.profile.listWithApplications` and `api.users.profile.searchMembers` read community membership directly from authz via scoped cursor pagination (`backend/convex/lib/users/community_members.ts`). There is no separate `organizer_user_directory` projection or background rebuild queue, so membership and trust-link changes take effect immediately on read.
 
 Expected behavior:
