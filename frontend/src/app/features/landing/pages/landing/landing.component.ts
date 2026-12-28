@@ -185,7 +185,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
                     </p>
                     @if (event.description) {
                       <p
-                        class="line-clamp-2 max-w-prose text-sm leading-relaxed text-muted-foreground"
+                        class="line-clamp-2 max-w-prose font-sans text-sm leading-relaxed text-muted-foreground"
                       >
                         {{ event.description }}
                       </p>

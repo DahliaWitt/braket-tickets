@@ -98,7 +98,7 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
         <span
           data-slot="tier-option-description"
           [attr.data-testid]="testIdPrefix() + '-description'"
-          class="mt-1 block text-2xs tracking-wider wrap-break-word text-muted-foreground lowercase"
+          class="mt-1 block font-sans text-2xs wrap-break-word text-muted-foreground"
           >{{ tier().description }}</span
         >
       }
