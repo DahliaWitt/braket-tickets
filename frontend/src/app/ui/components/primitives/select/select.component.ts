@@ -11,9 +11,9 @@ import {
   Component,
   computed,
   input,
+  linkedSignal,
   model,
   output,
-  signal,
   viewChild,
 } from '@angular/core';
 import type {FormValueControl} from '@angular/forms/signals';
@@ -149,7 +149,11 @@ export class ZardSelectComponent implements FormValueControl<string> {
   readonly touched = input(false, {transform: booleanAttribute});
   readonly touch = output<void>();
 
-  protected readonly expanded = signal(false);
+  /** Closes when `disabled` changes: Firefox fires no focusout to close it. */
+  protected readonly expanded = linkedSignal({
+    source: this.disabled,
+    computation: () => false,
+  });
   private readonly selectedOption = computed(() =>
     this.zOptions().find((o) => o.value === this.value()),
   );

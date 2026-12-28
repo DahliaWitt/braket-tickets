@@ -76,7 +76,9 @@ describe('ZardSelectComponent with Signal Forms', () => {
     await select.open();
     host.locked.set(true);
     expect(await select.isDisabled()).toBe(true);
-    await select.selectOption('Community');
-    expect(host.model().tier).toBe('regular');
+    expect(await select.isOpen()).toBe(false);
+    host.locked.set(false);
+    expect(await select.isDisabled()).toBe(false);
+    expect(await select.isOpen()).toBe(false);
   });
 });
