@@ -22,6 +22,7 @@ import {toast} from 'ngx-sonner';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
 import {AuthService} from '@/core/services/auth.service';
+import {isConvexId} from '@/core/utils/convex-id';
 import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {
   injectMutation,
@@ -56,6 +57,7 @@ import {AdminApplicationsTableComponent} from '@/features/admin/components/appli
 import {AdminMembersTableComponent} from '@/features/admin/components/members-table/members-table.component';
 import {AdminEventsTableComponent} from '@/features/admin/components/events-table/events-table.component';
 import {CommunityAdminSettingsComponent} from '../community-admin-settings/community-admin-settings.component';
+import {parseStripeOnboardingQuery} from '../community-admin-settings/community-admin-settings.helpers';
 import {AdminOverrideBannerComponent} from '../../components/admin-override-banner/admin-override-banner.component';
 import {AuditLogTableComponent} from '@/features/admin/components/audit-log-table/audit-log-table.component';
 import {SharedVettingTableComponent} from '../../components/shared-vetting-table/shared-vetting-table.component';
@@ -112,6 +114,17 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
   });
+  private readonly pinnedCommunityId = computed(() => {
+    const params = this.queryParamMap();
+    // Stripe embeds the organizer ID in ?community=, even when a slug matches it.
+    const community = params.get('community');
+    return (
+      params.get('communityId') ??
+      (parseStripeOnboardingQuery(params) && isConvexId(community)
+        ? community
+        : null)
+    );
+  });
   private readonly pinnedCommunity = computed(() => {
     const params = this.queryParamMap();
     return params.get('community') ?? params.get('organizerId');
@@ -128,6 +141,8 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   );
   private readonly lastHandledCommunityParam = signal<string | null>(null);
   private readonly activeParamQuerySlug = signal<string | null>(null);
+  private readonly activeParamQueryId = signal<Id<'organizers'> | null>(null);
+  private readonly invalidCommunityIdParam = signal<string | null>(null);
   private readonly resolvedParamId = signal<Id<'organizers'> | null>(null);
   private readonly resolvedParamSlug = signal<{
     id: Id<'organizers'>;
@@ -162,12 +177,46 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     },
   );
 
+  /**
+   * Exact-ID lookup for `?communityId=` (used by legacy `/admin/communities/:id/edit`
+   * redirects) so another community's slug cannot hijack an organizer ID.
+   */
+  private readonly communityByIdLookupQuery = injectQuery(
+    api.communities.profile.getAdmin,
+    () => {
+      const id = this.activeParamQueryId();
+      return id && this.convexAuthReady() ? {id} : skipToken;
+    },
+    {
+      onSuccess: (community) => {
+        if (!community) return;
+        this.resolvedParamId.set(community._id);
+        this.communityCtx.selectCommunity(community._id);
+        this.activeParamQueryId.set(null);
+      },
+      onError: (error) => {
+        logger.error('Failed to resolve ?communityId', error);
+      },
+    },
+  );
+
   private readonly lookupError = computed(
     () =>
-      this.activeParamQuerySlug() !== null &&
-      this.communityLookupQuery.status() === 'error',
+      (this.activeParamQuerySlug() !== null &&
+        this.communityLookupQuery.status() === 'error') ||
+      (this.activeParamQueryId() !== null &&
+        this.communityByIdLookupQuery.status() === 'error'),
   );
   private readonly lookupFailedSlug = computed(() => {
+    const invalidId = this.invalidCommunityIdParam();
+    if (invalidId !== null) return invalidId;
+    const id = this.activeParamQueryId();
+    if (id !== null) {
+      return this.communityByIdLookupQuery.status() === 'success' &&
+        this.communityByIdLookupQuery.data() === null
+        ? id
+        : null;
+    }
     const slug = this.activeParamQuerySlug();
     if (slug === null) return null;
     if (this.communityLookupQuery.status() !== 'success') return null;
@@ -175,7 +224,8 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   });
   readonly isResolvingCommunityParam = computed(
     () =>
-      this.activeParamQuerySlug() !== null &&
+      (this.activeParamQuerySlug() !== null ||
+        this.activeParamQueryId() !== null) &&
       !this.lookupError() &&
       this.lookupFailedSlug() === null,
   );
@@ -273,12 +323,20 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       this.hasLoadError() ||
       !this.communityCtx.isLoaded()
     ) {
+      const communityId = this.pinnedCommunityId();
+      if (communityId) return {communityId};
       const community = this.pinnedCommunity();
       return community ? {community} : null;
     }
     const unresolved = this.unresolvedCommunitySlug();
-    if (unresolved) return {community: unresolved};
+    if (unresolved) {
+      return this.pinnedCommunityId()
+        ? {communityId: unresolved}
+        : {community: unresolved};
+    }
     if (this.isResolvingCommunityParam()) {
+      const pendingId = this.activeParamQueryId();
+      if (pendingId) return {communityId: pendingId};
       const pending = this.lastHandledCommunityParam();
       return pending ? {community: pending} : null;
     }
@@ -296,7 +354,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     const failed = this.lookupFailedSlug();
     if (failed !== null) return failed;
 
-    const param = this.lastHandledCommunityParam();
+    const param = this.pinnedCommunityId() ?? this.pinnedCommunity();
     const resolvedId = this.resolvedParamId();
     if (
       param !== null &&
@@ -320,22 +378,42 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     effect(() => {
       const qp = this.queryParamMap();
       const legacyOrgId = qp.get('organizerId');
+      const communityIdParam = this.pinnedCommunityId();
       const communityParam = this.pinnedCommunity();
+      const effectiveKey = communityIdParam
+        ? `id:${communityIdParam}`
+        : communityParam;
 
       // Invalidate in-flight lookups on auth loss. The next confirmation
       // resolves only the current URL, even if the parameter stayed the same.
-      if (!this.convexAuthReady() || !communityParam) {
+      if (!this.convexAuthReady() || !effectiveKey) {
         this.lastHandledCommunityParam.set(null);
         this.activeParamQuerySlug.set(null);
+        this.activeParamQueryId.set(null);
+        this.invalidCommunityIdParam.set(null);
         this.resolvedParamId.set(null);
         this.resolvedParamSlug.set(null);
         return;
       }
-      if (untracked(() => this.lastHandledCommunityParam()) === communityParam)
+      if (untracked(() => this.lastHandledCommunityParam()) === effectiveKey)
         return;
-      this.lastHandledCommunityParam.set(communityParam);
+      this.lastHandledCommunityParam.set(effectiveKey);
       this.resolvedParamId.set(null);
       this.resolvedParamSlug.set(null);
+      this.invalidCommunityIdParam.set(null);
+
+      if (communityIdParam) {
+        this.activeParamQuerySlug.set(null);
+        if (!isConvexId(communityIdParam)) {
+          this.activeParamQueryId.set(null);
+          this.invalidCommunityIdParam.set(communityIdParam);
+          return;
+        }
+        this.activeParamQueryId.set(communityIdParam as Id<'organizers'>);
+        return;
+      }
+
+      this.activeParamQueryId.set(null);
 
       if (legacyOrgId && !qp.get('community')) {
         afterNextRender(
@@ -489,6 +567,9 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     if (this.activeParamQuerySlug() !== null && this.lookupError()) {
       this.communityLookupQuery.refetch();
     }
+    if (this.activeParamQueryId() !== null && this.lookupError()) {
+      this.communityByIdLookupQuery.refetch();
+    }
   }
 
   isDirty(): boolean {
@@ -515,11 +596,13 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
 
   pickCommunity(id: Id<'organizers'>): void {
     this.activeParamQuerySlug.set(null);
+    this.activeParamQueryId.set(null);
+    this.invalidCommunityIdParam.set(null);
     this.resolvedParamId.set(null);
     this.communityCtx.selectCommunity(id);
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {community: null},
+      queryParams: {community: null, communityId: null},
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });

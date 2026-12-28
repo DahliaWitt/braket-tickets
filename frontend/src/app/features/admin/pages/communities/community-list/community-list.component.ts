@@ -172,11 +172,10 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
                         Manage
                       </a>
                       <a
-                        [routerLink]="[
-                          '/admin/communities',
-                          community._id,
-                          'edit',
-                        ]"
+                        [routerLink]="['/community-admin/settings']"
+                        [queryParams]="{
+                          community: community.slug ?? community._id,
+                        }"
                         z-button
                         zType="outline"
                         zSize="sm"
@@ -293,7 +292,8 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
                     Manage
                   </a>
                   <a
-                    [routerLink]="['/admin/communities', community._id, 'edit']"
+                    [routerLink]="['/community-admin/settings']"
+                    [queryParams]="{community: community.slug ?? community._id}"
                     z-button
                     zType="outline"
                     class="flex-1 font-mono text-2xs tracking-widest uppercase"
