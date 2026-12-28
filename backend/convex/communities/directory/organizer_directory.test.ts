@@ -2,6 +2,7 @@ import {convexTest} from '../../setup.testing';
 import {describe, expect, it} from 'vitest';
 import {api} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
+import {auditLog} from '../../lib/audit_log';
 import {addMember, addTrustLink} from '../../lib/authz';
 import {insertSeedApplicationsOnly} from '../../testing/applications';
 import {insertSeedOrganizer} from '../../testing/communities';
@@ -415,14 +416,10 @@ describe('Users and direct community member listing', () => {
       organizerApplications.some((entry) => entry.organizerId === organizerId),
     ).toBe(true);
 
-    const logs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
+    const logs = await t.run(async (ctx) => auditLog.list(ctx, organizerId));
     expect(logs.length).toBe(1);
-    expect(logs[0].adminId).toBe(adminId);
-    expect(logs[0].action).toBe('user.revoke');
-    expect(logs[0].source).toBe('admin-ui');
-    expect(logs[0].organizerId).toBe(organizerId);
+    expect(logs[0].actorRef).toBe(adminId);
+    expect(logs[0].type).toBe('user.revoke');
   });
 
   it('inserts a revoked row when the latest organizer application is no longer approved', async () => {

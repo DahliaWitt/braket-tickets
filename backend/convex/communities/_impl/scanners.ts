@@ -13,7 +13,7 @@ import {
   requireManageCommunity,
 } from '../../lib/access';
 import {rateLimiter} from '../../lib/rate_limits';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {auditUserName, recordAuditLog} from '../../lib/audit_log';
 import {mapEventsWithPosterUrls} from '../../lib/events/read_models';
 import {
   buildCommunityUserRows,
@@ -56,15 +56,12 @@ export async function grantCommunityScanner(
     actorId: callerId,
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: callerId,
-      action: 'community_scanner.grant',
-      organizerId: args.organizerId,
-      targetUserId: args.userId,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: args.organizerId,
+    actorId: callerId,
+    type: 'community_scanner.grant',
+    summary: `Made ${await auditUserName(ctx, args.userId)} door staff`,
+  });
 
   return null;
 }
@@ -96,15 +93,12 @@ export async function revokeCommunityScanner(
     actorId: callerId,
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: callerId,
-      action: 'community_scanner.revoke',
-      organizerId: args.organizerId,
-      targetUserId: args.userId,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: args.organizerId,
+    actorId: callerId,
+    type: 'community_scanner.revoke',
+    summary: `Removed ${await auditUserName(ctx, args.userId)} from door staff`,
+  });
 
   return null;
 }

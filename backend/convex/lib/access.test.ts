@@ -31,7 +31,7 @@ import {
   requireEditEvent,
   requireManageCommunity,
   requirePlatformAdmin,
-  resolveCheckInAccess,
+  canScanEventForCheckIn,
 } from './access';
 
 // ---------------------------------------------------------------------------
@@ -864,11 +864,11 @@ describe('granular event permissions', () => {
 });
 
 // ---------------------------------------------------------------------------
-// resolveCheckInAccess (single-hop check-in authorization)
+// canScanEventForCheckIn (single-hop check-in authorization)
 // ---------------------------------------------------------------------------
 
-describe('resolveCheckInAccess', () => {
-  it('grants canScan and isEditor to root_admin across published, draft, and cancelled events', async () => {
+describe('canScanEventForCheckIn', () => {
+  it('grants scan access to root_admin across published, draft, and cancelled events', async () => {
     const t = convexTest();
     const userId = await createUser(t, 'Root');
     const orgId = await createOrganizer(t, 'Org');
@@ -878,12 +878,12 @@ describe('resolveCheckInAccess', () => {
       const eventId = await createEvent(t, orgId, {status});
       const event = await loadEvent(t, eventId);
       expect(
-        await t.run((ctx) => resolveCheckInAccess(ctx, userId, event)),
-      ).toEqual({canScan: true, isEditor: true});
+        await t.run((ctx) => canScanEventForCheckIn(ctx, userId, event)),
+      ).toBe(true);
     }
   });
 
-  it('grants canScan and isEditor to community_admin across event statuses, scoped to their community', async () => {
+  it('grants scan access to community_admin across event statuses, scoped to their community', async () => {
     const t = convexTest();
     const userId = await createUser(t, 'Admin');
     const orgId = await createOrganizer(t, 'Org');
@@ -894,8 +894,8 @@ describe('resolveCheckInAccess', () => {
       const eventId = await createEvent(t, orgId, {status});
       const event = await loadEvent(t, eventId);
       expect(
-        await t.run((ctx) => resolveCheckInAccess(ctx, userId, event)),
-      ).toEqual({canScan: true, isEditor: true});
+        await t.run((ctx) => canScanEventForCheckIn(ctx, userId, event)),
+      ).toBe(true);
     }
 
     const otherEventId = await createEvent(t, otherOrgId, {
@@ -903,8 +903,8 @@ describe('resolveCheckInAccess', () => {
     });
     const otherEvent = await loadEvent(t, otherEventId);
     expect(
-      await t.run((ctx) => resolveCheckInAccess(ctx, userId, otherEvent)),
-    ).toEqual({canScan: false, isEditor: false});
+      await t.run((ctx) => canScanEventForCheckIn(ctx, userId, otherEvent)),
+    ).toBe(false);
   });
 
   it('enforces published-only lifecycle gate for community_scanner and denies members', async () => {
@@ -930,20 +930,22 @@ describe('resolveCheckInAccess', () => {
 
     expect(
       await t.run((ctx) =>
-        resolveCheckInAccess(ctx, scannerId, publishedEvent),
+        canScanEventForCheckIn(ctx, scannerId, publishedEvent),
       ),
-    ).toEqual({canScan: true, isEditor: false});
+    ).toBe(true);
     expect(
-      await t.run((ctx) => resolveCheckInAccess(ctx, scannerId, draftEvent)),
-    ).toEqual({canScan: false, isEditor: false});
+      await t.run((ctx) => canScanEventForCheckIn(ctx, scannerId, draftEvent)),
+    ).toBe(false);
     expect(
       await t.run((ctx) =>
-        resolveCheckInAccess(ctx, scannerId, cancelledEvent),
+        canScanEventForCheckIn(ctx, scannerId, cancelledEvent),
       ),
-    ).toEqual({canScan: false, isEditor: false});
+    ).toBe(false);
     expect(
-      await t.run((ctx) => resolveCheckInAccess(ctx, memberId, publishedEvent)),
-    ).toEqual({canScan: false, isEditor: false});
+      await t.run((ctx) =>
+        canScanEventForCheckIn(ctx, memberId, publishedEvent),
+      ),
+    ).toBe(false);
   });
 
   it('blocks a scanner with a scoped event:scan deny', async () => {
@@ -963,11 +965,11 @@ describe('resolveCheckInAccess', () => {
     });
 
     expect(
-      await t.run((ctx) => resolveCheckInAccess(ctx, scannerId, event)),
-    ).toEqual({canScan: false, isEditor: false});
+      await t.run((ctx) => canScanEventForCheckIn(ctx, scannerId, event)),
+    ).toBe(false);
   });
 
-  it('keeps scan access but not editor access for an admin with a scoped event:edit deny', async () => {
+  it('keeps scan access for an admin with a scoped event:edit deny', async () => {
     const t = convexTest();
     const orgId = await createOrganizer(t, 'Org');
     const event = await loadEvent(
@@ -984,8 +986,8 @@ describe('resolveCheckInAccess', () => {
     });
 
     expect(
-      await t.run((ctx) => resolveCheckInAccess(ctx, adminId, event)),
-    ).toEqual({canScan: true, isEditor: false});
+      await t.run((ctx) => canScanEventForCheckIn(ctx, adminId, event)),
+    ).toBe(true);
   });
 
   it('lets a global event:* deny override scoped community_admin grants', async () => {
@@ -1002,8 +1004,8 @@ describe('resolveCheckInAccess', () => {
     });
 
     expect(
-      await t.run((ctx) => resolveCheckInAccess(ctx, adminId, event)),
-    ).toEqual({canScan: false, isEditor: false});
+      await t.run((ctx) => canScanEventForCheckIn(ctx, adminId, event)),
+    ).toBe(false);
   });
 
   it('honors a scoped event:* grant on a draft event', async () => {
@@ -1022,11 +1024,11 @@ describe('resolveCheckInAccess', () => {
     });
 
     expect(
-      await t.run((ctx) => resolveCheckInAccess(ctx, userId, event)),
-    ).toEqual({canScan: true, isEditor: true});
+      await t.run((ctx) => canScanEventForCheckIn(ctx, userId, event)),
+    ).toBe(true);
   });
 
-  it('falls back to canScanEvent/canEditEvent when a permission slice hits the 1000-row cap', async () => {
+  it('falls back to canScanEvent when a permission slice hits the 1000-row cap', async () => {
     const t = convexTest();
     const scannerId = await createUser(t, 'Capped Scanner');
     const orgId = await createOrganizer(t, 'Org');
@@ -1049,8 +1051,8 @@ describe('resolveCheckInAccess', () => {
     }));
 
     const withCappedPermissionSlice = (
-      ctx: Parameters<typeof resolveCheckInAccess>[0],
-    ): Parameters<typeof resolveCheckInAccess>[0] => ({
+      ctx: Parameters<typeof canScanEventForCheckIn>[0],
+    ): Parameters<typeof canScanEventForCheckIn>[0] => ({
       ...ctx,
       runQuery: ((
         query: Parameters<typeof ctx.runQuery>[0],
@@ -1072,22 +1074,22 @@ describe('resolveCheckInAccess', () => {
 
     expect(
       await t.run((ctx) =>
-        resolveCheckInAccess(
+        canScanEventForCheckIn(
           withCappedPermissionSlice(ctx),
           scannerId,
           publishedEvent,
         ),
       ),
-    ).toEqual({canScan: true, isEditor: false});
+    ).toBe(true);
     expect(
       await t.run((ctx) =>
-        resolveCheckInAccess(
+        canScanEventForCheckIn(
           withCappedPermissionSlice(ctx),
           scannerId,
           draftEvent,
         ),
       ),
-    ).toEqual({canScan: false, isEditor: false});
+    ).toBe(false);
   });
 });
 

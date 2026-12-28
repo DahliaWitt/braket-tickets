@@ -2,6 +2,7 @@ import {convexTest} from '../../setup.testing';
 import {describe, it, expect} from 'vitest';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
+import {auditLog} from '../../lib/audit_log';
 import {insertSeedTicket} from '../../testing/tickets';
 import {insertSeedUsers} from '../../testing/users';
 
@@ -301,5 +302,18 @@ describe('checkInStats on getManagementSummary', () => {
     expect(checkInSummary.rate).toBe(0);
     expect(postMortem.totalCheckedIn).toBe(0);
     expect(recentCheckIns).toEqual([]);
+
+    const event = await t.run((ctx) =>
+      ctx.db.get('events', eventId as Id<'events'>),
+    );
+    const entries = await t.run((ctx) =>
+      auditLog.list(ctx, event!.organizerId),
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        type: 'payment.force-refund-all',
+        actorRef: adminId,
+      }),
+    );
   });
 });

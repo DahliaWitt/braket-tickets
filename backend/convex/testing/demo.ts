@@ -6,8 +6,8 @@ import {
   grantCommunityAdminMembership,
   grantCommunityScannerRole,
 } from '../lib/authz';
+import {recordAuditLog} from '../lib/audit_log';
 import {recordImageUpload} from '../lib/images';
-import {ADMIN_AUDIT_ACTIONS} from '../lib/admin_audit_actions';
 import {seedDemoDataValidator, testingMutation} from './wrappers';
 import {
   addSeedMembership,
@@ -26,7 +26,6 @@ import {
 import {insertSeedResaleListing, insertSeedResaleNotification} from './resale';
 import {
   insertSeedAdminInvite,
-  insertSeedAuditLog,
   upsertSeedAdminNotificationPreference,
 } from './admin';
 import {connectedAccountStatusValidator} from '../lib/validators/stripe_connect';
@@ -764,7 +763,7 @@ export async function insertSeedDemoData(
     },
   });
 
-  const nomiLot45ApplicationId = await insertSeedApplication(ctx, {
+  await insertSeedApplication(ctx, {
     userId: nomiId,
     organizerId: lot45Id,
     status: 'approved',
@@ -929,45 +928,20 @@ export async function insertSeedDemoData(
     cancelledAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
   });
 
-  // ── 12. Admin audit log entries ──
-  await insertSeedAuditLog(ctx, {
-    adminId: kimId,
-    action: ADMIN_AUDIT_ACTIONS.EVENT_UPDATE,
+  // ── 12. Audit log entries ──
+  await recordAuditLog(ctx, {
     organizerId: lot45Id,
+    actorId: kimId,
+    type: 'event.update',
+    summary: 'Updated event "Concrete & Wax"',
     eventId: concreteWaxId,
-    source: 'community_admin_panel',
   });
 
-  await insertSeedAuditLog(ctx, {
-    adminId: nomiId,
-    action: ADMIN_AUDIT_ACTIONS.APPLICATION_REVIEW,
+  await recordAuditLog(ctx, {
     organizerId: lot45Id,
-    applicationId: nomiLot45ApplicationId,
-    source: 'community_admin_panel',
-  });
-
-  await insertSeedAuditLog(ctx, {
-    adminId: cooperId,
-    action: ADMIN_AUDIT_ACTIONS.TICKET_CHECK_IN,
-    organizerId: lot45Id,
-    eventId: lowFrequencyId,
-    source: 'scanner',
-  });
-
-  await insertSeedAuditLog(ctx, {
-    adminId: kimId,
-    action: ADMIN_AUDIT_ACTIONS.MAGIC_LINK_REDEMPTION,
-    organizerId: lot45Id,
-    magicLinkId: friendsLink,
-    source: 'magic_link',
-  });
-
-  await insertSeedAuditLog(ctx, {
-    adminId: cooperId,
-    action: ADMIN_AUDIT_ACTIONS.COMMUNITY_ADMIN_GRANT,
-    organizerId: lot45Id,
-    reason: 'Granted community_admin to Nomi for Anfangszeit',
-    source: 'root_admin_panel',
+    actorId: cooperId,
+    type: 'community_admin.grant',
+    summary: 'Made Nomi an admin',
   });
 
   // ── 13. Admin invites ──

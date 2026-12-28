@@ -15,13 +15,6 @@ crons.interval(
 );
 
 crons.interval(
-  'cleanup old admin audit logs',
-  {hours: 24},
-  internal.communities.management.audit.cleanupOldAuditLogs,
-  {},
-);
-
-crons.interval(
   'cleanup stale resale listings',
   {minutes: 30},
   internal.resale.listings.cleanupStaleResaleListings,
