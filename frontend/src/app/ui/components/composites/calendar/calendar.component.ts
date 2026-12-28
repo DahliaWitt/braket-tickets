@@ -76,9 +76,11 @@ const MONTHS = [
             (zSelectionChange)="showMonth(year(), +$event)"
           >
             @for (name of months; track name) {
-              <z-select-item [zValue]="$index.toString()">{{
-                name
-              }}</z-select-item>
+              <z-select-item
+                [zValue]="$index.toString()"
+                [zDisabled]="!canShowMonth($index)"
+                >{{ name }}</z-select-item
+              >
             }
           </z-select>
           <z-select
