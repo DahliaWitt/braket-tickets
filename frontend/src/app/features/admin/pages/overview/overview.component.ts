@@ -123,7 +123,7 @@ export class AdminOverviewComponent {
           name: 'communities',
           count: figures.communities,
           note: week
-            ? 'opened that week'
+            ? 'created that week'
             : `${draftCommunities.toLocaleString()} still in draft`,
         },
       ],
