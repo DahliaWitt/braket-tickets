@@ -58,7 +58,5 @@ export async function getTicketRefundBlocker(
   if (isUsedTicketStatus(ticket.status))
     return 'Used tickets require force refund';
   if (!isValidTicketStatus(ticket.status)) return 'Ticket cannot be refunded';
-  if (await hasPendingResaleListing(ctx, ticket._id))
-    return 'Ticket has a resale checkout in progress';
   return null;
 }

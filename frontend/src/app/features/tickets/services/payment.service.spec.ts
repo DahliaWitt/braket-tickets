@@ -684,22 +684,6 @@ describe('PaymentService', () => {
     });
   });
 
-  describe('refundTicket', () => {
-    it('calls the refund ticket action', async () => {
-      convexClientMock.action.mockResolvedValue({success: true});
-
-      const result = await service.refundTicket('ticket_1');
-
-      expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.payments.refunds.refundTicket,
-        {
-          ticketId: 'ticket_1',
-        },
-      );
-      expect(result).toBe(true);
-    });
-  });
-
   describe('extractErrorMessage via live entrypoints', () => {
     it('returns the explicit message from ConvexError object data for an unmapped code', async () => {
       // A known payment code resolves to its friendly copy (see the

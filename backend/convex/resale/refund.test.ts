@@ -132,6 +132,7 @@ async function seedPaidOrder(
         {
           stripeRefundId: 're_ticket_share_payout',
           status: 'succeeded',
+          createdAtSeconds: Math.floor(Date.now() / 1000),
           amountCents: request.amountCents,
           requestId: request._id,
         },
@@ -363,6 +364,7 @@ describe('resale seller refunds', () => {
           {
             stripeRefundId: 're_net_1',
             status: 'succeeded',
+            createdAtSeconds: Math.floor(Date.now() / 1000),
             amountCents: 2_395,
             requestId: request._id,
             processorFeeCents: 30,

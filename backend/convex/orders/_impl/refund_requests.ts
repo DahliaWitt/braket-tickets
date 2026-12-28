@@ -54,10 +54,7 @@ import {
   isRefundedTicketStatus,
   isValidTicketStatus,
 } from '../../lib/validators/ticketing';
-import {
-  applyChargeRefundsHandler,
-  applyExternalRefundHandler,
-} from './core_handlers';
+import {applyExternalRefundHandler} from './core_handlers';
 
 type RefundRequest = Doc<'refund_requests'>;
 
@@ -166,12 +163,21 @@ export async function openAdminRefundHandler(
   // A failed refund is made good as a whole, so its money can't be split
   // between a new refund and a debt that is still open.
   const selectedIds = new Set<string>(selected.map((ticket) => ticket._id));
+  const selectedShareCents = tickets.reduce(
+    (sum, ticket, index) =>
+      selectedIds.has(ticket._id)
+        ? sum + calculateTicketShareCents(order, index)
+        : sum,
+    0,
+  );
   const replaced =
     scope.kind === 'all'
       ? failed
       : failed.filter(
           (r) =>
             r.ticketIds.length > 0 &&
+            // Money beyond these tickets is owed for something else.
+            r.amountCents <= selectedShareCents &&
             r.ticketIds.every((id) => selectedIds.has(id)),
         );
   const splitsFailedRefund = failed.some(
@@ -199,13 +205,6 @@ export async function openAdminRefundHandler(
       paidBackCents -
       sumOpenRefundCents(openRequests.filter((r) => !replaced.includes(r))),
   );
-  const selectedShareCents = tickets.reduce(
-    (sum, ticket, index) =>
-      selectedIds.has(ticket._id)
-        ? sum + calculateTicketShareCents(order, index)
-        : sum,
-    0,
-  );
   const amountCents =
     scope.kind === 'all'
       ? remainingCents
@@ -227,11 +226,18 @@ export async function openAdminRefundHandler(
   if (amountCents > 0 && !order.stripePaymentIntentId) {
     throwInvalidState(ErrorMessages.INVALID_STATE('order cannot be refunded'));
   }
-  // Cancelling for $0 is only right once the money is really back.
+  // Another unpaid refund has claimed money that these tickets need. If it
+  // failed, they would have been cancelled without being paid for. A resale
+  // seller's money was never meant for them.
+  const sellerCents = sumOpenRefundCents(
+    openRequests.filter((r) => r.kind === 'resale_seller'),
+  );
   if (
-    amountCents === 0 &&
-    order.amountCents > 0 &&
-    openRequests.length > replaced.length
+    amountCents <
+    Math.min(
+      selectedShareCents,
+      order.amountCents - paidBackCents - sellerCents,
+    )
   ) {
     throwConflict('Another refund on this order has not been paid yet');
   }
@@ -292,6 +298,7 @@ export async function openAdminRefundHandler(
     ]),
   ];
 
+  for (const request of replaced) await setStatus(ctx, request, 'closed');
   if (amountCents === 0) {
     await applyExternalRefundHandler(ctx, {
       orderId: order._id,
@@ -311,8 +318,19 @@ export async function openAdminRefundHandler(
     requestedBy: args.requestedBy,
     ...audit[scope.kind],
   });
-  for (const request of replaced) await setStatus(ctx, request, 'closed');
   return {requestId, ...result};
+}
+
+async function loadPaidBackCents(
+  ctx: MutationCtx,
+  orderId: Id<'ticket_orders'>,
+): Promise<number> {
+  // eslint-disable-next-line @convex-dev/no-collect-in-query -- one order's ledger
+  const ledger = await ctx.db
+    .query('order_financial_events')
+    .withIndex('by_order', (q) => q.eq('orderId', orderId))
+    .collect();
+  return sumPaidRefundCents(ledger);
 }
 
 /**
@@ -329,17 +347,12 @@ export async function beginRefundSubmissionHandler(
   const order = await ctx.db.get('ticket_orders', request.orderId);
   if (!order) return null;
 
-  // eslint-disable-next-line @convex-dev/no-collect-in-query -- one order's ledger
-  const ledger = await ctx.db
-    .query('order_financial_events')
-    .withIndex('by_order', (q) => q.eq('orderId', order._id))
-    .collect();
   const otherOpen = (await listOrderRefundRequests(ctx.db, order._id)).filter(
     (r) => r._id !== request._id,
   );
   const remainingCents =
     order.amountCents -
-    sumPaidRefundCents(ledger) -
+    (await loadPaidBackCents(ctx, order._id)) -
     sumOpenRefundCents(otherOpen);
 
   let {amountCents} = request;
@@ -393,22 +406,43 @@ export async function recordRefundRejectedHandler(
   for (const failed of replaced) {
     if (failed) await setStatus(ctx, failed, 'failed');
   }
-  if (replaced.length > 0) {
-    await setStatus(ctx, request, 'closed', {failureReason: args.reason});
-    await markSellerUnpaid(ctx, request, args.reason);
-    return null;
-  }
-  // The admin sees the refusal and the ticket stays usable. Nobody is watching
-  // the other kinds, so those stay owed until someone deals with them.
+  const isAdmin = request.kind === 'admin';
+  const isReplacement = replaced.length > 0;
   await setStatus(
     ctx,
     request,
-    request.kind === 'admin' ? 'closed' : 'failed',
+    isAdmin || isReplacement ? 'closed' : 'failed',
     {
       failureReason: args.reason,
     },
   );
   await markSellerUnpaid(ctx, request, args.reason);
+  if (!isAdmin) return null;
+
+  // Its tickets are free again. Money sent another way meanwhile, such as in
+  // Stripe's dashboard, may already have paid for them.
+  const financial = await loadOrderFinancial(ctx.db, request.orderId);
+  await applyExternalRefundHandler(ctx, {
+    orderId: request.orderId,
+    refundedAmountCents: financial?.refundedAmountCents ?? 0,
+  });
+
+  // The admin who asked sees a refusal that comes at once, and the ticket stays
+  // usable. They were told a later one is pending, so it stays owed until
+  // someone deals with it.
+  const isAdminWatching =
+    Date.now() - request.statusChangedAt < QUEUED_RETRY_AGE_MS;
+  if (isReplacement || isAdminWatching) return null;
+  const tickets = await getOrderTickets(ctx, request.orderId);
+  const isPaidAnotherWay =
+    request.ticketIds.length > 0 &&
+    tickets.every(
+      (ticket) =>
+        !request.ticketIds.includes(ticket._id) ||
+        isRefundedTicketStatus(ticket.status),
+    );
+  if (!isPaidAnotherWay)
+    await setStatus(ctx, request, 'failed', {failureReason: args.reason});
   return null;
 }
 
@@ -597,30 +631,35 @@ async function findRequestForRefund(
     (r) => r._id === refund.requestId && !r.stripeRefundId,
   );
   if (named) return named;
-  if (refund.requestId) return undefined;
+  if (refund.requestId || refund.status === 'failed') return undefined;
   // No label: made in Stripe's dashboard, or by Braket before requests existed.
-  // It pays the same card on the same order, so an equal amount settles a debt
-  // that has failed, or one that never carried a label. Money already recorded
-  // for a ticket can't settle a second debt.
-  const paidForTicket = (recorded?.ticketIds?.length ?? 0) > 0;
+  // It pays the same card on the same order, so an equal amount can settle a
+  // debt.
   const listings = await Promise.all(
     sameAmount.map((r) =>
       r.listingId ? ctx.db.get('resale_listings', r.listingId) : null,
     ),
   );
   return sameAmount.find((r, index) => {
-    if (r.status === 'failed' && !recorded) return true;
-    // Money paid before this ticket was resold was for something else.
-    const soldAt = listings[index]?.completedAt;
-    const paidBeforeSale =
-      recorded && soldAt !== undefined && recorded.occurredAt < soldAt;
-    return (
-      r.kind !== 'admin' &&
-      !r.stripeRefundId &&
-      isOpenRefundRequest(r) &&
-      !paidForTicket &&
-      !paidBeforeSale
-    );
+    const isUnlinkedDebt = isOpenRefundRequest(r) && !r.stripeRefundId;
+    const soldAt = listings[index]?.completedAt ?? 0;
+    // Money sent before this ticket was resold was for something else.
+    if (refund.createdAtSeconds < Math.floor(soldAt / 1000)) return false;
+    if (recorded) {
+      // Already counted. Only a seller the previous release paid, whose request
+      // did not exist yet, still has to be linked to it.
+      return (
+        r.kind === 'resale_seller' &&
+        isUnlinkedDebt &&
+        !recorded.ticketIds?.length &&
+        recorded.occurredAt >= soldAt
+      );
+    }
+    if (r.status === 'failed') return true;
+    // An admin's own refund is still on its way, unless it replaces a failed one.
+    return r.kind === 'admin'
+      ? r.status === 'queued' && !!r.replacesRequestIds?.length
+      : isUnlinkedDebt;
   });
 }
 
@@ -635,8 +674,7 @@ export async function syncStripeRefundsHandler(
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) return null;
 
-  const external: StripeRefundSnapshot[] = [];
-  const appliedRefundIds = new Set<string>();
+  const external: {refund: StripeRefundSnapshot; isNew: boolean}[] = [];
   for (const refund of args.refunds) {
     const requests = await listOrderRefundRequests(ctx.db, order._id);
     const recorded = await findExistingRefundFinancialEvent(ctx.db, {
@@ -647,11 +685,10 @@ export async function syncStripeRefundsHandler(
     const request = await findRequestForRefund(ctx, requests, refund, recorded);
     if (request) {
       await settleRequest(ctx, order, request, refund);
-      appliedRefundIds.add(refund.stripeRefundId);
     } else if (refund.status === 'succeeded') {
-      external.push(refund);
+      external.push({refund, isNew: !recorded});
     } else if (refund.status === 'pending') {
-      await trackPendingExternalRefund(ctx, order, refund);
+      if (!recorded) await trackPendingExternalRefund(ctx, order, refund);
     } else {
       await recordFailedExternalRefund(ctx, order, refund);
     }
@@ -660,7 +697,7 @@ export async function syncStripeRefundsHandler(
   if (order.state !== 'completed') {
     // No tickets to cancel, but a late payment refunded in the dashboard must
     // count, or Braket would try to pay it again.
-    for (const refund of external) {
+    for (const {refund} of external) {
       if (order.releaseReason !== 'late_invalid') break;
       await markLateInvalidRefundedState(ctx, {
         orderId: order._id,
@@ -671,18 +708,18 @@ export async function syncStripeRefundsHandler(
     }
     return null;
   }
-  if (external.length === 0) return null;
-  await applyChargeRefundsHandler(ctx, {
-    orderId: order._id,
-    refunds: args.refunds
-      .filter((refund) => refund.status === 'succeeded')
-      .map((refund) => ({
-        stripeRefundId: refund.stripeRefundId,
-        amountCents: refund.amountCents,
-        ...balanceFields(refund),
-        alreadyApplied: appliedRefundIds.has(refund.stripeRefundId),
-      })),
-  });
+  for (const {refund, isNew} of external) {
+    const financial = await loadOrderFinancial(ctx.db, order._id);
+    await applyExternalRefundHandler(ctx, {
+      orderId: order._id,
+      refundedAmountCents:
+        (financial?.refundedAmountCents ?? 0) +
+        (isNew ? refund.amountCents : 0),
+      stripeRefundId: refund.stripeRefundId,
+      ledgerRefundAmountCents: refund.amountCents,
+      ...balanceFields(refund),
+    });
+  }
   return null;
 }
 
@@ -778,14 +815,21 @@ export async function closeFailedRefundHandler(
   const order = await ctx.db.get('ticket_orders', request.orderId);
   if (!order) throwNotFound('Order');
   await setStatus(ctx, request, 'closed', {failureReason: args.note});
-  await appendFinancialEvent(ctx.db, {
-    orderId: order._id,
-    eventId: order.eventId,
-    kind: 'payment_refunded',
-    amountCents: request.amountCents,
-    ticketIds: request.ticketIds,
-    note: args.note,
-  });
+  // Stripe may have paid some or all of it back since.
+  const unpaidCents = Math.min(
+    request.amountCents,
+    order.amountCents - (await loadPaidBackCents(ctx, order._id)),
+  );
+  if (unpaidCents > 0) {
+    await appendFinancialEvent(ctx.db, {
+      orderId: order._id,
+      eventId: order.eventId,
+      kind: 'payment_refunded',
+      amountCents: unpaidCents,
+      ticketIds: request.ticketIds,
+      note: args.note,
+    });
+  }
   if (request.kind === 'admin') {
     // The money is recorded above, so this only cancels tickets: the ones the
     // refund was for, or as many as the money covers if nobody chose any.

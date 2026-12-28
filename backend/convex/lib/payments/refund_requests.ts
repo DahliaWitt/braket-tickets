@@ -32,27 +32,21 @@ export async function listOrderRefundRequests(
 }
 
 /**
- * Tickets a buyer refund has claimed but not paid for. They stay `valid` until
- * Stripe pays, so check-in and resale have to look here as well.
+ * Whether a buyer refund has claimed this ticket but not paid for it. The ticket
+ * stays `valid` until Stripe pays, so check-in and resale have to ask here too.
  */
-export async function getTicketIdsAwaitingRefund(
-  db: ReadDb,
-  orderId: Id<'ticket_orders'>,
-): Promise<Set<string>> {
-  const requests = await listOrderRefundRequests(db, orderId);
-  return new Set(
-    requests
-      .filter((r) => r.kind === 'admin' && isOpenRefundRequest(r))
-      .flatMap((r) => r.ticketIds),
-  );
-}
-
 export async function isTicketAwaitingRefund(
   db: ReadDb,
   ticket: Pick<Doc<'tickets'>, '_id' | 'orderId'>,
 ): Promise<boolean> {
   if (!ticket.orderId) return false;
-  return (await getTicketIdsAwaitingRefund(db, ticket.orderId)).has(ticket._id);
+  const requests = await listOrderRefundRequests(db, ticket.orderId);
+  return requests.some(
+    (r) =>
+      r.kind === 'admin' &&
+      isOpenRefundRequest(r) &&
+      r.ticketIds.includes(ticket._id),
+  );
 }
 
 /** Per ticket, a buyer refund on the event that Stripe has not paid. */
@@ -164,8 +158,8 @@ export async function replaceFailedRefundRequest(
   });
 }
 
-/** The one unpaid refund for a sold listing, if it is recorded. */
-export async function findOpenSellerRefundRequest(
+/** The refund a sold listing owes its seller, paid or not, if recorded. */
+export async function findSellerRefundRequest(
   db: ReadDb,
   listingId: Id<'resale_listings'>,
 ): Promise<Doc<'refund_requests'> | null> {
@@ -175,5 +169,5 @@ export async function findOpenSellerRefundRequest(
     .query('refund_requests')
     .withIndex('by_listingId', (q) => q.eq('listingId', listingId))
     .collect();
-  return requests.find(isOpenRefundRequest) ?? null;
+  return requests.find((request) => request.status !== 'closed') ?? null;
 }

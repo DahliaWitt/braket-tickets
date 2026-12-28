@@ -6018,6 +6018,7 @@ export declare const internal: {
           refunds: Array<{
             amountCents: number;
             connectedAccountNetCents?: number;
+            createdAtSeconds: number;
             failureReason?: string;
             platformFeeCents?: number;
             processorFeeCents?: number;

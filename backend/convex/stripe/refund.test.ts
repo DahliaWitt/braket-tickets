@@ -26,6 +26,7 @@ describe('submitting a refund to Stripe', () => {
     refundsListMock.mockResolvedValue({data: [], has_more: false});
     refundsCreateMock.mockImplementation((params: {amount: number}) => ({
       id: 're_test_123',
+      created: Math.floor(Date.now() / 1000),
       status: 'succeeded',
       amount: params.amount,
       metadata: {},

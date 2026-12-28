@@ -34,14 +34,13 @@ function snapshotStatus(
   status: Stripe.Refund['status'],
 ): StripeRefundSnapshot['status'] {
   switch (status) {
-    case 'pending':
-    case 'requires_action':
-      return 'pending';
+    case 'succeeded':
+      return 'succeeded';
     case 'failed':
     case 'canceled':
       return 'failed';
     default:
-      return 'succeeded';
+      return 'pending';
   }
 }
 
@@ -58,6 +57,7 @@ function toSnapshot(refund: Stripe.Refund): StripeRefundSnapshot {
     stripeRefundId: refund.id,
     status,
     amountCents: refund.amount,
+    createdAtSeconds: refund.created,
     ...(requestId ? {requestId} : {}),
     ...(status === 'failed' && failureReason ? {failureReason} : {}),
     processorFeeCents: fees?.processorFeeCents,
@@ -96,21 +96,19 @@ export async function syncOrderRefundsFromStripe(
 
   // Stripe lists the newest refund first.
   const snapshots = refunds.reverse().map(toSnapshot);
-  const isMissingFees = (refund: StripeRefundSnapshot) =>
-    refund.status === 'succeeded' &&
-    refund.connectedAccountNetCents === undefined;
-  // A refund Braket did not ask for waits for its fee details, because nothing
-  // else would bring them later. Braket's own refunds are applied at once.
-  const ready = snapshots.filter(
-    (refund) => !isMissingFees(refund) || refund.requestId !== undefined,
-  );
-  if (ready.length > 0) {
+  if (snapshots.length > 0) {
     await ctx.runMutation(internal.orders.refund_requests.syncStripeRefunds, {
       orderId: order._id,
-      refunds: ready,
+      refunds: snapshots,
     });
   }
-  return {isMissingBalance: snapshots.some(isMissingFees)};
+  return {
+    isMissingBalance: snapshots.some(
+      (refund) =>
+        refund.status === 'succeeded' &&
+        refund.connectedAccountNetCents === undefined,
+    ),
+  };
 }
 
 export async function reconcileOrderRefundsImpl(
@@ -164,6 +162,7 @@ export async function submitRefundRequestImpl(
           stripeRefundId: `re_mock_${request.idempotencyKey}`,
           status: 'succeeded',
           amountCents: request.amountCents,
+          createdAtSeconds: Math.floor(Date.now() / 1000),
           requestId: request._id,
         },
       ],

@@ -649,7 +649,7 @@ async function handleRefundEvent(
     connectedAccountId,
     stripePaymentIntentId: piId,
   });
-  // Ask for a retry only after recording the refunds that are ready.
+  // The refunds are recorded. A retry brings the fee details.
   if (isMissingBalance) {
     throw new Error('Refund balance transaction is not available yet');
   }
