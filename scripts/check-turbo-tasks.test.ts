@@ -150,9 +150,8 @@ describe('Turborepo task wiring', () => {
       );
     });
 
-    it('excludes audit specs and markdown while hashing standard specs in frontend#test:e2e:full', () => {
+    it('excludes markdown while hashing standard specs in frontend#test:e2e:full', () => {
       const e2eInputs = tasksById.get(E2E_TASK);
-      expect(e2eInputs).not.toHaveProperty('e2e/audit/audit.e2e-spec.ts');
       expect(e2eInputs).not.toHaveProperty('e2e/AGENTS.md');
       expect(e2eInputs).toHaveProperty(
         'e2e/payments/purchase-flow.e2e-spec.ts',

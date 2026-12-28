@@ -353,8 +353,8 @@ export async function insertSeedDemoData(
     poster: posterIds?.concreteWax,
   });
 
-  // Low Frequency: ended event with past date — used by visual audit to show
-  // meaningful SALES PER DAY and check-in chart data on the Event Management page.
+  // Low Frequency: ended event with a past date, so the Event Management page has
+  // meaningful SALES PER DAY and check-in chart data.
   // soldCount is set to 44 so that after the 5 real seed tickets (charlie, cooper, nomi,
   // barney, kim) increment event_inventory.soldCount, the final tally is 49/50 —
   // near-capacity without exceeding it. (44 + 5 real tickets = 49.)
@@ -506,7 +506,7 @@ export async function insertSeedDemoData(
   });
 
   // Additional Low Frequency sales — gives the Event Management page meaningful
-  // SALES PER DAY chart data and check-in stats for the visual audit.
+  // SALES PER DAY chart data and check-in stats.
   const {orderId: cooperLowFreqOrder} = await insertSeedOrder(ctx, {
     userId: cooperId,
     eventId: lowFrequencyId,
