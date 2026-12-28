@@ -422,7 +422,7 @@ interface TicketResaleInfo {
                                   data-testid="resale-seller-disclosure"
                                 >
                                   <div class="flex justify-between gap-3">
-                                    <dt class="text-muted-foreground">
+                                    <dt class="text-muted-foreground lowercase">
                                       Original ticket price
                                     </dt>
                                     <dd class="text-foreground">
@@ -430,7 +430,7 @@ interface TicketResaleInfo {
                                     </dd>
                                   </div>
                                   <div class="flex justify-between gap-3">
-                                    <dt class="text-muted-foreground">
+                                    <dt class="text-muted-foreground lowercase">
                                       Resale fee
                                     </dt>
                                     <dd class="text-foreground">
@@ -440,7 +440,7 @@ interface TicketResaleInfo {
                                     </dd>
                                   </div>
                                   <div class="flex justify-between gap-3">
-                                    <dt class="text-muted-foreground">
+                                    <dt class="text-muted-foreground lowercase">
                                       Expected refund
                                     </dt>
                                     <dd class="text-foreground">

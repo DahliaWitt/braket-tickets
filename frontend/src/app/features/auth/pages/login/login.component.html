@@ -174,7 +174,7 @@
                 aria-live="polite"
                 class="border border-success/20 bg-success/10 p-3 font-mono text-xs text-success"
               >
-                SUCCESS: {{ message() }}
+                success: {{ message() }}
               </div>
             }
             @if (error()) {
@@ -184,7 +184,7 @@
                 aria-live="assertive"
                 class="space-y-2 border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
               >
-                <div>ERROR: {{ error() }}</div>
+                <div>error: {{ error() }}</div>
                 @if (needsEmailConfirmation()) {
                   <button
                     type="button"
@@ -443,7 +443,7 @@
                 aria-live="polite"
                 class="space-y-2 border border-success/20 bg-success/10 p-3 font-mono text-xs text-success"
               >
-                <div>SUCCESS: {{ message() }}</div>
+                <div>success: {{ message() }}</div>
                 @if (needsEmailConfirmation()) {
                   <button
                     type="button"
@@ -473,7 +473,7 @@
                 aria-live="assertive"
                 class="border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
               >
-                ERROR: {{ error() }}
+                error: {{ error() }}
               </div>
             }
 
@@ -508,7 +508,7 @@
             <div
               class="border border-success/20 bg-success/10 p-4 font-mono text-xs text-success"
             >
-              SUCCESS: {{ message() }}
+              success: {{ message() }}
             </div>
             <button
               z-button
@@ -566,7 +566,7 @@
                 aria-live="polite"
                 class="border border-success/20 bg-success/10 p-3 font-mono text-xs text-success"
               >
-                SUCCESS: {{ message() }}
+                success: {{ message() }}
               </div>
             }
             @if (error()) {
@@ -576,7 +576,7 @@
                 aria-live="assertive"
                 class="border border-destructive/20 bg-destructive/10 p-3 font-mono text-xs text-destructive-text"
               >
-                ERROR: {{ error() }}
+                error: {{ error() }}
               </div>
             }
 

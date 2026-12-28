@@ -29,7 +29,7 @@ export type EventTicketSalesStatus = TicketSalesStatus | null;
       >
         <z-icon zType="repeat" />
         <div>
-          <span class="font-display tracking-wide"
+          <span class="font-display tracking-wide uppercase"
             >{{ resaleAvailable()
             }}{{ resaleAvailableCapped() ? '+' : '' }} Resale Ticket{{
               resaleAvailable() > 1 || resaleAvailableCapped() ? 's' : ''
