@@ -80,7 +80,7 @@
               [status]="
                 communityStatus() === 'published' ? 'success' : 'warning'
               "
-              class="shrink-0 border-0"
+              class="shrink-0"
               data-testid="community-status-badge"
             >
               {{ communityStatus() }}
@@ -295,35 +295,33 @@
             </button>
           </div>
         } @else {
-          <!-- Filter Pills -->
-          <div class="ph-no-capture mb-6 flex items-center gap-2">
+          <!-- Styled like the event management tabs, which switch lists the same way -->
+          <div
+            role="group"
+            aria-label="Show magic links"
+            class="ph-no-capture mb-6 flex border-b border-border"
+          >
             <button
               type="button"
-              z-button
-              [zType]="linksFilter() === 'active' ? 'default' : 'outline'"
-              zSize="sm"
               data-testid="magic-links-filter-active"
+              [attr.aria-pressed]="linksFilter() === 'active'"
               (click)="linksFilter.set('active')"
-              class="font-mono text-xs tracking-widest lowercase"
+              class="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground"
             >
-              Active
+              Current
+              <span class="text-primary tabular-nums">{{ totalLinks() }}</span>
             </button>
             <button
               type="button"
-              z-button
-              [zType]="linksFilter() === 'past' ? 'default' : 'outline'"
-              zSize="sm"
               data-testid="magic-links-filter-past"
+              [attr.aria-pressed]="linksFilter() === 'past'"
               (click)="linksFilter.set('past')"
-              class="font-mono text-xs tracking-widest lowercase"
+              class="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground lowercase transition-colors hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground"
             >
               Past
-              @if (pastLinksCount() > 0) {
-                <span
-                  class="ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-muted-foreground/20 px-1.5 font-mono text-2xs text-muted-foreground"
-                  >{{ pastLinksCount() }}</span
-                >
-              }
+              <span class="text-primary tabular-nums">{{
+                pastLinksCount()
+              }}</span>
             </button>
           </div>
 

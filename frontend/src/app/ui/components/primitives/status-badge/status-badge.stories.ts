@@ -11,7 +11,7 @@ const meta: Meta<BraStatusBadgeComponent> = {
     docs: {
       description: {
         component:
-          'Library-level primitive. Current app usage is limited, so this story keeps the supported status, size, and shape API explicit.',
+          'Library-level primitive. Current app usage is limited, so this story keeps the supported status and size API explicit.',
       },
     },
   },
@@ -32,10 +32,6 @@ const meta: Meta<BraStatusBadgeComponent> = {
     size: {
       control: 'select',
       options: ['sm', 'md'],
-    },
-    shape: {
-      control: 'select',
-      options: ['rounded', 'pill'],
     },
     live: {control: 'boolean'},
   },
@@ -115,17 +111,6 @@ export const MediumSize: Story = {
   }),
   parameters: storyDescription(
     'Library reference for the larger badge size in denser metadata rows.',
-  ),
-};
-
-export const PillShape: Story = {
-  args: {status: 'primary', shape: 'pill'},
-  render: (args) => ({
-    props: args,
-    template: `<bra-status-badge ${argsToTemplate(args)}>Featured</bra-status-badge>`,
-  }),
-  parameters: storyDescription(
-    'Library reference for rounded pill badges used when a label needs more emphasis.',
   ),
 };
 

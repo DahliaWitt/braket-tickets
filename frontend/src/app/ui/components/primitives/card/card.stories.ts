@@ -1,7 +1,7 @@
 import type {Meta, StoryObj} from '@storybook/angular-vite';
 import {argsToTemplate} from '@storybook/angular-vite';
 
-import {ZardBadgeComponent} from '@ui/components/primitives/badge/badge.component';
+import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from './card.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -126,7 +126,7 @@ export const ProductCallout: Story = {
               </p>
               <p class="font-display text-3xl text-foreground">$35</p>
             </div>
-            <z-badge zType="secondary" zShape="pill">Members only</z-badge>
+            <bra-status-badge status="secondary">Members only</bra-status-badge>
           </div>
           <p class="text-sm text-muted-foreground">
             This mirrors the product-facing cards used in tickets and checkout, where the card
@@ -147,7 +147,7 @@ export const ProductCallout: Story = {
     `,
     moduleMetadata: {
       imports: [
-        ZardBadgeComponent,
+        BraStatusBadgeComponent,
         ZardButtonComponent,
         ZardCardComponent,
         ZardIconComponent,
@@ -176,15 +176,12 @@ export const ContentOnly: Story = {
           <p class="text-sm text-muted-foreground">
             The vetting application is under review and no action is available yet.
           </p>
-          <div class="flex flex-wrap gap-2">
-            <z-badge zType="secondary" zShape="pill">Under review</z-badge>
-            <z-badge zType="outline">Awaiting approval</z-badge>
-          </div>
+          <bra-status-badge status="warning">Awaiting approval</bra-status-badge>
         </div>
       </z-card>
     `,
     moduleMetadata: {
-      imports: [ZardBadgeComponent, ZardCardComponent],
+      imports: [BraStatusBadgeComponent, ZardCardComponent],
     },
   }),
   parameters: {

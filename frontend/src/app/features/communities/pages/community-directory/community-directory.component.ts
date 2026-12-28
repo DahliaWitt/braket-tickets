@@ -17,6 +17,8 @@ import {AuthService} from '@/core/services/auth.service';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-avatar/community-avatar.component';
 import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
+import {ZardAlertComponent} from '@ui/components/primitives/alert/alert.component';
+import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
 import {safeResourceValue} from '@/utils/resource';
 
@@ -34,20 +36,17 @@ type CommunityListItem = FunctionReturnType<
     BraCommunityAvatarComponent,
     BraStatusBadgeComponent,
     EmptyStateComponent,
+    ZardAlertComponent,
+    ZardButtonComponent,
   ],
   template: `
     <app-content-layout>
       <div class="space-y-6 py-16 md:py-24">
-        <div
-          class="animate-in space-y-4 duration-300 ease-out fade-in slide-in-from-bottom-2"
+        <h1
+          class="animate-in font-display text-2xl font-bold tracking-tight text-foreground duration-300 ease-out fade-in slide-in-from-bottom-2 sm:text-3xl lg:text-4xl"
         >
-          <p class="mono-label text-2xs text-muted-foreground">communities</p>
-          <h1
-            class="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl lg:text-4xl"
-          >
-            community directory
-          </h1>
-        </div>
+          community directory
+        </h1>
 
         @if (isLoading()) {
           <div
@@ -59,19 +58,23 @@ type CommunityListItem = FunctionReturnType<
                 data-testid="skeleton-card"
                 class="flex flex-col gap-4 bg-card/40 p-6"
               >
-                <z-skeleton zAnimation="shimmer" class="h-16 w-16 rounded-lg" />
-                <div class="space-y-2">
-                  <z-skeleton zAnimation="shimmer" class="h-5 w-3/4" />
-                  <div class="space-y-1.5">
-                    <z-skeleton zAnimation="shimmer" class="h-3 w-full" />
-                    <z-skeleton zAnimation="shimmer" class="h-3 w-5/6" />
-                    <z-skeleton zAnimation="shimmer" class="h-3 w-2/3" />
-                  </div>
+                <div class="flex items-center gap-4">
+                  <z-skeleton
+                    zAnimation="shimmer"
+                    class="h-16 w-16 shrink-0 rounded-lg"
+                  />
+                  <z-skeleton zAnimation="shimmer" class="h-5 w-1/2" />
+                </div>
+                <div class="space-y-1.5">
+                  <z-skeleton zAnimation="shimmer" class="h-3 w-full" />
+                  <z-skeleton zAnimation="shimmer" class="h-3 w-5/6" />
+                  <z-skeleton zAnimation="shimmer" class="h-3 w-2/3" />
                 </div>
                 <z-skeleton zAnimation="shimmer" class="h-3 w-24" />
-                <div class="mt-auto flex items-center justify-between gap-2">
-                  <z-skeleton zAnimation="shimmer" class="h-6 w-28" />
-                  <z-skeleton zAnimation="shimmer" class="h-6 w-16" />
+                <div
+                  class="mt-auto flex min-h-9 items-center justify-between gap-4"
+                >
+                  <z-skeleton zAnimation="shimmer" class="h-4 w-28" />
                 </div>
               </div>
             }
@@ -106,6 +109,39 @@ type CommunityListItem = FunctionReturnType<
             </button>
           </div>
         } @else if (communities().length > 0) {
+          @if (hasRelationshipError()) {
+            <z-alert
+              zType="error"
+              zAppearance="soft"
+              data-testid="community-relationship-error"
+              class="border-destructive/40"
+            >
+              <div
+                class="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+              >
+                <div class="space-y-1 font-sans">
+                  <p class="font-medium">
+                    couldn&apos;t load your vetting status
+                  </p>
+                  <p class="text-foreground">
+                    you can still view events, but you can&apos;t apply until
+                    this loads.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  z-button
+                  zType="outline"
+                  zSize="sm"
+                  data-testid="community-relationship-retry"
+                  (click)="retryDirectoryLoad()"
+                  class="font-mono text-xs tracking-widest text-foreground lowercase"
+                >
+                  try again
+                </button>
+              </div>
+            </z-alert>
+          }
           <div
             data-testid="community-list"
             class="grid animate-in grid-cols-1 gap-3 wrap-break-word duration-300 ease-out fade-in slide-in-from-bottom-2 md:grid-cols-2 lg:grid-cols-3"
@@ -116,47 +152,87 @@ type CommunityListItem = FunctionReturnType<
                 data-testid="community-card"
                 class="group flex flex-col gap-4 bg-card/40 p-6 transition-colors hover:bg-card/70"
               >
-                <a
-                  data-testid="community-logo-slot"
-                  [routerLink]="['/c', community.slug]"
-                  [attr.aria-label]="'View ' + community.name + ' community'"
-                >
-                  <bra-community-avatar
-                    [name]="community.name"
-                    [logoUrl]="community.logoUrl"
-                    size="2xl"
-                    shape="rounded-lg"
-                    class="transition-opacity group-hover:opacity-90"
-                  />
-                </a>
-                <div class="space-y-2">
-                  <h2
-                    class="font-display text-lg font-bold tracking-wide text-foreground"
+                <div class="flex items-center gap-4">
+                  <a
+                    data-testid="community-logo-slot"
+                    [routerLink]="['/c', community.slug]"
+                    [attr.aria-label]="'View ' + community.name + ' community'"
+                    class="shrink-0 self-start"
                   >
-                    <a
-                      data-testid="community-name-link"
-                      [routerLink]="['/c', community.slug]"
-                      class="transition-colors hover:text-primary"
+                    <bra-community-avatar
+                      [name]="community.name"
+                      [logoUrl]="community.logoUrl"
+                      size="2xl"
+                      shape="rounded-lg"
+                      class="transition-opacity group-hover:opacity-90"
+                    />
+                  </a>
+                  <div class="min-w-0 space-y-1">
+                    <h2
+                      class="font-display text-lg leading-snug font-bold tracking-wide text-foreground"
                     >
-                      {{ community.name }}
-                    </a>
-                  </h2>
-                  @if (community.description) {
-                    <p
-                      data-testid="community-description"
-                      class="line-clamp-3 font-sans text-sm leading-relaxed text-muted-foreground"
-                    >
-                      {{ community.description }}
-                    </p>
-                  } @else {
-                    <p
-                      data-testid="community-description-fallback"
-                      class="line-clamp-3 font-sans text-sm leading-relaxed text-muted-foreground"
-                    >
-                      {{ fallbackDescription }}
-                    </p>
-                  }
+                      <a
+                        data-testid="community-name-link"
+                        [routerLink]="['/c', community.slug]"
+                        class="transition-colors hover:text-primary"
+                      >
+                        {{ community.name }}
+                      </a>
+                    </h2>
+                    @if (showRelationship()) {
+                      @if (isRelationshipLoading()) {
+                        <z-skeleton
+                          data-testid="community-relationship-skeleton"
+                          zAnimation="shimmer"
+                          class="h-4 w-20"
+                        />
+                      } @else if (status === 'access') {
+                        <bra-status-badge
+                          data-testid="status-access"
+                          status="success"
+                          size="md"
+                          >vetted</bra-status-badge
+                        >
+                      } @else if (status === 'pending') {
+                        <bra-status-badge
+                          data-testid="status-pending"
+                          status="warning"
+                          size="md"
+                          >application pending</bra-status-badge
+                        >
+                      } @else if (status === 'revoked') {
+                        <bra-status-badge
+                          data-testid="status-revoked"
+                          status="destructive"
+                          size="md"
+                          >access revoked</bra-status-badge
+                        >
+                      } @else if (status === 'rejected') {
+                        <bra-status-badge
+                          data-testid="status-rejected"
+                          status="destructive"
+                          size="md"
+                          >application rejected</bra-status-badge
+                        >
+                      }
+                    }
+                  </div>
                 </div>
+                @if (community.description) {
+                  <p
+                    data-testid="community-description"
+                    class="line-clamp-3 font-sans text-sm leading-relaxed text-muted-foreground"
+                  >
+                    {{ community.description }}
+                  </p>
+                } @else {
+                  <p
+                    data-testid="community-description-fallback"
+                    class="line-clamp-3 font-sans text-sm leading-relaxed text-muted-foreground"
+                  >
+                    {{ fallbackDescription }}
+                  </p>
+                }
                 @let website = toWebsiteLink(community.website);
                 @if (website) {
                   <a
@@ -184,94 +260,56 @@ type CommunityListItem = FunctionReturnType<
                   </p>
                 }
 
-                <div class="mt-auto flex items-center justify-between gap-2">
+                <div
+                  class="mt-auto flex min-h-9 items-center justify-between gap-4"
+                >
                   <a
                     data-testid="cta-view-events"
                     [routerLink]="['/events']"
                     [queryParams]="{community: community.slug}"
                     [attr.aria-label]="'View events for ' + community.name"
-                    class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
+                    class="inline-flex min-h-6 shrink-0 items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
                   >
                     View Events
                     <span aria-hidden="true">&rarr;</span>
                   </a>
-                  @if (auth.isAuthenticated()) {
-                    @if (isRelationshipLoading()) {
-                      <z-skeleton
-                        data-testid="community-relationship-skeleton"
-                        zAnimation="shimmer"
-                        class="h-6 w-16 rounded"
-                      />
-                    } @else if (hasRelationshipError()) {
-                      <span
-                        data-testid="community-relationship-error"
-                        class="inline-flex min-h-6 items-center rounded bg-muted/40 px-2 py-1 font-mono text-2xs tracking-widest text-muted-foreground lowercase"
-                      >
-                        status unavailable
-                      </span>
-                    } @else if (status === 'access') {
-                      <bra-status-badge
-                        data-testid="status-access"
-                        status="success"
-                        size="md"
-                        >vetted</bra-status-badge
-                      >
-                    } @else if (status === 'pending') {
-                      <bra-status-badge
-                        data-testid="status-pending"
-                        status="warning"
-                        size="md"
-                        >pending</bra-status-badge
-                      >
-                    } @else if (status === 'revoked') {
-                      <bra-status-badge
-                        data-testid="status-revoked"
-                        status="destructive"
-                        size="md"
-                        >revoked</bra-status-badge
-                      >
-                    } @else if (status === 'rejected') {
-                      <div
-                        class="flex flex-wrap items-center justify-end gap-2"
-                      >
-                        <bra-status-badge
-                          data-testid="status-rejected"
-                          status="destructive"
-                          size="md"
-                          >rejected</bra-status-badge
+                  @if (showRelationship() && !isRelationshipLoading()) {
+                    <!-- statusMap only yields 'rejected' when the newest
+                         application is rejected (revoked maps to its own
+                         status), so publication is the only gate here. -->
+                    @if (status === 'rejected') {
+                      @if (community.status === 'published') {
+                        <a
+                          z-button
+                          zType="outline"
+                          zSize="sm"
+                          data-testid="cta-revise"
+                          [routerLink]="[
+                            '/vetting',
+                            community.slug ?? community._id,
+                          ]"
+                          [attr.aria-label]="
+                            'Revise application for ' + community.name
+                          "
+                          class="font-mono text-xs tracking-widest lowercase"
                         >
-                        <!-- statusMap only yields 'rejected' when the newest
-                             application is rejected (revoked maps to its own
-                             branch), so publication is the only gate here. -->
-                        @if (community.status === 'published') {
-                          <a
-                            data-testid="cta-revise"
-                            [routerLink]="[
-                              '/vetting',
-                              community.slug ?? community._id,
-                            ]"
-                            [attr.aria-label]="
-                              'Revise application for ' + community.name
-                            "
-                            class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
-                          >
-                            Revise
-                            <span aria-hidden="true">&rarr;</span>
-                          </a>
-                        }
-                      </div>
-                    } @else {
+                          Revise
+                        </a>
+                      }
+                    } @else if (!status) {
                       <a
+                        z-button
+                        zType="outline"
+                        zSize="sm"
                         data-testid="cta-apply"
                         [routerLink]="[
                           '/vetting',
                           community.slug ?? community._id,
                         ]"
                         [attr.aria-label]="'Apply to ' + community.name"
-                        class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary lowercase transition-colors hover:text-foreground"
+                        class="font-mono text-xs tracking-widest lowercase"
                       >
                         Apply
-                        <span aria-hidden="true">&rarr;</span>
                       </a>
                     }
                   }
@@ -377,6 +415,11 @@ export class CommunityDirectoryComponent {
     const errors = this.queries.errors();
     return errors.approvals != null || errors.myApplications != null;
   });
+
+  /** Status and apply/revise stay hidden when the relationship can't be read. */
+  readonly showRelationship = computed(
+    () => this.auth.isAuthenticated() && !this.hasRelationshipError(),
+  );
 
   readonly statusMap = computed(
     (): Map<string, 'access' | 'pending' | 'rejected' | 'revoked'> => {

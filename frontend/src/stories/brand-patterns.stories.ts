@@ -1,12 +1,12 @@
 import {Meta, StoryObj} from '@storybook/angular-vite';
 import {ChangeDetectionStrategy, Component} from '@angular/core';
-import {ZardBadgeComponent} from '../app/ui/components/primitives/badge/badge.component';
 import {ZardButtonComponent} from '../app/ui/components/primitives/button/button.component';
+import {BraStatusBadgeComponent} from '../app/ui/components/primitives/status-badge/status-badge.component';
 
 @Component({
   selector: 'bt-story-brand-patterns',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ZardBadgeComponent, ZardButtonComponent],
+  imports: [BraStatusBadgeComponent, ZardButtonComponent],
   template: `
     <!-- The Mono Signature -->
     <section class="mb-12">
@@ -28,7 +28,7 @@ import {ZardButtonComponent} from '../app/ui/components/primitives/button/button
           class="font-mono text-2xs tracking-widest text-muted-foreground/60 lowercase"
           >Disabled Label</span
         >
-        <z-badge>Status Badge</z-badge>
+        <bra-status-badge status="success">Status</bra-status-badge>
       </div>
     </section>
 

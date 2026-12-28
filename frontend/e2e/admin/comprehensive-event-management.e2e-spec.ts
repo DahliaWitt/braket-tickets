@@ -116,7 +116,7 @@ async function updateTicketSalesStatusWithRetry(
   adminPage: Page,
   eventId: string,
   triggerLabel: 'Pause Sales' | 'Resume Sales' | 'End Sales',
-  expectedStatusLabel: 'Paused' | 'Active' | 'Ended',
+  expectedStatus: 'on' | 'paused' | 'ended',
 ): Promise<void> {
   const maxAttempts = 3;
   // Buttons have descriptive aria-labels (e.g. "Pause ticket sales permanently")
@@ -124,12 +124,9 @@ async function updateTicketSalesStatusWithRetry(
   const triggerButton = adminPage
     .locator('button')
     .filter({hasText: triggerLabel});
-  // .first() retained: desktop + mobile layouts both render the status badge,
-  // producing two DOM nodes that are layout-hidden but not display:none.
-  const expectedBadge = adminPage
-    .locator('span')
-    .filter({hasText: expectedStatusLabel})
-    .first();
+  const statusLine = adminPage.getByText(`Ticket sales: ${expectedStatus}`, {
+    exact: true,
+  });
   const updateErrorAlert = adminPage
     .getByRole('alert')
     .filter({hasText: /Failed to update ticket sales status/i})
@@ -137,10 +134,10 @@ async function updateTicketSalesStatusWithRetry(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     // If the trigger button is gone, the mutation already succeeded on a prior attempt.
-    // Just wait for the badge to appear (resource reload may be slow).
+    // Just wait for the status to change (resource reload may be slow).
     const buttonVisible = await triggerButton.isVisible().catch(() => false);
     if (!buttonVisible && attempt > 1) {
-      await expect(expectedBadge).toBeVisible({timeout: 15000});
+      await expect(statusLine).toBeVisible({timeout: 15000});
       return;
     }
 
@@ -149,7 +146,7 @@ async function updateTicketSalesStatusWithRetry(
 
     // The management page reloads via resource() action which can be slow
     // under memory pressure — give it 15s instead of 7s.
-    const statusUpdated = await expect(expectedBadge)
+    const statusUpdated = await expect(statusLine)
       .toBeVisible({timeout: 15000})
       .then(() => true)
       .catch(() => false);
@@ -180,7 +177,7 @@ async function updateTicketSalesStatusWithRetry(
   }
 
   throw new Error(
-    `Failed to update ticket sales status to ${expectedStatusLabel} after ${maxAttempts} attempts`,
+    `Failed to update ticket sales status to ${expectedStatus} after ${maxAttempts} attempts`,
   );
 }
 
@@ -410,10 +407,8 @@ test.describe('Comprehensive Admin Event Management', () => {
       // Navigate to management page
       await ensureManagementDataLoaded(adminPage, eventId, {navigate: true});
 
-      // Initially should be Active
-      // .first() retained: desktop + mobile layouts both render the status badge simultaneously.
       await expect(
-        adminPage.locator('span').filter({hasText: 'Active'}).first(),
+        adminPage.getByText('Ticket sales: on', {exact: true}),
       ).toBeVisible();
 
       // Pause ticket sales
@@ -421,7 +416,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         adminPage,
         eventId,
         'Pause Sales',
-        'Paused',
+        'paused',
       );
 
       // Resume sales
@@ -429,7 +424,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         adminPage,
         eventId,
         'Resume Sales',
-        'Active',
+        'on',
       );
 
       // End sales
@@ -437,7 +432,7 @@ test.describe('Comprehensive Admin Event Management', () => {
         adminPage,
         eventId,
         'End Sales',
-        'Ended',
+        'ended',
       );
 
       // Verify Resume and Pause buttons are not shown (sales ended is final)

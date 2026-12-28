@@ -20,6 +20,8 @@ import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/aler
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
+import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
+import type {BraStatusBadgeVariants} from '@ui/components/primitives/status-badge/status-badge.variants';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
 import {logger} from '@/utils/logger';
@@ -32,6 +34,7 @@ import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
   imports: [
     CurrencyPipe,
     DatePipe,
+    BraStatusBadgeComponent,
     ZardButtonComponent,
     ZardCardComponent,
     ZardSwitchComponent,
@@ -46,6 +49,16 @@ export class EventManagementResaleTabComponent {
 
   /** Shared admin datetime format for both desktop and mobile timestamps. */
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
+
+  protected readonly listingStatusVariants: Record<
+    ResaleListing['status'],
+    NonNullable<BraStatusBadgeVariants['status']>
+  > = {
+    listed: 'info',
+    pending: 'warning',
+    completed: 'success',
+    cancelled: 'muted',
+  };
 
   readonly isUpdatingResaleSettings = input.required<boolean>();
   readonly resaleSettingsChange = output<ResaleSettingsUpdate>();
