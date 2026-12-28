@@ -26,7 +26,7 @@ export const stripePool = new Workpool(components.stripePool, {
 });
 
 /**
- * Serialized workpool for marketing announcement delivery pages.
+ * Serialized workpool for marketing announcement and ticket reminder pages.
  * `maxParallelism: 1` avoids cross-batch shared-inbox dedup races while
  * `onComplete` guarantees every page failure is captured and later pages still run.
  */
