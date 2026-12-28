@@ -20,7 +20,7 @@ import {BraDialogHarness} from '../src/app/ui/components/composites/dialog/dialo
  * which is then fetched over HTTP to prove it serves the published image.
  */
 
-/** Minimal valid 1x1 PNG (real magic bytes — passes confirmUpload validation). */
+/** Minimal valid 1x1 PNG (real contents, so the upload endpoint accepts it). */
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
@@ -100,8 +100,7 @@ test.describe('Rich text broadcast email', () => {
         buffer: PNG_1X1,
       });
 
-    // The editor inserts the image node (carrying the confirmed storageId)
-    // only after generateUploadUrl → PUT → confirmUpload succeeds.
+    // The editor inserts the image only after the upload endpoint accepts it.
     await expect
       .poll(() => editor.getSerializedJson(), {timeout: 20000})
       .toContain('storageId');

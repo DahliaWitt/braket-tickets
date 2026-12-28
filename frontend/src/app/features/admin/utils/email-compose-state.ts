@@ -4,7 +4,7 @@ import {
   MAX_TICKET_REMINDER_MESSAGE_LENGTH,
   MAX_TICKET_REMINDER_SUBJECT_LENGTH,
 } from '@shared/constants';
-import {EventsService} from '@/features/admin/services/events.service';
+import {ImageUploadService} from '@/features/admin/services/image-upload.service';
 import {
   type RichTextEditorComponent,
   type RichTextImageUploadFn,
@@ -22,13 +22,10 @@ export interface EmailComposeModel {
  * and plaintext mirroring, inline-image upload wiring, and reset helper.
  */
 export function injectEmailComposeState() {
-  const eventsService = inject(EventsService);
+  const imageUploads = inject(ImageUploadService);
 
   const imageUpload: RichTextImageUploadFn = async (file, onProgress) => {
-    const {storageId, url} = await eventsService.uploadRichTextImage(
-      file,
-      onProgress,
-    );
+    const {storageId, url} = await imageUploads.upload(file, {onProgress});
     return {storageId, previewUrl: url};
   };
 

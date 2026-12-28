@@ -81,7 +81,6 @@ type UserKey = (typeof USERS)[number]['key'];
 
 const SEED_ASSETS = path.join(import.meta.dirname, 'seed-assets');
 
-// LINT.IfChange
 const POSTER_FILES = [
   {key: 'concreteWax', file: 'concrete-wax.jpg'},
   {key: 'lowFrequency', file: 'low-frequency.jpg'},
@@ -89,16 +88,13 @@ const POSTER_FILES = [
   {key: 'springFundraiser', file: 'spring-fundraiser.jpg'},
   {key: 'rooftopListening', file: 'rooftop-listening.jpg'},
 ] as const;
-// LINT.ThenChange("../convex/testing/demo.ts")
 type PosterKey = (typeof POSTER_FILES)[number]['key'];
 
-// LINT.IfChange
 const LOGO_FILES = [
   {key: 'lot45', file: 'logo-lot45.jpg'},
   {key: 'sisterCity', file: 'logo-sister-city.jpg'},
   {key: 'midnightSound', file: 'logo-midnight-sound.jpg'},
 ] as const;
-// LINT.ThenChange("../convex/testing/demo.ts")
 type LogoKey = (typeof LOGO_FILES)[number]['key'];
 
 const USER_ROLES: Record<string, string> = {
@@ -301,7 +297,7 @@ async function uploadImage<K extends PosterKey | LogoKey>(
 
 function getUploadedId<K extends string>(
   uploaded: ReadonlyMap<K, Id<'_storage'>>,
-  key: K,
+  key: NoInfer<K>,
 ): Id<'_storage'> {
   const storageId = uploaded.get(key);
   if (storageId === undefined) {

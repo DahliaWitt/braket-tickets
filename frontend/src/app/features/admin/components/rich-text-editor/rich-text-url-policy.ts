@@ -36,7 +36,7 @@ export function isAllowedLinkUrl(raw: string): boolean {
 }
 
 /** True when `raw` is an absolute URL using an allowlisted image scheme
- * (http / https). Applies only to the composer's signed PREVIEW url — the
+ * (http / https). Applies only to the composer's PREVIEW url — the
  * emailed image src is a durable server-owned route the backend derives from
  * the confirmed storageId, not this value. Defensive UX guard only. */
 export function isAllowedImageUrl(raw: string): boolean {

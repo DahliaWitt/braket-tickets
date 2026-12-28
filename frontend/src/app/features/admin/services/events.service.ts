@@ -1,9 +1,9 @@
-import {Injectable, inject} from '@angular/core';
+import {inject, Injectable} from '@angular/core';
 import {injectConvex} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionArgs, type FunctionReturnType} from 'convex/server';
-import {StorageUploadService} from '@/core/services/storage-upload.service';
+import {ImageUploadService} from '@/features/admin/services/image-upload.service';
 import {isNonRetryableReadError, retryWithDelays} from '@/utils/async-control';
 import {type EditableEvent} from '@/core/models/event.types';
 
@@ -29,7 +29,7 @@ export type EventAvailability = FunctionReturnType<
 })
 export class EventsService {
   private convex = injectConvex();
-  private readonly storageUpload = inject(StorageUploadService);
+  private readonly imageUploads = inject(ImageUploadService);
 
   /**
    * Fetches a single event for editing — enforces community admin authorization.
@@ -64,7 +64,11 @@ export class EventsService {
   ): Promise<Id<'events'>> {
     let poster: Id<'_storage'> | undefined;
     if (posterFile && posterFile.size > 0) {
-      poster = await this.uploadPoster(posterFile, onProgress, signal);
+      const image = await this.imageUploads.upload(posterFile, {
+        onProgress,
+        signal,
+      });
+      poster = image.storageId;
     }
 
     return this.convex.mutation(api.events.management.create, {
@@ -90,83 +94,17 @@ export class EventsService {
     let poster: string | undefined = undefined;
 
     if (posterFile && posterFile.size > 0) {
-      const storageId = await this.uploadPoster(posterFile, onProgress, signal);
-      poster = storageId;
+      const image = await this.imageUploads.upload(posterFile, {
+        onProgress,
+        signal,
+      });
+      poster = image.storageId;
     }
 
     return this.convex.mutation(api.events.management.update, {
       ...args,
       ...(poster ? {poster} : {}),
     });
-  }
-
-  /**
-   * Uploads a poster image file to Convex storage.
-   *
-   * @param file - The image file to upload
-   * @param onProgress - Optional progress callback
-   * @param signal - Optional AbortSignal to cancel the upload
-   * @returns The storage ID for the uploaded file
-   * @throws Error if upload fails or is aborted
-   */
-  private async uploadPoster(
-    file: File,
-    onProgress?: (pct: number) => void,
-    signal?: AbortSignal,
-  ): Promise<Id<'_storage'>> {
-    const {storageId} = await this.storageUpload.uploadValidatedFile(file, {
-      onProgress,
-      signal,
-    });
-    return storageId;
-  }
-
-  /**
-   * Uploads an inline image for the rich-text email editor and resolves to the
-   * confirmed upload's `storageId` plus a signed preview `url`.
-   *
-   * The `storageId` is the durable reference persisted into the email body and
-   * verified against `confirmedUploads` on send. The `url` is a short-lived
-   * signed storage URL used ONLY for composer preview — it is never emailed; the
-   * backend re-derives a durable server-owned image src from the storageId.
-   *
-   * @param file - The image file to upload (already MIME-validated by the editor)
-   * @param onProgress - Progress callback (integer percent 0-100)
-   * @returns The confirmed `storageId` and a signed preview `url`
-   * @throws Error if validation fails, confirmation is invalid, or no URL was returned
-   */
-  async uploadRichTextImage(
-    file: File,
-    onProgress: (p: number) => void,
-  ): Promise<{storageId: Id<'_storage'>; url: string}> {
-    const {result, storageId} = await this.storageUpload.uploadAndConfirm(
-      file,
-      {onProgress},
-    );
-    if (!result.valid || !result.url) {
-      throw new Error(result.error ?? 'image upload failed');
-    }
-    return {storageId, url: result.url};
-  }
-
-  /**
-   * Gets the poster image URL for an event.
-   * Returns the pre-signed URL if available, empty string otherwise.
-   *
-   * @param event - The Convex-derived event read model
-   * @param _filename - Unused, kept for legacy compatibility
-   * @param _options - Unused, kept for legacy compatibility
-   * @returns The poster URL or empty string if no poster
-   */
-  getPosterUrl(
-    event: {posterUrl?: string | null},
-    _filename: string,
-    _options?: {thumb?: string},
-  ): string {
-    if (event.posterUrl) {
-      return event.posterUrl;
-    }
-    return '';
   }
 
   /**

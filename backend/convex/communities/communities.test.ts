@@ -1698,6 +1698,28 @@ describe('Communities', () => {
       expect(after.some((r) => r._id === orgId)).toBe(true);
     });
 
+    it('only accepts a logo uploaded by the person saving it', async () => {
+      const {t, rootAdminId, orgId} = await setupDirectoryData();
+      const otherAdminId = await t.run((ctx) =>
+        createRootAdmin(ctx, 'Other Admin', 'other@test.com'),
+      );
+      const logoStorageId = await t.mutation(api.testing.images.seedImage, {
+        uploaderUserId: rootAdminId,
+      });
+      const saveLogoAs = (subject: string) =>
+        t
+          .withIdentity({subject})
+          .mutation(api.communities.profile.update, {id: orgId, logoStorageId});
+
+      await expect(saveLogoAs(otherAdminId)).rejects.toThrow(
+        /not validated by the current user/,
+      );
+      await saveLogoAs(rootAdminId);
+
+      const organizer = await t.run((ctx) => ctx.db.get('organizers', orgId));
+      expect(organizer?.logoStorageId).toBe(logoStorageId);
+    });
+
     it('update with logoStorageId: null clears a pre-existing value', async () => {
       const {t, rootAdminId} = await setupDirectoryData();
 
