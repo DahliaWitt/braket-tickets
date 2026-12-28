@@ -48,7 +48,6 @@ export const seedDemoDataArgsValidator = {
   charlieId: v.id('users'),
   tobiasId: v.id('users'),
   cherylId: v.id('users'),
-  // LINT.IfChange
   posterIds: v.optional(
     v.object({
       concreteWax: v.id('_storage'),
@@ -58,8 +57,6 @@ export const seedDemoDataArgsValidator = {
       rooftopListening: v.id('_storage'),
     }),
   ),
-  // LINT.ThenChange("../../scripts/seed.ts")
-  // LINT.IfChange
   logoIds: v.optional(
     v.object({
       lot45: v.id('_storage'),
@@ -67,7 +64,6 @@ export const seedDemoDataArgsValidator = {
       midnightSound: v.id('_storage'),
     }),
   ),
-  // LINT.ThenChange("../../scripts/seed.ts")
   stripeAccountLot45: v.optional(v.string()),
   stripeAccountLot45Status: v.optional(connectedAccountStatusValidator),
   stripeAccountSisterCity: v.optional(v.string()),

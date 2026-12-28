@@ -28,7 +28,7 @@ import {buildRichTextEmailExtensions} from './rich-text-extensions';
 import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
 
 /**
- * Uploads an image file and resolves to the confirmed upload's `storageId` plus
+ * Uploads an image file and resolves to its `storageId` plus
  * a short-lived signed `previewUrl`.
  *
  * The `storageId` is the durable, load-bearing reference persisted into the
@@ -38,9 +38,8 @@ import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
  * from the `storageId` at send time.
  *
  * The rich-text editor is deliberately decoupled from the Convex client: the
- * consumer (integration layer) supplies this function, typically wiring
- * `generateUploadUrl` -> PUT -> `confirmUpload`. When no uploader is provided,
- * the image toolbar button is disabled.
+ * consumer supplies this function, usually from `ImageUploadService`. When no
+ * uploader is provided, the image toolbar button is disabled.
  *
  * @param file the user-selected image file (already MIME-validated by the editor)
  * @param onProgress invoked with an integer percentage (0-100) during upload

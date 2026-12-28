@@ -2721,28 +2721,6 @@ export declare const api: {
       >;
     };
   };
-  storage: {
-    files: {
-      confirmUpload: FunctionReference<
-        "action",
-        "public",
-        { mimeType: string; storageId: Id<"_storage"> },
-        {
-          error?: string;
-          storageId?: Id<"_storage">;
-          url?: string;
-          valid: boolean;
-        }
-      >;
-      generateUploadUrl: FunctionReference<"mutation", "public", {}, string>;
-      validateUpload: FunctionReference<
-        "mutation",
-        "public",
-        { fileName: string; fileSize: number; mimeType: string },
-        { error?: string; valid: boolean }
-      >;
-    };
-  };
   stripe: {
     actions: {
       checkAccountStatus: FunctionReference<
@@ -6029,18 +6007,6 @@ export declare const internal: {
         "mutation",
         "internal",
         { afterCreationTime?: number; nowMs?: number },
-        null
-      >;
-      _deleteStoredFile: FunctionReference<
-        "mutation",
-        "internal",
-        { storageId: Id<"_storage"> },
-        null
-      >;
-      _markUploadConfirmed: FunctionReference<
-        "mutation",
-        "internal",
-        { storageId: Id<"_storage">; uploaderUserId: Id<"users"> },
         null
       >;
       _recordImageUpload: FunctionReference<

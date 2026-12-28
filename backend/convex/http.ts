@@ -49,8 +49,7 @@ http.route({
   handler: httpAction(handleHealthCheck),
 });
 
-// Durable, public inline-email image route. Serves only confirmed uploads by
-// storage id (see http/_impl/images.ts); unconfirmed/unknown ids return 404.
+// Public images for sent emails. Every other id returns 404.
 http.route({
   pathPrefix: '/api/images/',
   method: 'GET',

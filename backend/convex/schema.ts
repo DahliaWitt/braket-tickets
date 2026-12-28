@@ -1196,7 +1196,10 @@ const schemaTables = {
     .index('by_key', ['key'])
     .index('by_createdAt', ['createdAt']),
 
-  /** Tracks storage files that passed magic-byte validation via confirmUpload. */
+  /**
+   * Who uploaded each image. Written by the upload endpoint after it checks the
+   * file. Read and write it through lib/images.ts.
+   */
   confirmedUploads: defineTable({
     storageId: v.id('_storage'),
     uploaderUserId: v.optional(v.id('users')),

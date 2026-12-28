@@ -354,19 +354,20 @@ Source of truth:
 
 - `backend/convex/lib/email/rich_text_validator.ts` — fail-closed structural validation of the client `bodyJson` (allowlisted nodes/marks, URL schemes, size/depth caps)
 - `backend/convex/lib/email/rich_text_render.ts` — pure-JS serializer to inline-styled email HTML (no DOM/TipTap at runtime; `rich_text_render.oracle.test.ts` pins it to TipTap's reference output)
-- `backend/convex/lib/email/rich_text_images.ts` — sender-ownership gate, publish registry writes, durable URL construction
+- `backend/convex/lib/images.ts` — who uploaded each image, which images sent emails use, and when an image can be deleted
+- `backend/convex/lib/email/rich_text_images.ts` — finds the images in a message and builds their public URLs
 - `backend/convex/http/_impl/images.ts` — the public image route handler (registered in `backend/convex/http.ts`)
 - `shared/email/rich-text-schema.ts` — the node/mark/scheme allowlist shared by editor, validator, and renderer (drift-tested on both sides)
 
 ### How inline images work
 
-1. The composer uploads through `generateUploadUrl` → `confirmUpload` (magic-byte validated); the editor stores the **storage id** in the document — never a URL. The signed `getUrl` result is composer-preview only.
+1. The composer uploads to `POST /api/images` (`backend/convex/http/_impl/image_upload.ts`), which needs a signed-in user, checks the size and the file's contents, and records the uploader in `confirmedUploads`. The editor stores the **storage id** in the document — never a URL. The `url` in the response is for previews only.
 2. At send time the mutation verifies every image id is a confirmed upload **owned by the sender**, renders the body once, and registers each id in `richEmailImages` — all in the same transaction as the send.
 3. Emails reference images as `GET {api-site-base}/api/images/{storageId}` (the `CONVEX_SITE_URL` domain, same base as the unsubscribe routes). The route is public (email clients are unauthenticated) but serves **only** ids present in `richEmailImages`; everything else 404s. Content type is clamped to the image allowlist and served with `nosniff`.
 
 ### Invariants
 
-- **Published images are pinned.** `cleanupReplacedUpload` (`backend/convex/lib/upload_validation.ts`) skips any storage id present in `richEmailImages`, so replacing an event poster/community logo that was also emailed never breaks a delivered email. `_deleteStoredFile` (`backend/convex/storage/files.ts`), which removes new uploads that fail validation, skips them too. Do not delete blobs referenced by `richEmailImages` manually; their lifecycle belongs to the (planned) email-image GC.
+- **Published images are pinned.** `releaseImage` (`backend/convex/lib/images.ts`) skips any storage id present in `richEmailImages`, so replacing an event poster/community logo that was also emailed never breaks a delivered email. The hourly `_cleanupOrphanedUploads` job (`backend/convex/storage/files.ts`) skips them too. Do not delete blobs referenced by `richEmailImages` manually; their lifecycle belongs to the (planned) email-image GC.
 - **Stored `bodyJson` is the sanitized document**, not the raw client string — signed preview URLs and stripped attributes are never persisted.
 - **Size caps:** `bodyJson` ≤ 32KB and rendered HTML ≤ 32KB (`MAX_RICH_EMAIL_BODY_JSON_BYTES` / `MAX_RICH_EMAIL_RENDERED_HTML_BYTES` in `shared/constants.ts`); extracted plain text ≤ 5000 chars. All enforced before the dedup slot burns, so a rejected send can be corrected and retried with the same subject.
 
@@ -377,7 +378,7 @@ Source of truth:
 | Send rejected: "not a confirmed upload" | The body references a storage id without a `confirmedUploads` row owned by the sender. The composer must re-upload; hand-crafted `bodyJson` with foreign ids is rejected by design. |
 | Send rejected: "too large to send"      | The rendered HTML exceeded the 32KB cap (usually many near-empty blocks). Shorten the body; the cap protects the ×500 recipient fan-out and Gmail's ~102KB clipping limit.          |
 | `/api/images/{id}` 404 for a real image | Check `richEmailImages` for the id — only images published by an actual send are served. Posters, logos, and abandoned composer uploads 404 here by design (use signed URLs).       |
-| Broken image in a delivered email       | Verify the blob still exists (`_storage`) and has a `richEmailImages` row. If the blob is gone, something bypassed the pinning rule in `cleanupReplacedUpload`.                     |
+| Broken image in a delivered email       | Verify the blob still exists (`_storage`) and has a `richEmailImages` row. If the blob is gone, something deleted it without going through `releaseImage`.                          |
 | Image renders as a download/blank       | The stored content type fell outside the jpeg/png/gif/webp allowlist and was clamped to `application/octet-stream` (polyglot defense in `getPublishedEmailImage`).                  |
 
 ## Investigate a bounce spike

@@ -37,7 +37,7 @@ async function findImageUpload(
 }
 
 /** `image` can be any client-supplied string; malformed ids return false. */
-export async function isImageUploadedBy(
+async function isImageUploadedBy(
   ctx: Pick<QueryCtx, 'db'>,
   image: string,
   userId: Id<'users'>,

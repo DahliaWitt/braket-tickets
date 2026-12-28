@@ -163,14 +163,6 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // Image uploads: 10 per user per minute.
   uploadImage: {kind: 'fixed window', rate: 10, period: MINUTE},
 
-  // File uploads: 10 upload URL requests per user per minute.
-  // Prevents upload URL farming from a single account.
-  generateUpload: {kind: 'fixed window', rate: 10, period: MINUTE},
-
-  // File upload confirmation: 10 validations per user per minute.
-  // Matches generateUpload cadence — one confirm per upload URL.
-  confirmUpload: {kind: 'fixed window', rate: 10, period: MINUTE},
-
   // Admin invite creation: 5 per root admin per hour.
   createAdminInvite: {kind: 'fixed window', rate: 5, period: HOUR},
 
