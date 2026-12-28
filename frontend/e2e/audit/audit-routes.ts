@@ -101,6 +101,7 @@ export const AUDIT_ROUTES: AuditRoute[] = [
 
   // ---------------------------------------------------------------------------
   // Community Admin routes — communityAdminGuard
+  // Admins download this page in the background before opening it.
   // ---------------------------------------------------------------------------
   {
     label: 'Pending Applications',

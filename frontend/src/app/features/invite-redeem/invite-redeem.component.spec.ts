@@ -33,7 +33,6 @@ describe('InviteRedeemComponent', () => {
     isAuthenticated: isAuthenticatedSignal,
     user: signal(null),
     userRole: signal('user'),
-    isCommunityAdmin: signal(false),
     retryConvexAuth: vi.fn(),
   };
 
