@@ -26,10 +26,7 @@ function redirectToCommunityEvents({
 
 /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion --
    The redirect handlers below cast queryParams for URLSearchParams; the app
-   build needs the cast and this route array is coupled to
-   e2e/audit/audit-routes.ts via LINT.IfChange, so exempt the file rather than
-   churn the coupled region. */
-// LINT.IfChange
+   build needs the cast. */
 export const routes: Routes = [
   // === Chrome-less routes (no header/footer) ===
   {
@@ -307,4 +304,3 @@ export const routes: Routes = [
   // Wildcard — MUST be last. Redirects to layout child so 404 gets chrome.
   {path: '**', redirectTo: 'not-found'},
 ];
-// LINT.ThenChange("../../e2e/audit/audit-routes.ts")
