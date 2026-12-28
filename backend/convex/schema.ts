@@ -331,7 +331,6 @@ const schemaTables = {
     .index('by_user_event_status', ['userId', 'eventId', 'status'])
     .index('by_order', ['orderId'])
     .index('by_guestSession', ['guestSessionId'])
-    .index('by_guestSession_event', ['guestSessionId', 'eventId'])
     .index('by_guestSession_event_status', [
       'guestSessionId',
       'eventId',
@@ -950,9 +949,7 @@ const schemaTables = {
     bodyJson: v.optional(v.string()),
     recipientCount: v.number(),
     sentAt: v.number(),
-  })
-    .index('by_event', ['eventId'])
-    .index('by_event_and_sentAt', ['eventId', 'sentAt']),
+  }).index('by_event_and_sentAt', ['eventId', 'sentAt']),
 
   /**
    * Durable per-recipient broadcast delivery ledger: one row per
@@ -985,9 +982,7 @@ const schemaTables = {
     bodyJson: v.optional(v.string()),
     recipientCount: v.number(),
     sentAt: v.number(),
-  })
-    .index('by_event', ['eventId'])
-    .index('by_event_and_sentAt', ['eventId', 'sentAt']),
+  }).index('by_event_and_sentAt', ['eventId', 'sentAt']),
 
   /**
    * Admin invites for onboarding new community admins.

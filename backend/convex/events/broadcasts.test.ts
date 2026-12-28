@@ -288,7 +288,7 @@ describe('eventBroadcasts.send', () => {
     const broadcast = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(broadcast).not.toBeNull();
@@ -550,7 +550,7 @@ describe('eventBroadcasts.send', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(0);
@@ -624,7 +624,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const broadcast = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(broadcast).not.toBeNull();
@@ -679,7 +679,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(0);
@@ -710,7 +710,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(0);
@@ -778,7 +778,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const stored = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(stored?.bodyJson).toContain(storageId);
@@ -847,7 +847,7 @@ describe('eventBroadcasts.send — rich body', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(0);
@@ -1345,7 +1345,7 @@ describe('eventBroadcasts — external ticket holders', () => {
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .collect(),
     );
     expect(broadcasts).toHaveLength(1);
