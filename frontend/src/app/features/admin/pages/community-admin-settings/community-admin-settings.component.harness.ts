@@ -287,9 +287,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
       selector: '[data-testid="platform-organizer-toggle"]',
     }),
   );
-  private _platformOrganizerBadge = this.locatorForOptional(
-    '[data-testid="platform-organizer-badge"]',
-  );
   private _platformOrganizerError = this.locatorForOptional(
     '[data-testid="platform-organizer-error"]',
   );
@@ -363,10 +360,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   async clickPlatformOrganizerToggle(): Promise<void> {
     const toggle = await this._platformOrganizerToggle();
     await toggle.toggle();
-  }
-
-  async isPlatformOrganizerBadgeVisible(): Promise<boolean> {
-    return (await this._platformOrganizerBadge()) !== null;
   }
 
   async getPlatformOrganizerErrorText(): Promise<string | null> {

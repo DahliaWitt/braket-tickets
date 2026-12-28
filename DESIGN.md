@@ -98,6 +98,7 @@ Do not reintroduce these:
 - **Gradient text (`bg-clip-text`).** No flyer uses it. Display type stays flat color, with chromatic offset at most.
 - **Multi-layered glows and neon box-shadows.** Flyer rims and ink bleed stay inside printed artwork, never as CSS box-shadows on buttons, charts, or cards. Get UI emphasis from weight, contrast, and borders.
 - **Floating cards over blurred blobs.** Nothing floats on a flyer. Depth comes from texture layering instead of elevation shadows.
+- **Pills and boxed labels.** Do not wrap a status, count, or category in a rounded or tinted box. Show status as colored text with `bra-status-badge`, next to the thing it describes; put counts beside their label; give anything clickable a real button or link so it never looks like a status. Boxes are fine for a person's discrete choices, such as multiple-choice vetting answers.
 
 ### Anti-references
 

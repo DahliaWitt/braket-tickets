@@ -237,28 +237,44 @@
           >
             Ticket Tiers
           </p>
-          <div class="grid grid-cols-1 gap-3 text-sm">
+          <div class="space-y-3">
             @for (tier of data.tierBreakdown; track tier.tierId) {
-              <div
-                class="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-                data-testid="ticket-tier-row"
-              >
-                <span
-                  class="min-w-0 truncate font-mono text-xs text-muted-foreground lowercase"
-                  data-testid="ticket-tier-name"
-                  [attr.title]="tier.name"
-                  >{{ tier.name }}</span
-                >
-                <span
-                  class="shrink-0 font-display text-lg text-foreground"
-                  data-testid="ticket-tier-sold"
-                  >{{ tier.ticketCount }}
-                  @if (tier.limit !== undefined) {
-                    <span class="text-muted-foreground">
-                      / {{ tier.limit }}</span
+              <div data-testid="ticket-tier-row">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span
+                    class="min-w-0 truncate font-mono text-xs text-foreground lowercase"
+                    data-testid="ticket-tier-name"
+                    [attr.title]="tier.name"
+                    >{{ tier.name }}</span
+                  >
+                  <span
+                    class="shrink-0 font-display text-lg leading-none text-foreground tabular-nums"
+                    data-testid="ticket-tier-sold"
+                    >{{ tier.ticketCount }}
+                    @if (tier.limit !== undefined) {
+                      <span class="text-muted-foreground">
+                        / {{ tier.limit }}</span
+                      >
+                    }
+                  </span>
+                </div>
+                @if (tierTicketTotal() > 0) {
+                  <div class="mt-1.5 flex items-center gap-2">
+                    <div class="h-1 flex-1 bg-muted" aria-hidden="true">
+                      <div
+                        class="h-full bg-primary"
+                        [style.width.%]="
+                          (tier.ticketCount / tierTicketTotal()) * 100
+                        "
+                      ></div>
+                    </div>
+                    <span
+                      class="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums"
+                      >{{ tier.ticketCount / tierTicketTotal() | percent }} of
+                      sales</span
                     >
-                  }
-                </span>
+                  </div>
+                }
               </div>
             }
           </div>
@@ -305,7 +321,7 @@
               </p>
             </div>
             <div
-              class="rounded-full border border-primary/30 bg-primary/30 px-3 py-1 font-mono text-sm text-foreground"
+              class="self-end font-display text-3xl font-bold text-primary tabular-nums"
               data-testid="check-in-percentage"
             >
               {{ management.checkInPercentage() }}%
@@ -350,7 +366,7 @@
       >
         Buyers
         <span
-          class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+          class="font-bold text-primary tabular-nums"
           data-testid="tab-buyers-count"
         >
           {{ management.purchases().length }}
@@ -366,7 +382,7 @@
       >
         Guests
         <span
-          class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+          class="font-bold text-primary tabular-nums"
           data-testid="tab-guests-count"
         >
           {{ management.guests().length }}
@@ -383,7 +399,7 @@
         Resale
         @if (0 < resaleListingCount()) {
           <span
-            class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
+            class="font-bold text-primary tabular-nums"
             data-testid="tab-resale-count"
           >
             {{ resaleListingCount() }}

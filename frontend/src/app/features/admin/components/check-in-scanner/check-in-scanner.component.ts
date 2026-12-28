@@ -158,7 +158,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                   : 'Enable scanner sounds'
               "
               (click)="soundToggleRequested.emit()"
-              class="inline-flex min-h-9 items-center gap-2 rounded-full border border-border/70 bg-muted/25 px-3 py-1.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase transition-colors hover:border-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
+              class="inline-flex min-h-11 items-center gap-2 rounded-sm border border-border/70 bg-muted/25 px-3 py-1.5 font-mono text-2xs tracking-widest text-muted-foreground lowercase transition-colors hover:border-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -191,7 +191,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 data-testid="enable-sound-button"
                 aria-label="Enable scanner sounds"
                 (click)="soundEnableRequested.emit()"
-                class="inline-flex min-h-9 items-center rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:border-primary/30 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+                class="inline-flex min-h-11 items-center rounded-sm border border-primary/20 bg-primary/5 px-3 py-1.5 font-mono text-2xs tracking-widest text-primary lowercase transition-colors hover:border-primary/30 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
               >
                 Tap for Sound
               </button>
@@ -419,7 +419,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                           >Source</span
                         >
                         <span
-                          class="w-fit rounded border border-border/70 bg-background/60 px-2 py-0.5 font-mono text-2xs tracking-widest text-foreground lowercase"
+                          class="font-mono text-xs text-foreground lowercase"
                           data-testid="scan-result-imported-source"
                           >{{ m.sourceLabel }}</span
                         >

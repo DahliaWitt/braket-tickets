@@ -14,9 +14,7 @@
     "!src/testing/**!",
     "!src/app/testing/**!",
     "!src/app/features/admin/pages/event-management/components/testing/chart-options.fixture.ts!",
-    "!src/storybook/mocks/convex.ts!",
-    "!src/app/ui/components/primitives/badge/badge.component.ts!",
-    "!src/app/ui/components/primitives/badge/badge.variants.ts!"
+    "!src/storybook/mocks/convex.ts!"
   ],
   "ignoreIssues": {
     "src/app/ui/components/primitives/form-field/form-field.component.ts": [

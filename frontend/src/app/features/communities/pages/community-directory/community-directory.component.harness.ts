@@ -61,7 +61,7 @@ export class CommunityDirectoryComponentHarness extends ComponentHarness {
     )();
   }
 
-  async getRelationshipErrorBadges(): Promise<TestElement[]> {
+  async getRelationshipErrors(): Promise<TestElement[]> {
     return this.locatorForAll('[data-testid="community-relationship-error"]')();
   }
 

@@ -19,6 +19,7 @@ import {RouterLink} from '@angular/router';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
+import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
@@ -51,6 +52,7 @@ interface TicketResaleInfo {
   imports: [
     EventDatePipe,
     EventEndTimePipe,
+    BraStatusBadgeComponent,
     RouterLink,
     ZardCardComponent,
     AppQrComponent,
@@ -73,16 +75,10 @@ interface TicketResaleInfo {
             MY TICKETS
             @if (isLoading() && tickets().length > 0) {
               <span
-                class="ml-4 inline-flex animate-in items-center gap-1.5 rounded-full border border-secondary/20 bg-secondary/10 px-2 py-0.5 duration-300 fade-in"
+                class="ml-4 font-mono text-xs font-normal text-muted-foreground normal-case"
+                data-testid="tickets-refreshing"
+                >refreshing...</span
               >
-                <span
-                  class="h-1.5 w-1.5 animate-pulse rounded-full bg-secondary"
-                ></span>
-                <span
-                  class="font-mono text-2xs tracking-widest text-secondary-text lowercase"
-                  >Refreshing</span
-                >
-              </span>
             }
           </h1>
         </div>
@@ -179,35 +175,31 @@ interface TicketResaleInfo {
                     @if (getResaleInfo(ticket._id); as resale) {
                       @switch (resale.status) {
                         @case ('listed') {
-                          <span
+                          <bra-status-badge
                             data-testid="ticket-status-badge"
-                            class="mono-label rounded border border-info/30 bg-info/10 px-2 py-0.5 text-2xs text-info-text"
+                            status="info"
+                            size="md"
+                            >listed</bra-status-badge
                           >
-                            listed
-                          </span>
                         }
                         @case ('pending') {
-                          <span
+                          <bra-status-badge
                             data-testid="ticket-status-badge"
-                            class="mono-label rounded border border-warning/30 bg-warning/10 px-2 py-0.5 text-2xs text-warning"
+                            status="warning"
+                            size="md"
+                            >pending</bra-status-badge
                           >
-                            pending
-                          </span>
                         }
                       }
                     } @else {
-                      <span
+                      <bra-status-badge
                         data-testid="ticket-status-badge"
-                        class="mono-label rounded border px-2 py-0.5 text-2xs"
-                        [class.border-success/30]="ticket.status === 'valid'"
-                        [class.text-success]="ticket.status === 'valid'"
-                        [class.border-border]="ticket.status !== 'valid'"
-                        [class.text-muted-foreground]="
-                          ticket.status !== 'valid'
+                        [status]="
+                          ticket.status === 'valid' ? 'success' : 'muted'
                         "
+                        size="md"
+                        >{{ ticket.status }}</bra-status-badge
                       >
-                        {{ ticket.status }}
-                      </span>
                     }
                   </div>
                 </ng-template>

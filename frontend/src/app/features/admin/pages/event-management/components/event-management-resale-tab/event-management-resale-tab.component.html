@@ -1,26 +1,14 @@
 <div class="space-y-6">
   <z-card class="border-border bg-card/80">
     <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <p
-          class="font-mono text-xs tracking-widest text-muted-foreground lowercase"
-        >
-          Resale Settings
-        </p>
+      <p class="font-mono text-sm tracking-widest text-foreground lowercase">
+        Resale:
         @if (resaleEnabled()) {
-          <span
-            class="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-2xs text-success lowercase"
-          >
-            Active
-          </span>
+          <span class="font-bold text-success">on</span>
         } @else {
-          <span
-            class="rounded-full border border-border bg-muted px-2 py-0.5 font-mono text-2xs text-muted-foreground lowercase"
-          >
-            Off
-          </span>
+          <span class="text-muted-foreground">off</span>
         }
-      </div>
+      </p>
 
       <p class="font-mono text-xs text-muted-foreground">
         Control whether ticket holders can list their tickets for resale.
@@ -162,25 +150,11 @@
                   </div>
                 </td>
                 <td class="px-6 py-4">
-                  <span
-                    class="rounded border px-2 py-0.5 font-mono text-2xs tracking-widest lowercase"
-                    [class.bg-info/10]="listing.status === 'listed'"
-                    [class.text-info-text]="listing.status === 'listed'"
-                    [class.border-info/30]="listing.status === 'listed'"
-                    [class.bg-warning/10]="listing.status === 'pending'"
-                    [class.text-warning]="listing.status === 'pending'"
-                    [class.border-warning/30]="listing.status === 'pending'"
-                    [class.bg-success/10]="listing.status === 'completed'"
-                    [class.text-success]="listing.status === 'completed'"
-                    [class.border-success/30]="listing.status === 'completed'"
-                    [class.bg-muted]="listing.status === 'cancelled'"
-                    [class.text-muted-foreground]="
-                      listing.status === 'cancelled'
-                    "
-                    [class.border-border]="listing.status === 'cancelled'"
+                  <bra-status-badge
+                    [status]="listingStatusVariants[listing.status]"
+                    size="md"
+                    >{{ listing.status }}</bra-status-badge
                   >
-                    {{ listing.status }}
-                  </span>
                 </td>
                 <td class="px-6 py-4 text-right">
                   @if (
@@ -235,23 +209,12 @@
                     </p>
                   }
                 </div>
-                <span
-                  class="shrink-0 rounded border px-2 py-0.5 font-mono text-2xs tracking-widest lowercase"
-                  [class.bg-info/10]="listing.status === 'listed'"
-                  [class.text-info-text]="listing.status === 'listed'"
-                  [class.border-info/30]="listing.status === 'listed'"
-                  [class.bg-warning/10]="listing.status === 'pending'"
-                  [class.text-warning]="listing.status === 'pending'"
-                  [class.border-warning/30]="listing.status === 'pending'"
-                  [class.bg-success/10]="listing.status === 'completed'"
-                  [class.text-success]="listing.status === 'completed'"
-                  [class.border-success/30]="listing.status === 'completed'"
-                  [class.bg-muted]="listing.status === 'cancelled'"
-                  [class.text-muted-foreground]="listing.status === 'cancelled'"
-                  [class.border-border]="listing.status === 'cancelled'"
+                <bra-status-badge
+                  class="shrink-0"
+                  [status]="listingStatusVariants[listing.status]"
+                  size="md"
+                  >{{ listing.status }}</bra-status-badge
                 >
-                  {{ listing.status }}
-                </span>
               </div>
               <div
                 class="grid grid-cols-2 gap-3 font-mono text-xs text-foreground/80"

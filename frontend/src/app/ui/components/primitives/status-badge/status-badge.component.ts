@@ -7,10 +7,13 @@ import {
   ViewEncapsulation,
 } from '@angular/core';
 
-import type { ClassValue } from 'clsx';
+import type {ClassValue} from 'clsx';
 
-import { statusBadgeVariants, type BraStatusBadgeVariants } from './status-badge.variants';
-import { mergeClasses } from '@ui/utils/merge-classes';
+import {
+  statusBadgeVariants,
+  type BraStatusBadgeVariants,
+} from './status-badge.variants';
+import {mergeClasses} from '@ui/utils/merge-classes';
 
 @Component({
   selector: 'bra-status-badge',
@@ -26,10 +29,10 @@ import { mergeClasses } from '@ui/utils/merge-classes';
   exportAs: 'braStatusBadge',
 })
 export class BraStatusBadgeComponent {
-  readonly status = input<NonNullable<BraStatusBadgeVariants['status']>>('muted');
+  readonly status =
+    input<NonNullable<BraStatusBadgeVariants['status']>>('muted');
   readonly size = input<NonNullable<BraStatusBadgeVariants['size']>>('sm');
-  readonly shape = input<NonNullable<BraStatusBadgeVariants['shape']>>('rounded');
-  readonly live = input(false, { transform: booleanAttribute });
+  readonly live = input(false, {transform: booleanAttribute});
   readonly class = input<ClassValue>('');
 
   protected readonly classes = computed(() =>
@@ -37,7 +40,6 @@ export class BraStatusBadgeComponent {
       statusBadgeVariants({
         status: this.status(),
         size: this.size(),
-        shape: this.shape(),
       }),
       this.class(),
     ),
