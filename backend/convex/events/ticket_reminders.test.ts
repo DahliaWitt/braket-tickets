@@ -366,7 +366,7 @@ describe('Event Ticket Reminder Audience', () => {
     const send = await t.run(async (ctx) =>
       ctx.db
         .query('ticketReminderSends')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     // Stored bodyJson is the SANITIZED document (structurally equal for a
@@ -473,7 +473,7 @@ describe('Event Ticket Reminder Audience', () => {
     const storedSend = await t.run(async (ctx) =>
       ctx.db
         .query('ticketReminderSends')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(storedSend?.bodyJson).toContain(storageId);
@@ -869,7 +869,7 @@ describe('Send History Recording', () => {
     const history = await t.run(async (ctx) =>
       ctx.db
         .query('ticketReminderSends')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
 

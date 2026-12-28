@@ -447,7 +447,7 @@ describe('broadcast catch-up for late audience joins', () => {
     const broadcast = await t.run(async (ctx) =>
       ctx.db
         .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(broadcast).not.toBeNull();
