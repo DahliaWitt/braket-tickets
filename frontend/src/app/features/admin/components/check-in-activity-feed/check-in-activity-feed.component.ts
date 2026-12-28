@@ -55,7 +55,7 @@ function formatTimestamp(ms: number): string {
               data-state="open"
               [attr.data-ticket-id]="entry.ticketId"
             >
-              <!-- Space Mono timestamp in burnt amber (accent token) -->
+              <!-- Timestamp in the accent color -->
               <span
                 class="shrink-0 font-mono text-xs leading-tight text-accent-text tabular-nums"
                 data-testid="feed-entry-timestamp"

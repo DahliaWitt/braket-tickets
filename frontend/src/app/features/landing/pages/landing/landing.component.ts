@@ -179,7 +179,9 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
                       ·
                       {{ priceSummary(event).primaryText }}
                       ·
-                      <span class="text-primary">View Event →</span>
+                      <span class="whitespace-nowrap text-primary"
+                        >View Event →</span
+                      >
                     </p>
                     @if (event.description) {
                       <p

@@ -13,6 +13,37 @@
   font-display: swap;
 }
 
+/* Center the capitals without shrinking the lowercase letters. */
+@font-face {
+  font-family: 'Minimal Mono';
+  src: url('./fonts/Minimal-Mono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  ascent-override: 100%;
+  descent-override: 26%;
+  font-display: swap;
+}
+
+/* Regular's period, colon, interpunct, and ellipsis are hairline dots at 10–12px;
+   pull them from Bold while keeping Regular's vertical metrics. */
+@font-face {
+  font-family: 'Minimal Mono';
+  src: url('./fonts/Minimal-Mono-Bold.woff2') format('woff2');
+  font-weight: 400;
+  ascent-override: 100%;
+  descent-override: 26%;
+  unicode-range: U+2E, U+3A, U+B7, U+2026;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Minimal Mono';
+  src: url('./fonts/Minimal-Mono-Bold.woff2') format('woff2');
+  font-weight: 700;
+  ascent-override: 106%;
+  descent-override: 27%;
+  font-display: swap;
+}
+
 @theme {
   /* Typography: Font Families */
   --font-display: 'Syne', sans-serif;
@@ -20,8 +51,14 @@
     'Uncut Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
     'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
   --font-mono:
-    'Space Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    'Minimal Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     monospace;
+
+  --tracking-mono: -0.125em;
+  --tracking-mono-label: -0.04em;
+  --tracking-mono-tight: -0.07em;
+  --tracking-mono-wide: -0.1em;
+  --mono-stroke: 0.2px;
 
   /* Typography: Extended Text Scale */
   --text-2xs: 0.625rem;
@@ -143,6 +180,85 @@
     line-height: 1.5;
   }
 
+  /* Bold Minimal Mono already carries full stroke weight and needs ~0.04em
+     looser tracking than Regular. Set tokens on bold/normal ancestors before
+     .font-mono so nested labels and table headers stay calibrated without
+     double-stroking. */
+  .font-semibold,
+  .font-bold,
+  .font-extrabold,
+  .font-black,
+  strong,
+  b,
+  th:not(.font-normal, .font-medium) {
+    --mono-stroke: 0px;
+    --tracking-mono: -0.08em;
+    --tracking-mono-label: -0.02em;
+    --tracking-mono-tight: -0.05em;
+    --tracking-mono-wide: -0.06em;
+    -webkit-text-stroke-width: 0;
+  }
+
+  .font-normal,
+  .font-medium {
+    --mono-stroke: 0.2px;
+    --tracking-mono: -0.125em;
+    --tracking-mono-label: -0.04em;
+    --tracking-mono-tight: -0.07em;
+    --tracking-mono-wide: -0.1em;
+  }
+
+  /* Keep inherited tracking proportional when a child changes font size. */
+  @supports (letter-spacing: 1%) {
+    :root,
+    .font-normal,
+    .font-medium {
+      --tracking-mono: -12.5%;
+    }
+
+    .font-semibold,
+    .font-bold,
+    .font-extrabold,
+    .font-black,
+    strong,
+    b,
+    th:not(.font-normal, .font-medium) {
+      --tracking-mono: -8%;
+    }
+  }
+
+  /* Remap Tailwind's tracking variables under Minimal Mono so inherited
+     mono descendants (like tracking-widest without repeating font-mono)
+     stay calibrated, and add subtle optical weight to Regular at small sizes. */
+  .font-mono,
+  .mono-label,
+  .mono-label-tight {
+    --tracking-widest: var(--tracking-mono-label);
+    --tracking-wider: var(--tracking-mono-tight);
+    --tracking-wide: var(--tracking-mono-wide);
+    --tracking-tight: var(--tracking-mono);
+    --tracking-tighter: var(--tracking-mono);
+    letter-spacing: var(--tracking-mono);
+    -webkit-text-stroke-width: var(--mono-stroke);
+  }
+
+  .font-mono.uppercase {
+    letter-spacing: var(--tracking-mono-tight);
+  }
+
+  /* The page layout sets font-mono, so restore normal spacing, tracking
+     tokens, and stroke when the face changes. */
+  .font-display,
+  .font-sans {
+    --tracking-widest: 0.1em;
+    --tracking-wider: 0.05em;
+    --tracking-wide: 0.025em;
+    --tracking-tight: -0.025em;
+    --tracking-tighter: -0.05em;
+    letter-spacing: normal;
+    -webkit-text-stroke-width: 0;
+  }
+
   /* Ensure proper focus visibility for accessibility */
   *:focus-visible {
     @apply outline-3 outline-offset-2;
@@ -209,21 +325,16 @@
 
 /* Custom Animations */
 @layer utilities {
-  /* Brand mono signature — the most repeated pattern in the codebase (60+ instances).
-     Encapsulates: font-mono uppercase tracking-widest
-     Does NOT set font-size — consumers choose text-2xs or text-xs as needed. */
   .mono-label {
     font-family: var(--font-mono);
     text-transform: uppercase;
-    letter-spacing: 0.1em;
+    letter-spacing: var(--tracking-mono-label);
   }
 
-  /* Variant with tighter tracking (0.05em) instead of tracking-widest (0.1em).
-     Use when space-constrained contexts need mono label styling. */
   .mono-label-tight {
     font-family: var(--font-mono);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: var(--tracking-mono-tight);
   }
 
   .native-select {
