@@ -454,6 +454,56 @@ export const overrideInventoryCounts = testingMutation({
 });
 
 /**
+ * Overwrites an event's stored check-in baseline. Production check-ins only
+ * touch the sharded counter, so no mutation writes this legacy field; tests of
+ * the baseline and its repair migration set it here.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const overrideCheckedInBaseline = testingMutation({
+  args: {eventId: v.id('events'), checkedInCount: v.number()},
+  returns: v.null(),
+  handler: async ({db}, {eventId, checkedInCount}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Legacy field that production mutations no longer write
+    await db.patch('events', eventId, {checkedInCount});
+    return null;
+  },
+});
+
+/**
+ * Turns resale on or off for an existing event. No production mutation changes
+ * this field.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const setResaleEnabled = testingMutation({
+  args: {eventId: v.id('events'), resaleEnabled: v.boolean()},
+  returns: v.null(),
+  handler: async ({db}, {eventId, resaleEnabled}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Field that no production mutation writes
+    await db.patch('events', eventId, {resaleEnabled});
+    return null;
+  },
+});
+
+/**
+ * Stores an event date without validating it, for rows corrupted before the
+ * current checks existed.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const overrideEventDates = testingMutation({
+  args: {
+    eventId: v.id('events'),
+    date: v.optional(v.string()),
+    endDate: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async ({db}, {eventId, ...dates}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Corrupt dates that save rules refuse
+    await db.patch('events', eventId, dates);
+    return null;
+  },
+});
+
+/**
  * Seeds an event in the pre-custom-tiers shape: legacy pricing columns and no
  * `ticketTiers`, with an inventory row that has no `tierCounts`. Production
  * mutations no longer write this shape; it exists so tests can cover the
@@ -505,5 +555,29 @@ export const getEvent = testingQuery({
   handler: async ({db}, {eventId}) => {
     const event = await db.get('events', eventId);
     return event ? toEventDocShape(event) : null;
+  },
+});
+
+/**
+ * Seeds a sent broadcast with a chosen send time and sender, without emailing
+ * anyone. The production `send` mutation always stamps the current time.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedEventBroadcast = testingMutation({
+  args: {
+    eventId: v.id('events'),
+    adminId: v.id('users'),
+    subject: v.string(),
+    message: v.string(),
+    recipientCount: v.number(),
+    sentAt: v.optional(v.number()),
+  },
+  returns: v.id('eventBroadcasts'),
+  handler: async ({db}, args) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Send history fixture: production send delivers email and picks its own time
+    return await db.insert('eventBroadcasts', {
+      ...args,
+      sentAt: args.sentAt ?? Date.now(),
+    });
   },
 });

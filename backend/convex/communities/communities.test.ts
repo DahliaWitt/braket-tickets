@@ -10,23 +10,17 @@ import {
   listDirectTrustedOrganizers,
 } from '../lib/authz';
 import {MAX_COMMUNITY_DESCRIPTION_LENGTH} from '../lib/validation';
-
-type OrganizerInsert = Omit<
-  Doc<'organizers'>,
-  '_id' | '_creationTime' | 'isPublicDirectory'
-> &
-  Partial<Pick<Doc<'organizers'>, 'isPublicDirectory'>>;
+import {insertSeedApplication} from '../testing/applications';
+import {insertSeedOrganizer} from '../testing/communities';
+import {insertSeedEvent} from '../testing/events';
+import {insertSeedUsers} from '../testing/users';
 
 async function createRootAdmin(
   ctx: MutationCtx,
   name = 'Admin',
   email?: string,
 ): Promise<Id<'users'>> {
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-  const userId = await ctx.db.insert('users', {
-    name,
-    ...(email ? {email} : {}),
-  });
+  const [userId] = await insertSeedUsers(ctx, [{name, email}]);
   await authz.assignRole(ctx, userId, 'root_admin');
   return userId;
 }
@@ -53,10 +47,9 @@ async function seedTrustLink(
 
 async function insertOrganizer(
   ctx: MutationCtx,
-  organizer: OrganizerInsert,
+  organizer: Parameters<typeof insertSeedOrganizer>[1],
 ): Promise<Id<'organizers'>> {
-  // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- helper preserves historical test fixture semantics while supplying the required schema field
-  return await ctx.db.insert('organizers', {
+  return await insertSeedOrganizer(ctx, {
     isPublicDirectory: false,
     ...organizer,
   });
@@ -140,9 +133,8 @@ describe('Communities', () => {
 
   it('non-admin cannot create an organizer', async () => {
     const t = convexTest();
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {name: 'User'});
+    const userId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User',
     });
 
     const user = t.withIdentity({subject: userId});
@@ -161,9 +153,7 @@ describe('Communities', () => {
 
     // Create organizers directly
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       await insertOrganizer(ctx, {name: 'Community 1'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       await insertOrganizer(ctx, {
         name: 'Community 2',
         email: 'org2@example.com',
@@ -184,13 +174,11 @@ describe('Communities', () => {
 
   it('authenticated user can read organizers', async () => {
     const t = convexTest();
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {name: 'User'});
+    const userId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User',
     });
 
     const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       return await insertOrganizer(ctx, {
         name: 'Public Community',
         status: 'published',
@@ -208,13 +196,11 @@ describe('Communities', () => {
 
   it('authenticated non-admin cannot read published organizers outside the public directory', async () => {
     const t = convexTest();
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {name: 'User'}),
-    );
+    const userId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User',
+    });
 
     const organizerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       insertOrganizer(ctx, {
         name: 'Private Published Community',
         status: 'published',
@@ -231,26 +217,22 @@ describe('Communities', () => {
 
   it('authenticated non-admin list includes public-directory organizers and excludes draft organizers', async () => {
     const t = convexTest();
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {name: 'User'}),
-    );
+    const userId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User',
+    });
 
     await t.run(async (ctx) =>
       Promise.all([
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {
           name: 'Published Community',
           status: 'published',
           isPublicDirectory: true,
         }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {
           name: 'Private Published Community',
           status: 'published',
           isPublicDirectory: false,
         }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {name: 'Draft Community', status: 'draft'}),
       ]),
     );
@@ -278,7 +260,6 @@ describe('Communities', () => {
     })) as Id<'users'>;
 
     const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup
       insertOrganizer(ctx, {
         name: 'Private Published Org BRA399',
         status: 'published',
@@ -308,7 +289,6 @@ describe('Communities', () => {
     })) as Id<'users'>;
 
     const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup
       insertOrganizer(ctx, {
         name: 'Revoked Only Org BRA399',
         status: 'published',
@@ -332,13 +312,11 @@ describe('Communities', () => {
 
   it('authenticated non-admin cannot read organizers with explicit draft status', async () => {
     const t = convexTest();
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {name: 'User'}),
-    );
+    const userId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User',
+    });
 
     const organizerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       insertOrganizer(ctx, {name: 'Draft Community', status: 'draft'}),
     );
 
@@ -351,12 +329,10 @@ describe('Communities', () => {
 
   it('community admin can read organizers with explicit draft status', async () => {
     const t = convexTest();
-    const userId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {name: 'Community Admin'}),
-    );
+    const userId = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'Community Admin',
+    });
     const organizerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       insertOrganizer(ctx, {name: 'Draft Community', status: 'draft'}),
     );
 
@@ -378,7 +354,6 @@ describe('Communities', () => {
     });
 
     const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       return await insertOrganizer(ctx, {name: 'Old Name'});
     });
 
@@ -403,7 +378,6 @@ describe('Communities', () => {
     });
 
     const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       return await insertOrganizer(ctx, {name: 'To Delete'});
     });
 
@@ -423,9 +397,7 @@ describe('Communities', () => {
     });
 
     const {orgA, orgB} = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       const a = await insertOrganizer(ctx, {name: 'Org A'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       const b = await insertOrganizer(ctx, {name: 'Org B'});
       await seedTrustLink(ctx, a, b);
       return {orgA: a, orgB: b};
@@ -459,9 +431,7 @@ describe('Communities', () => {
     });
 
     const {orgA, orgB} = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       const a = await insertOrganizer(ctx, {name: 'Org A'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       const b = await insertOrganizer(ctx, {name: 'Org B'});
       await seedTrustLink(ctx, a, b);
       return {orgA: a, orgB: b};
@@ -495,9 +465,7 @@ describe('Communities', () => {
     });
 
     const {orgA, orgB} = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       const a = await insertOrganizer(ctx, {name: 'Org A'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       const b = await insertOrganizer(ctx, {name: 'Org B'});
       await seedTrustLink(ctx, a, b);
       return {orgA: a, orgB: b};
@@ -528,10 +496,8 @@ describe('Communities', () => {
     });
 
     const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       const orgId = await insertOrganizer(ctx, {name: 'Community'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-      await ctx.db.insert('events', {
+      await insertSeedEvent(ctx, {
         title: 'Event',
         date: '2024-01-01',
         price: 100,
@@ -557,15 +523,14 @@ describe('Communities', () => {
         createRootAdmin(ctx, 'Root Admin', 'root@test.com'),
       );
       const orgId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {name: 'Test Org', email: 'org@test.com'}),
       );
-      const regularUserId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
+      const regularUserId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
           name: 'Regular User',
           email: 'user@test.com',
-        }),
+        },
       );
       return {t, rootAdminId, orgId, regularUserId};
     }
@@ -592,7 +557,6 @@ describe('Communities', () => {
 
       // Create Org B
       const orgB = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {name: 'Org B'}),
       );
 
@@ -616,8 +580,7 @@ describe('Communities', () => {
       const asRootAdmin = t.withIdentity({subject: rootAdminId});
 
       // Delete the organizer so the ID becomes stale
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- cleanup of test data; no production delete mutation for this entity
-      await t.run(async (ctx) => ctx.db.delete(orgId));
+      await asRootAdmin.mutation(api.communities.profile.remove, {id: orgId});
 
       await expect(
         asRootAdmin.mutation(api.communities.profile.update, {
@@ -653,7 +616,6 @@ describe('Communities', () => {
         createRootAdmin(ctx, 'Root Admin'),
       );
       const organizerId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {name: 'Platform Org'}),
       );
 
@@ -673,7 +635,6 @@ describe('Communities', () => {
         createRootAdmin(ctx, 'Root Admin'),
       );
       const organizerId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {
           name: 'Platform Org',
           isPlatformOrganizer: true,
@@ -692,12 +653,10 @@ describe('Communities', () => {
 
     it('non-admin cannot set isPlatformOrganizer', async () => {
       const t = convexTest();
-      const userId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {name: 'Regular User'}),
-      );
+      const userId = await t.mutation(api.testing.users.seedEmaillessUser, {
+        name: 'Regular User',
+      });
       const organizerId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {name: 'Some Org'}),
       );
 
@@ -716,7 +675,6 @@ describe('Communities', () => {
         createRootAdmin(ctx, 'Root Admin'),
       );
       const organizerId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {name: 'Platform Org'}),
       );
 
@@ -740,7 +698,6 @@ describe('Communities', () => {
     it('does not return email, contactInfo, vettingQuestions, or stripe data', async () => {
       const t = convexTest();
       await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         await insertOrganizer(ctx, {
           name: 'Sensitive Org',
           isPublicDirectory: true,
@@ -787,16 +744,13 @@ describe('Communities', () => {
     it('excludes communities explicitly marked draft', async () => {
       const t = convexTest();
 
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
+      const draftOrgId = await t.run(async (ctx) => {
         const orgId = await insertOrganizer(ctx, {
           name: 'Draft Directory Org',
           isPublicDirectory: true,
-          status: 'draft',
         });
 
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: 'Draft Org Public Event',
           date: '2030-07-01T20:00:00.000Z',
           price: 500,
@@ -805,6 +759,11 @@ describe('Communities', () => {
           visibility: 'public',
           organizerId: orgId,
         });
+        return orgId;
+      });
+      await t.mutation(api.testing.communities.seedOrganizerStatusDirect, {
+        organizerId: draftOrgId,
+        status: 'draft',
       });
 
       const results = await t.query(
@@ -819,15 +778,13 @@ describe('Communities', () => {
 
       await t.run(async (ctx) => {
         // Community explicitly opted out of public directory
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         const privateOrgId = await insertOrganizer(ctx, {
           name: 'Opted Out Org',
           isPublicDirectory: false,
           status: 'published',
         });
         // Has a public event, but should NOT appear
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: 'Public Event from Private Org',
           date: '2030-07-01T20:00:00.000Z',
           price: 500,
@@ -838,14 +795,12 @@ describe('Communities', () => {
         });
 
         // Community opted in
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         const publicOrgId = await insertOrganizer(ctx, {
           name: 'Public Org',
           isPublicDirectory: true,
           status: 'published',
         });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: 'Public Event',
           date: '2030-08-01T20:00:00.000Z',
           price: 500,
@@ -873,14 +828,11 @@ describe('Communities', () => {
         createRootAdmin(ctx, 'Root Admin'),
       );
 
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally creating a legacy draft organizer with a published event to reproduce admin directory visibility
+      const draftOrgId = await t.run(async (ctx) => {
         const organizerId = await insertOrganizer(ctx, {
           name: 'Draft Admin Community',
-          status: 'draft',
         });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally inserting a published event to verify root-admin directory visibility for legacy draft communities
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: 'Draft Community Public Event',
           date: '2030-09-01T20:00:00.000Z',
           price: 500,
@@ -889,6 +841,11 @@ describe('Communities', () => {
           visibility: 'public',
           organizerId,
         });
+        return organizerId;
+      });
+      await t.mutation(api.testing.communities.seedOrganizerStatusDirect, {
+        organizerId: draftOrgId,
+        status: 'draft',
       });
 
       const asAdmin = t.withIdentity({subject: rootAdminId});
@@ -909,7 +866,6 @@ describe('Communities', () => {
       );
 
       await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally creating draft organizer without published events to verify events-picker gating
         await insertOrganizer(ctx, {
           name: 'Draft Empty Community',
           status: 'draft',
@@ -940,13 +896,10 @@ describe('Communities', () => {
         createRootAdmin(ctx, 'Granting Admin'),
       );
       const organizerId = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- draft org + published event is intentionally invalid; seedEvent rejects this combination and the regression needs this exact state
         const organizerId = await insertOrganizer(ctx, {
           name: 'Managed Draft Community',
-          status: 'draft',
         });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- published event under draft org is intentionally invalid; mirrors existing backend access-control regression coverage
-        await ctx.db.insert('events', {
+        await insertSeedEvent(ctx, {
           title: 'Managed Draft Event',
           date: '2030-09-15T20:00:00.000Z',
           price: 500,
@@ -956,6 +909,10 @@ describe('Communities', () => {
           organizerId,
         });
         return organizerId;
+      });
+      await t.mutation(api.testing.communities.seedOrganizerStatusDirect, {
+        organizerId,
+        status: 'draft',
       });
       await t.mutation(api.testing.communities.seedCommunityAdmin, {
         userId: communityAdminId,
@@ -979,7 +936,6 @@ describe('Communities', () => {
     it('returns community matching the slug', async () => {
       const t = convexTest();
       await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         await insertOrganizer(ctx, {
           name: 'Slug Community',
           slug: 'slug-community',
@@ -1016,7 +972,6 @@ describe('Communities', () => {
     it('returns null for a non-directory community', async () => {
       const t = convexTest();
       await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         await insertOrganizer(ctx, {
           name: 'Private Community',
           slug: 'private-slug',
@@ -1037,7 +992,6 @@ describe('Communities', () => {
       const t = convexTest();
 
       await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         const organizerId = await insertOrganizer(ctx, {
           name: 'Overflow Slug Community',
           slug: 'overflow-slug-community',
@@ -1047,8 +1001,7 @@ describe('Communities', () => {
 
         await Promise.all(
           Array.from({length: 501}, (_, index) =>
-            // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-            ctx.db.insert('events', {
+            insertSeedEvent(ctx, {
               title: `Overflow Event ${index + 1}`,
               date: `2031-02-${String((index % 28) + 1).padStart(2, '0')}T20:00:00.000Z`,
               price: 900,
@@ -1074,7 +1027,6 @@ describe('Communities', () => {
     it('returns null for draft communities even when directory flag is true', async () => {
       const t = convexTest();
       await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         await insertOrganizer(ctx, {
           name: 'Draft Slug Community',
           slug: 'draft-slug',
@@ -1094,7 +1046,6 @@ describe('Communities', () => {
     it('returns only public-safe fields', async () => {
       const t = convexTest();
       await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         await insertOrganizer(ctx, {
           name: 'Safe Slug Community',
           slug: 'safe-slug',
@@ -1126,12 +1077,10 @@ describe('Communities', () => {
   describe('getBySlugOrId', () => {
     it('allows authenticated users to read published non-directory communities with vetting questions', async () => {
       const t = convexTest();
-      const viewerId = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user for query authorization test
-        return await ctx.db.insert('users', {name: 'Vetting Link User'});
+      const viewerId = await t.mutation(api.testing.users.seedEmaillessUser, {
+        name: 'Vetting Link User',
       });
       const organization = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         return await insertOrganizer(ctx, {
           name: 'Vetting Community',
           email: 'private-vetting@example.com',
@@ -1184,12 +1133,10 @@ describe('Communities', () => {
 
     it('returns null for draft non-directory communities', async () => {
       const t = convexTest();
-      const viewerId = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user for query authorization test
-        return await ctx.db.insert('users', {name: 'Draft Viewer'});
+      const viewerId = await t.mutation(api.testing.users.seedEmaillessUser, {
+        name: 'Draft Viewer',
       });
       await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         await insertOrganizer(ctx, {
           name: 'Draft Vetting Community',
           status: 'draft',
@@ -1219,12 +1166,10 @@ describe('Communities', () => {
 
     it('preserves community-admin access to draft communities by slug', async () => {
       const t = convexTest();
-      const adminId = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user for query authorization test
-        return await ctx.db.insert('users', {name: 'Draft Community Admin'});
+      const adminId = await t.mutation(api.testing.users.seedEmaillessUser, {
+        name: 'Draft Community Admin',
       });
       const organizerId = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         return await insertOrganizer(ctx, {
           name: 'Admin Draft Community',
           email: 'admin-draft-private@example.com',
@@ -1250,18 +1195,12 @@ describe('Communities', () => {
 
     it('returns null for published communities without vetting questions', async () => {
       const t = convexTest();
-      const viewerId = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user for query authorization test
-        return await ctx.db.insert('users', {name: 'No Vetting Viewer'});
+      const viewerId = await t.mutation(api.testing.users.seedEmaillessUser, {
+        name: 'No Vetting Viewer',
       });
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        await insertOrganizer(ctx, {
-          name: 'No Vetting Community',
-          status: 'published',
-          slug: 'no-vetting-community',
-          isPublicDirectory: false,
-        });
+      await t.mutation(api.testing.communities.seedOrganizerNoVetting, {
+        name: 'No Vetting Community',
+        isPublicDirectory: false,
       });
 
       const asViewer = t.withIdentity({subject: viewerId});
@@ -1540,16 +1479,20 @@ describe('Communities', () => {
   });
 
   describe('update — directory and new fields', () => {
+    const SAVED_QUESTIONS = [
+      {id: 'q-saved', question: 'Why?', type: 'text' as const, required: true},
+    ];
+
     async function setupDirectoryData() {
       const t = convexTest();
       const rootAdminId = await t.run(async (ctx) =>
         createRootAdmin(ctx, 'Root Admin', 'root@test.com'),
       );
       const orgId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {
           name: 'Dir Org',
           email: 'dir@test.com',
+          vettingQuestions: SAVED_QUESTIONS,
           stripeConnectedAccountId: 'acct_dir_org',
           stripeOnboardingStatus: 'complete',
           stripeChargesEnabled: true,
@@ -1634,7 +1577,7 @@ describe('Communities', () => {
         });
 
         const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
-        expect(organizer?.vettingQuestions).toBeUndefined();
+        expect(organizer?.vettingQuestions).toEqual(SAVED_QUESTIONS);
       },
     );
 
@@ -1694,7 +1637,7 @@ describe('Communities', () => {
       });
 
       const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
-      expect(organizer?.vettingQuestions).toBeUndefined();
+      expect(organizer?.vettingQuestions).toEqual(SAVED_QUESTIONS);
     });
 
     it('accepts choice vetting questions that have options', async () => {
@@ -1756,19 +1699,17 @@ describe('Communities', () => {
     });
 
     it('update with logoStorageId: null clears a pre-existing value', async () => {
-      const {t, rootAdminId, orgId} = await setupDirectoryData();
+      const {t, rootAdminId} = await setupDirectoryData();
 
-      // Seed a non-null logoStorageId via test storage.
-      // Raw patch is intentional: no production path sets logoStorageId without
-      // the upload confirmation flow, so we inject the precondition directly to
-      // test that the mutation can clear a pre-existing value.
-      const fakeStorageId = await t.run(async (ctx) => {
-        const id = await ctx.storage.store(
+      const {fakeStorageId, orgId} = await t.run(async (ctx) => {
+        const fakeStorageId = await ctx.storage.store(
           new Blob(['fake-logo'], {type: 'image/png'}),
         );
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- seeding unconfirmed logoStorageId to test null-clear path; no production mutation accepts unconfirmed uploads
-        await ctx.db.patch('organizers', orgId, {logoStorageId: id});
-        return id;
+        const orgId = await insertOrganizer(ctx, {
+          name: 'Logo Org',
+          logoStorageId: fakeStorageId,
+        });
+        return {fakeStorageId, orgId};
       });
 
       // Verify it was set
@@ -1804,12 +1745,9 @@ describe('Communities', () => {
       const rootAdminId = await t.run(async (ctx) =>
         createRootAdmin(ctx, 'Root Admin', 'root@test.com'),
       );
-      const orgId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        insertOrganizer(ctx, {
-          name: 'Legacy Org',
-          email: 'legacy@test.com',
-        }),
+      const orgId = await t.mutation(
+        api.testing.communities.seedOrganizerNoVetting,
+        {name: 'Legacy Org', email: 'legacy@test.com', omitStatus: true},
       );
 
       const asAdmin = t.withIdentity({subject: rootAdminId});
@@ -1829,7 +1767,6 @@ describe('Communities', () => {
         createRootAdmin(ctx, 'Root Admin', 'root@test.com'),
       );
       const orgId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
         insertOrganizer(ctx, {
           name: 'No Stripe Org',
           status: 'draft',
@@ -1895,7 +1832,6 @@ describe('Communities', () => {
       createRootAdmin(ctx, 'Rate Limit Admin', 'ratelimit@test.com'),
     );
     const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       insertOrganizer(ctx, {name: 'Rate Limit Org'}),
     );
 
@@ -2063,7 +1999,6 @@ describe('communities.update vetting question orphan cleanup', () => {
       return await createRootAdmin(ctx);
     });
     const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       return await insertOrganizer(ctx, {
         name: 'Test Community',
         vettingQuestions: [
@@ -2083,13 +2018,11 @@ describe('communities.update vetting question orphan cleanup', () => {
         ],
       });
     });
-    const userId1 = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {name: 'User1'}),
-    );
+    const userId1 = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User1',
+    });
     const appId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup requires specific application state not achievable via seedApplication
-      return await ctx.db.insert('applications', {
+      return await insertSeedApplication(ctx, {
         userId: userId1,
         organizerId,
         status: 'pending',
@@ -2115,7 +2048,6 @@ describe('communities.update vetting question orphan cleanup', () => {
       return await createRootAdmin(ctx);
     });
     const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       return await insertOrganizer(ctx, {
         name: 'Test Community',
         vettingQuestions: [
@@ -2128,13 +2060,11 @@ describe('communities.update vetting question orphan cleanup', () => {
         ],
       });
     });
-    const userId1 = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {name: 'User1'}),
-    );
+    const userId1 = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User1',
+    });
     const appId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup requires specific application state not achievable via seedApplication
-      return await ctx.db.insert('applications', {
+      return await insertSeedApplication(ctx, {
         userId: userId1,
         organizerId,
         status: 'pending',
@@ -2165,7 +2095,6 @@ describe('communities.update vetting question orphan cleanup', () => {
       return await createRootAdmin(ctx);
     });
     const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       return await insertOrganizer(ctx, {
         name: 'Test Community',
         vettingQuestions: [
@@ -2184,13 +2113,11 @@ describe('communities.update vetting question orphan cleanup', () => {
         ],
       });
     });
-    const userId1 = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {name: 'User1'}),
-    );
+    const userId1 = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User1',
+    });
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup requires specific application state not achievable via seedApplication
-      await ctx.db.insert('applications', {
+      await insertSeedApplication(ctx, {
         userId: userId1,
         organizerId,
         status: 'pending',
@@ -2226,7 +2153,6 @@ describe('communities.update vetting question orphan cleanup', () => {
       return await createRootAdmin(ctx);
     });
     const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       return await insertOrganizer(ctx, {
         name: 'Test Community',
         vettingQuestions: [
@@ -2239,13 +2165,11 @@ describe('communities.update vetting question orphan cleanup', () => {
         ],
       });
     });
-    const userId1 = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {name: 'User1'}),
-    );
+    const userId1 = await t.mutation(api.testing.users.seedEmaillessUser, {
+      name: 'User1',
+    });
     const appId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup requires specific application state not achievable via seedApplication
-      return await ctx.db.insert('applications', {
+      return await insertSeedApplication(ctx, {
         userId: userId1,
         organizerId,
         status: 'approved',
@@ -2279,7 +2203,6 @@ describe('update — cascade events on draft transition', () => {
       createRootAdmin(ctx, 'Root Admin'),
     );
     const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       insertOrganizer(ctx, {
         name: 'Cascade Org',
         slug: 'cascade-org',
@@ -2302,8 +2225,7 @@ describe('update — cascade events on draft transition', () => {
 
     const [pubEvent1, pubEvent2, draftEvent] = await t.run(async (ctx) =>
       Promise.all([
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        ctx.db.insert('events', {
+        insertSeedEvent(ctx, {
           title: 'Pub Event 1',
           price: 1000,
           totalTickets: 50,
@@ -2312,8 +2234,7 @@ describe('update — cascade events on draft transition', () => {
           visibility: 'public',
           organizerId: orgId,
         }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        ctx.db.insert('events', {
+        insertSeedEvent(ctx, {
           title: 'Pub Event 2',
           price: 2000,
           totalTickets: 100,
@@ -2322,8 +2243,7 @@ describe('update — cascade events on draft transition', () => {
           visibility: 'public',
           organizerId: orgId,
         }),
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        ctx.db.insert('events', {
+        insertSeedEvent(ctx, {
           title: 'Draft Event',
           price: 500,
           totalTickets: 25,
@@ -2357,8 +2277,7 @@ describe('update — cascade events on draft transition', () => {
     const {t, rootAdminId, orgId} = await setupCascadeData();
 
     const eventId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-      ctx.db.insert('events', {
+      insertSeedEvent(ctx, {
         title: 'Stays Published',
         price: 1000,
         totalTickets: 50,

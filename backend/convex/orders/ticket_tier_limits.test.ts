@@ -1706,15 +1706,10 @@ describe('resale holds when the organizer resumes primary sales', () => {
       status: 'listed',
     });
     // Mark 1 of 2 Quarter tickets sold so only 1 remains (25c < 50c -> unpurchasable).
-    await t.run(async (ctx) => {
-      const ev = await ctx.db.get('events', eventId);
-      if (ev?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: leave 1 ticket remaining in 25c tier.
-        await ctx.db.patch('event_inventory', ev.inventoryId, {
-          soldCount: 1,
-          tierCounts: {[EARLY]: {soldCount: 1, heldCount: 0}},
-        });
-      }
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: 1,
+      tierCounts: {[EARLY]: {soldCount: 1, heldCount: 0}},
     });
 
     const availability = await t
@@ -1726,15 +1721,10 @@ describe('resale holds when the organizer resumes primary sales', () => {
 
     // When 1 event seat remains and a 25c tier still has 2 of its own limit left,
     // both soldOutTierIds and tierRemaining agree it is unpurchasable (0 left).
-    await t.run(async (ctx) => {
-      const ev = await ctx.db.get('events', eventId);
-      if (ev?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: 1 event seat remaining overall while Quarter tier has 2 left.
-        await ctx.db.patch('event_inventory', ev.inventoryId, {
-          soldCount: 1,
-          tierCounts: {[GENERAL]: {soldCount: 1, heldCount: 0}},
-        });
-      }
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: 1,
+      tierCounts: {[GENERAL]: {soldCount: 1, heldCount: 0}},
     });
     const oneEventSeatLeft = await t
       .withIdentity({subject: buyerId})
@@ -1744,15 +1734,10 @@ describe('resale holds when the organizer resumes primary sales', () => {
 
     // When the entire event is sold out (capacityRemaining === 0), unlimited
     // tiers (GENERAL) are NOT marked in per-tier soldOutTierIds.
-    await t.run(async (ctx) => {
-      const ev = await ctx.db.get('events', eventId);
-      if (ev?.inventoryId) {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: exhaust event capacity via GENERAL tier.
-        await ctx.db.patch('event_inventory', ev.inventoryId, {
-          soldCount: 2,
-          tierCounts: {[GENERAL]: {soldCount: 2, heldCount: 0}},
-        });
-      }
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: 2,
+      tierCounts: {[GENERAL]: {soldCount: 2, heldCount: 0}},
     });
     const fullEvent = await t
       .withIdentity({subject: buyerId})
@@ -1808,37 +1793,26 @@ describe('resale holds when the organizer resumes primary sales', () => {
       (await t.run((ctx) => ctx.db.get('resale_listings', listedId)))?.status,
     ).toBe('cancelled');
 
-    // Simulate a concurrent pending listing + open buyer order when an external
-    // refund arrives via webhook: applyExternalRefund releases buyer order & cancels listing.
-    const buyerOrderId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: insert open buyer resale order + pending listing.
-      const pendingListingId = await ctx.db.insert('resale_listings', {
-        ticketId,
-        eventId,
-        sellerId,
-        status: 'pending',
-        buyerId,
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: insert open buyer resale order.
-      const bOrderId = await ctx.db.insert('ticket_orders', {
-        userId: buyerId,
-        eventId,
-        kind: 'resale',
-        quantity: 1,
-        tier: EARLY,
-        amountCents: 1500,
-        currency: 'USD',
-        state: 'open',
-        expiresAt: Date.now() + 600_000,
-        resaleListingId: pendingListingId,
-        trustSource: 'open_access',
-      });
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: link pendingOrderId on pending listing.
-      await ctx.db.patch('resale_listings', pendingListingId, {
-        pendingOrderId: bOrderId,
-      });
-      return {bOrderId, pendingListingId};
+    // A buyer starts a resale checkout before the external refund webhook
+    // arrives. Resale opens only once the event is sold out.
+    const pendingListingId = await t.mutation(
+      api.testing.resale.seedResaleListing,
+      {ticketId, eventId, sellerId, status: 'listed'},
+    );
+    const totalTickets = await t.run(
+      async (ctx) => (await ctx.db.get('events', eventId))!.totalTickets,
+    );
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      soldCount: totalTickets,
     });
+    const {orderId: buyerOrderId} = await t
+      .withIdentity({subject: buyerId})
+      .mutation(api.orders.core.openResale, {
+        eventId,
+        tier: EARLY,
+        totalAmount: 1500,
+      });
 
     // _prepareTicketsForRefund rejects while a pending listing exists.
     await expect(
@@ -1854,8 +1828,8 @@ describe('resale holds when the organizer resumes primary sales', () => {
     });
 
     const [afterListing, afterBuyerOrder] = await t.run(async (ctx) => [
-      await ctx.db.get('resale_listings', buyerOrderId.pendingListingId),
-      await ctx.db.get('ticket_orders', buyerOrderId.bOrderId),
+      await ctx.db.get('resale_listings', pendingListingId),
+      await ctx.db.get('ticket_orders', buyerOrderId),
     ]);
     expect(afterListing?.status).toBe('cancelled');
     expect(afterBuyerOrder?.state).toBe('released');

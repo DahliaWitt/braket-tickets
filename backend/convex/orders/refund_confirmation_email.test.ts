@@ -151,9 +151,9 @@ describe('refund confirmation emails', () => {
     // One ticket checked in: the standard refund preserves it, so this stays
     // a partial refund of the remaining valid ticket.
     const tickets = await getOrderTickets(t, orderId);
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a checked-in ticket without the scanner flow
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'used'});
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'used',
     });
 
     await t
@@ -196,9 +196,9 @@ describe('refund confirmation emails', () => {
       piSuffix: 'force_refund',
     });
     const tickets = await getOrderTickets(t, orderId);
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a checked-in ticket without the scanner flow
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'used'});
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'used',
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
@@ -364,9 +364,9 @@ describe('refund confirmation emails', () => {
       piSuffix: 'echo_refund',
     });
     const tickets = await getOrderTickets(t, orderId);
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a checked-in ticket without the scanner flow
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'used'});
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'used',
     });
 
     // The force refund's webhook echo lands first: it auto-selects only the
@@ -814,9 +814,8 @@ describe('refund confirmation emails', () => {
       piSuffix: 'vanished_refund',
     });
 
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates an order whose owning user row is gone
-      await ctx.db.delete('users', buyerId);
+    await t.mutation(api.testing.users.deleteUserLeavingReferences, {
+      userId: buyerId,
     });
 
     await t.mutation(internal.orders.core.applyExternalRefund, {
@@ -851,9 +850,9 @@ describe('refund confirmation emails', () => {
       piSuffix: 'used_force',
     });
     const tickets = await getOrderTickets(t, orderId);
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates a checked-in ticket without the scanner flow
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'used'});
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'used',
     });
 
     // External dashboard full refund: money fully returned, but the webhook
@@ -922,9 +921,10 @@ describe('refund confirmation emails', () => {
       resaleFeeCents: 250,
       sellerRefundState: 'pending',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    // A completed resale marks the seller's ticket refunded.
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'refunded',
     });
 
     // The seller-payout refund's charge.refunded webhook arriving BEFORE the
@@ -980,9 +980,10 @@ describe('refund confirmation emails', () => {
         resaleFeeCents: 2500 - payouts[index]!,
         sellerRefundState: 'pending',
       });
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
-        await ctx.db.patch('tickets', ticket._id, {status: 'refunded'});
+      // A completed resale marks the seller's ticket refunded.
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: ticket._id,
+        status: 'refunded',
       });
     }
 
@@ -1034,9 +1035,10 @@ describe('refund confirmation emails', () => {
       resaleFeeCents: 250,
       sellerRefundState: 'pending',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    // A completed resale marks the seller's ticket refunded.
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'refunded',
     });
 
     // $10 genuine dashboard refund: it matches no in-flight payout amount
@@ -1082,9 +1084,10 @@ describe('refund confirmation emails', () => {
       resaleFeeCents: 250,
       sellerRefundState: 'failed',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    // A completed resale marks the seller's ticket refunded.
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'refunded',
     });
 
     await t.mutation(internal.orders.core.applyExternalRefund, {
@@ -1123,9 +1126,10 @@ describe('refund confirmation emails', () => {
       resaleFeeCents: 250,
       sellerRefundState: 'retrying',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    // A completed resale marks the seller's ticket refunded.
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'refunded',
     });
 
     await t.mutation(internal.orders.core.applyExternalRefund, {
@@ -1168,9 +1172,10 @@ describe('refund confirmation emails', () => {
       resaleFeeCents: 250,
       sellerRefundState: 'completed',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    // A completed resale marks the seller's ticket refunded.
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'refunded',
     });
     await t.mutation(internal.orders.core.recordFinancialEvent, {
       orderId,
@@ -1234,9 +1239,10 @@ describe('refund confirmation emails', () => {
       resaleFeeCents: 250,
       sellerRefundState: 'completed',
     });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
-      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    // A completed resale marks the seller's ticket refunded.
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'refunded',
     });
     await t.mutation(internal.orders.core.recordFinancialEvent, {
       orderId,

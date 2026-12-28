@@ -420,13 +420,11 @@ describe('checked-in counter migration', () => {
       });
     }
 
-    await t.run(async (ctx) => {
-      // Simulate pre-cutover drift: 3 recorded check-ins, 1 used ticket left.
-      await ctx.db.patch('events', inflatedEventId, {checkedInCount: 3});
-      // Simulate legacy event whose checkedInCount was never populated.
-      await ctx.db.patch('events', missingCounterEventId, {
-        checkedInCount: undefined,
-      });
+    // Simulate pre-cutover drift: 3 recorded check-ins, 1 used ticket left.
+    // The missing-counter event needs no setup: seeded events have no baseline.
+    await t.mutation(api.testing.events.overrideCheckedInBaseline, {
+      eventId: inflatedEventId,
+      checkedInCount: 3,
     });
 
     await expect(
@@ -554,58 +552,54 @@ describe('backfillMarketingEmailShardedStats migration', () => {
     })) as Id<'events'>;
 
     const sentAt = Date.now() - 10 * 60_000;
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails and marketingEmailDeliveries have no seed helpers; direct inserts are required to stage drifted delivery rows for reconciliation testing */
-    const {driftedEmailId, cleanZeroEmailId} = await t.run(async (ctx) => {
-      const driftedId = await ctx.db.insert('eventMarketingEmails', {
+    const driftedEmailId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: sentAt,
         status: 'sent',
         recipientCount: 2,
         sentAt,
-      });
-      await ctx.db.insert('marketingEmailDeliveries', {
-        eventMarketingEmailId: driftedId,
-        eventId,
-        organizerId,
-        userId: userA,
-        recipient: 'marketing-mig-a@example.com',
-        targetUrl: 'https://braket.gay/events/mig',
-        openToken: 'mig-open-a',
-        clickToken: 'mig-click-a',
-        sentAt,
-        openCount: 2,
-        clickCount: 1,
-        openedAt: sentAt + 1000,
-        clickedAt: sentAt + 2000,
-      });
-      await ctx.db.insert('marketingEmailDeliveries', {
-        eventMarketingEmailId: driftedId,
-        eventId,
-        organizerId,
-        userId: userB,
-        recipient: 'marketing-mig-b@example.com',
-        targetUrl: 'https://braket.gay/events/mig',
-        openToken: 'mig-open-b',
-        clickToken: 'mig-click-b',
-        sentAt,
-        openCount: 0,
-        clickCount: 0,
-      });
-
-      const cleanZeroId = await ctx.db.insert('eventMarketingEmails', {
+      },
+    );
+    await t.mutation(api.testing.marketing.seedLegacyMarketingDelivery, {
+      eventMarketingEmailId: driftedEmailId,
+      eventId,
+      organizerId,
+      userId: userA,
+      recipient: 'marketing-mig-a@example.com',
+      targetUrl: 'https://braket.gay/events/mig',
+      openToken: 'mig-open-a',
+      clickToken: 'mig-click-a',
+      sentAt,
+      openCount: 2,
+      clickCount: 1,
+      openedAt: sentAt + 1000,
+      clickedAt: sentAt + 2000,
+    });
+    await t.mutation(api.testing.marketing.seedLegacyMarketingDelivery, {
+      eventMarketingEmailId: driftedEmailId,
+      eventId,
+      organizerId,
+      userId: userB,
+      recipient: 'marketing-mig-b@example.com',
+      targetUrl: 'https://braket.gay/events/mig',
+      openToken: 'mig-open-b',
+      clickToken: 'mig-click-b',
+      sentAt,
+      openCount: 0,
+      clickCount: 0,
+    });
+    const cleanZeroEmailId = await t.mutation(
+      api.testing.marketing.seedEventMarketingEmail,
+      {
         eventId,
         adminId,
         scheduledFor: sentAt + 60 * 60_000,
         status: 'scheduled',
-      });
-
-      return {
-        driftedEmailId: driftedId,
-        cleanZeroEmailId: cleanZeroId,
-      };
-    });
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+      },
+    );
 
     // Live opens/clicks recorded in shardedCounter before reconciliation runs.
     await t.run(async (ctx) => {
