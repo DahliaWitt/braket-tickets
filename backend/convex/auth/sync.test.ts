@@ -386,7 +386,7 @@ describe('auth_sync', () => {
       }
     });
 
-    it('links an existing local user by matching verified email and records an audit log', async () => {
+    it('links an existing local user by matching verified email', async () => {
       const t = convexTest();
 
       const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -412,15 +412,6 @@ describe('auth_sync', () => {
         expect(user?.betterAuthUserId).toBe('ba-user-legacy');
         expect(user?.authEmailVerified).toBe(true);
         expect(user?.emailVerificationTime).toBe(54321);
-
-        const latestAudit = await ctx.db
-          .query('adminAuditLogs')
-          .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-          .order('desc')
-          .first();
-
-        expect(latestAudit?.action).toBe('auth.social_signin.linked_existing');
-        expect(latestAudit?.source).toBe('better_auth_sync');
       });
     });
 
@@ -570,16 +561,6 @@ describe('auth_sync', () => {
     it('links an unlinked app user to the matching Better Auth user and is idempotent', async () => {
       const t = convexTest();
 
-      const actorUserId = (await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: 'actor@example.com',
-          name: 'Actor',
-          betterAuthUserId: 'ba-actor',
-          isRootAdmin: true,
-        },
-      )) as Id<'users'>;
-
       const targetUserId = (await t.mutation(
         api.testing.users.createUserDirectly,
         {
@@ -598,9 +579,7 @@ describe('auth_sync', () => {
 
       const firstRun = await t.mutation(
         internal.auth.sync.backfillAuthUserLinks,
-        {
-          actorUserId,
-        },
+        {},
       );
 
       expect(firstRun.linked).toBe(1);
@@ -615,9 +594,7 @@ describe('auth_sync', () => {
 
       const secondRun = await t.mutation(
         internal.auth.sync.backfillAuthUserLinks,
-        {
-          actorUserId,
-        },
+        {},
       );
       expect(secondRun.linked).toBe(0);
       expect(secondRun.skipped).toBeGreaterThan(0);
@@ -625,16 +602,6 @@ describe('auth_sync', () => {
 
     it('skips duplicate-email collisions and records a collision sample', async () => {
       const t = convexTest();
-
-      const actorUserId = (await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: 'actor@example.com',
-          name: 'Actor',
-          betterAuthUserId: 'ba-actor',
-          isRootAdmin: true,
-        },
-      )) as Id<'users'>;
 
       // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: duplicate emails to test collision handling; createUserDirectly deduplicates by email
       await t.run(async (ctx) => {
@@ -652,9 +619,7 @@ describe('auth_sync', () => {
 
       const result = await t.mutation(
         internal.auth.sync.backfillAuthUserLinks,
-        {
-          actorUserId,
-        },
+        {},
       );
 
       expect(result.linked).toBe(0);

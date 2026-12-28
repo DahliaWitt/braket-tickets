@@ -356,7 +356,7 @@ export const refund = action({
       refundedBy: userId,
       lostProcessingFeeCents: nextLostProcessingFeeCents,
       auditAction: 'payment.refund',
-      auditSource: `Partial refund: ${ticketIdsToRefund.length} tickets`,
+      auditSource: `Refunded ${ticketIdsToRefund.length} ticket(s)`,
       stripeReason: `Partial refund: ${validTicketCount} of ${refundInfo.totalTicketCount} tickets`,
       stripeIdempotencyKey: generateStripeIdempotencyKey(orderId, 'refund'),
     });
@@ -454,7 +454,7 @@ export const forceRefundAll = action({
       refundedBy: userId,
       lostProcessingFeeCents,
       auditAction: 'payment.force-refund-all',
-      auditSource: `Force refund: ${ticketIdsToRefund.length} tickets (all)`,
+      auditSource: `Force refund: all ${ticketIdsToRefund.length} ticket(s)`,
       stripeReason: `Admin force refund (${ticketIdsToRefund.length} remaining tickets)`,
       stripeIdempotencyKey: generateStripeIdempotencyKey(
         orderId,

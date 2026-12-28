@@ -49,7 +49,7 @@ These remain important, but they are **not** the authorization source of truth:
   - redemption counts, idempotency, and timestamps
 - `admin_invites`
   - invite lifecycle and acceptance flow
-- `adminAuditLogs`
+- the `auditLog` component
   - audit trail only
 
 Do not use those tables to decide whether a user is a member of a community. Membership lives in authz tuples.

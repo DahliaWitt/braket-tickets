@@ -2,6 +2,7 @@ import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {describe, it, expect, vi} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {auditLog} from '../lib/audit_log';
 
 async function createRootAdmin(
   t: ReturnType<typeof convexTest>,
@@ -146,13 +147,8 @@ describe('Events', () => {
       expect(remainingOrders).toHaveLength(0);
       expect(remainingFinancialEvents).toHaveLength(0);
 
-      const auditLog = await t.run(async (ctx) =>
-        ctx.db
-          .query('adminAuditLogs')
-          .withIndex('by_organizer', (q) => q.eq('organizerId', organizerId))
-          .first(),
-      );
-      expect(auditLog?.action).toBe('event.delete');
+      const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+      expect(entries.map((entry) => entry.type)).toEqual(['event.delete']);
     } finally {
       vi.useRealTimers();
     }

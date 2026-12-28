@@ -3,7 +3,6 @@ import {GenericDatabaseWriter} from 'convex/server';
 import type {DataModel, Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {addMember} from '../lib/authz';
-import {insertAdminAuditLog} from '../lib/admin_audit_log';
 import {refreshOrganizerDirectoryForMembershipChange} from '../lib/users/organizer_directory';
 import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {
@@ -84,17 +83,6 @@ export async function insertSeedMagicLinkRedemption(
       userId: args.userId,
     });
   }
-
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: link.createdBy,
-      action: 'magic_link.redemption',
-      source: `redeemer:${args.userId ?? 'guest'} link:${args.magicLinkId} community_admin:${link.createdBy}`,
-      magicLinkId: args.magicLinkId,
-      organizerId: link.organizerId,
-    },
-  );
 
   return redemptionId;
 }

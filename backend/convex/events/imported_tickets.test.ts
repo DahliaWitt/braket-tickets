@@ -2,7 +2,7 @@ import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {describe, it, expect, vi, afterEach} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
-import {ADMIN_AUDIT_ACTIONS} from '../lib/admin_audit_actions';
+import {auditLog} from '../lib/audit_log';
 
 let _orgCounter = 0;
 
@@ -556,17 +556,13 @@ describe('importedTickets.importBatch', () => {
       rows: [{name: 'A'}, {name: 'B'}, {name: 'C'}],
     });
 
-    const logs = await t.run(async (ctx) => {
-      const all = await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect();
-      return all.filter(
-        (l) => l.action === ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_IMPORT,
-      );
-    });
-    expect(logs).toHaveLength(1);
-    expect(logs[0].reason).not.toContain('A');
+    const event = await t.run((ctx) => ctx.db.get('events', eventId));
+    const entries = await t.run((ctx) =>
+      auditLog.list(ctx, event!.organizerId),
+    );
+    expect(entries.map((entry) => entry.metadata?.summary)).toEqual([
+      'Imported tickets for "Test Event": 3 added, 0 skipped',
+    ]);
   });
 });
 
@@ -612,7 +608,7 @@ describe('importedTickets.checkIn', () => {
 });
 
 describe('importedTickets removal', () => {
-  it('removes a single entry (audit-logged)', async () => {
+  it('removes a single entry', async () => {
     const t = convexTest();
     const adminId = await setupAdmin(t);
     const eventId = await seedEvent(t);
@@ -642,18 +638,6 @@ describe('importedTickets removal', () => {
       },
     );
     expect(entries).toHaveLength(0);
-
-    const logs = await t.run((ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', adminId))
-        .collect(),
-    );
-    expect(
-      logs.some(
-        (log) => log.action === ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REMOVE,
-      ),
-    ).toBe(true);
   });
 
   it('batch removal records the checked-in count in the audit entry', async () => {
@@ -692,17 +676,13 @@ describe('importedTickets removal', () => {
     expect(result.removedCount).toBe(2);
     expect(result.checkedInCount).toBe(1);
 
-    const logs = await t.run(async (ctx) => {
-      const all = await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect();
-      return all.filter(
-        (l) => l.action === ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_BATCH_REMOVE,
-      );
-    });
-    expect(logs).toHaveLength(1);
-    expect(logs[0].reason).toContain('1 checked in');
+    const event = await t.run((ctx) => ctx.db.get('events', eventId));
+    const auditEntries = await t.run((ctx) =>
+      auditLog.list(ctx, event!.organizerId),
+    );
+    expect(auditEntries[0].metadata?.summary).toBe(
+      'Removed 2 imported ticket(s) from "Test Event", 1 checked in',
+    );
 
     const entries = await asAdmin.query(
       api.events.imported_tickets.listByEvent,

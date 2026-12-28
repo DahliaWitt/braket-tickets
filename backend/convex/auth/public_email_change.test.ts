@@ -67,20 +67,9 @@ describe('Email Change (Better Auth)', () => {
     expect(result.success).toBe(false);
     expect(result.message).toMatch(/currently unavailable/i);
 
-    // pendingEmail must be rolled back and the failure audited.
+    // pendingEmail must be rolled back.
     const appUser = await t.run(async (ctx) => await ctx.db.get(userId));
     expect(appUser?.pendingEmail).toBeUndefined();
-
-    const actions = await t.run(async (ctx) => {
-      const logs = await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .collect();
-      return logs.map((log) => log.action);
-    });
-    expect(actions).toContain('account.email_change.requested');
-    expect(actions).toContain('account.email_change.failed');
-    expect(actions).not.toContain('account.email_change.verification_queued');
   });
 
   it('syncs app user email on Better Auth user onUpdate trigger', async () => {
@@ -124,20 +113,9 @@ describe('Email Change (Better Auth)', () => {
     expect(updatedUser?.authEmailVerified).toBe(true);
     expect(updatedUser?.betterAuthUserId).toBe('better-auth-user-id');
     expect(updatedUser?.emailVerificationTime).toBeTypeOf('number');
-
-    const latestAudit = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .first();
-    });
-
-    expect(latestAudit?.action).toBe('account.email_change.completed');
-    expect(latestAudit?.source).toBe('better_auth_trigger');
   });
 
-  it('logs request + verification_queued on successful change request', async () => {
+  it('stores the pending email on a successful change request', async () => {
     const t = convexTest();
 
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -160,18 +138,6 @@ describe('Email Change (Better Auth)', () => {
       return await ctx.db.get(userId);
     });
     expect(appUser?.pendingEmail).toBe('fresh@example.com');
-
-    const logs = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .collect();
-    });
-
-    const actions = logs.map((log) => log.action);
-    expect(actions).toContain('account.email_change.requested');
-    expect(actions).toContain('account.email_change.verification_queued');
   });
 
   it('allows canceling a pending change and requesting a replacement immediately', async () => {
@@ -268,16 +234,6 @@ describe('Email Change (Better Auth)', () => {
     expect(updatedUser?.emailChangeTokenExpiry).toBeTypeOf('number');
     expect(updatedUser?.betterAuthUserId).toBeUndefined();
     expect(updatedUser?.emailVerificationTime).toBeUndefined();
-
-    const latestAudit = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .first();
-    });
-
-    expect(latestAudit?.action).toBe('account.email_change.cancelled');
   });
 
   it('does not apply Better Auth email update before the new email is verified', async () => {

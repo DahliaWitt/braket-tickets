@@ -5,7 +5,7 @@ import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {GUEST_TICKET_SEND_LOCK_STALE_MS} from './_impl/guests';
 import {addMember, authz} from '../lib/authz';
-import {ADMIN_AUDIT_ACTIONS} from '../lib/admin_audit_actions';
+import {auditLog} from '../lib/audit_log';
 
 let _guestTestOrgCounter = 0;
 
@@ -112,42 +112,6 @@ describe('guests.add', () => {
     expect(guest?.email).toBe('dj@example.com');
     expect(guest?.type).toBe('artist guest');
     expect(guest?.notes).toBe('Headliner - needs backstage pass');
-  });
-
-  it('writes an audit log entry on guest addition', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Audited Guest',
-      type: 'guest',
-    });
-
-    const auditLogs = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect();
-    });
-
-    const guestAddLog = auditLogs.find(
-      (log) => log.action === ADMIN_AUDIT_ACTIONS.GUEST_ADD,
-    );
-    expect(guestAddLog).toBeDefined();
-    expect(guestAddLog?.adminId).toBe(adminId);
-    expect(guestAddLog?.eventId).toBe(eventId);
-    expect(guestAddLog?.source).toBe('admin-ui');
-    expect(guestAddLog?.reason).toBe('Audited Guest');
-
-    const organizerId = await t.run(async (ctx) => {
-      const event = await ctx.db.get(eventId);
-      return event!.organizerId;
-    });
-    expect(guestAddLog?.organizerId).toBe(organizerId);
   });
 
   it('rejects non-admin users', async () => {
@@ -685,7 +649,7 @@ describe('guests.update', () => {
     ).rejects.toThrow(/name is required/i);
   });
 
-  it('writes an audit log entry on guest update', async () => {
+  it('writes an audit log entry on guest addition and update', async () => {
     const t = convexTest();
 
     const adminId = await setupAdmin(t);
@@ -709,35 +673,11 @@ describe('guests.update', () => {
       return event!.organizerId;
     });
 
-    const auditLogs = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect();
-    });
-
-    const guestUpdateLog = auditLogs.find(
-      (log) => log.action === ADMIN_AUDIT_ACTIONS.GUEST_UPDATE,
-    );
-    expect(guestUpdateLog).toBeDefined();
-    expect(guestUpdateLog?.adminId).toBe(adminId);
-    expect(guestUpdateLog?.eventId).toBe(eventId);
-    expect(guestUpdateLog?.organizerId).toBe(organizerId);
-    expect(guestUpdateLog?.source).toBe('admin-ui');
-    expect(guestUpdateLog?.reason).toBe('Audited Update Name');
-
-    const result = await asAdmin.query(
-      api.communities.management.audit.listAuditLogs,
-      {
-        organizerId,
-        paginationOpts: {numItems: 25, cursor: null},
-      },
-    );
-    const guestUpdateEntry = result.page.find(
-      (entry) => entry.action === ADMIN_AUDIT_ACTIONS.GUEST_UPDATE,
-    );
-    expect(guestUpdateEntry).toBeDefined();
-    expect(guestUpdateEntry?.reason).toBe('Audited Update Name');
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(entries.map((entry) => entry.metadata?.summary)).toEqual([
+      'Updated guest Audited Update Name for "Test Event"',
+      'Added Pre-Update Name to the guest list for "Test Event"',
+    ]);
   });
 });
 

@@ -30,7 +30,6 @@ export const syncUser = internalMutation({
 export const backfillAuthUserLinks = internalMutation({
   args: {
     cursor: v.optional(v.union(v.string(), v.null())),
-    actorUserId: v.optional(v.id('users')),
   },
   returns: v.object({
     processed: v.number(),

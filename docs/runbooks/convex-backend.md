@@ -46,7 +46,7 @@ For ad-hoc read-only inspection, prefer `--inline-query` (convex 1.36+) over
 writing throwaway named query functions:
 
 ```bash
-pnpm convex run --inline-query 'await ctx.db.query("adminAuditLogs").order("desc").take(5)'
+pnpm convex run --inline-query 'await ctx.db.query("events").order("desc").take(5)'
 ```
 
 Inline queries are read-only; anything that writes still needs a real
@@ -95,6 +95,7 @@ Verified examples from the current repo:
 | Marketing email counter backfill | CI runs `migrations:runPostDeployMigrations` after `pnpm convex deploy` (manual deploys must run it separately); re-run as a repair with `pnpm convex run --prod migrations:backfillMarketingEmailShardedStats '{"reset":true}'`                                                                       | Uses `@convex-dev/migrations`; reconciles `shardedCounter` to exact `marketingEmailDeliveries` totals (one campaign per transaction, idempotent)                                                           |
 | Magic link attribution backfill  | CI runs `migrations:runPostDeployMigrations` after `pnpm convex deploy` (manual deploys must run it separately); re-run as a repair with `pnpm convex run --prod migrations:backfillMagicLinkRedemptionOrganizers '{"reset":true}'`, then `migrations:repairMagicLinkDirectoryLabels '{"reset":true}'` | Uses `@convex-dev/migrations`; copies each link's community onto `magic_link_redemption_log`, then corrects member-list rows saved as `direct_member` that should say `magic_link`. Does not change access |
 | Organizer member count backfill  | CI runs `migrations:runPostDeployMigrations` after `pnpm convex deploy` (manual deploys must run it separately); re-run as a repair with `pnpm convex run --prod migrations:backfillOrganizerMemberCounts '{"reset":true}'`                                                                            | Uses `@convex-dev/migrations`; reconciles each community's sharded direct-member counter against exact `effectiveRoles` membership in authz (one organizer per transaction, idempotent)                    |
+| Audit log move                   | See [Audit log move](#audit-log-move)                                                                                                                                                                                                                                                                  | Not a `migrations.define`: the rows go into a component table, so they use `convex import`                                                                                                                 |
 
 For a database restored from v0.1.18, follow the [email delivery upgrade](./email-delivery.md#upgrade-email-deliveries-from-v0118) before deploying the current schema.
 
@@ -210,6 +211,63 @@ rollback release that retains:
    `pnpm convex run --prod migrations:backfillInventoryTierCounts '{"reset":true}'`
    before re-enabling tier-aware checkout.
 
+### Audit log move
+
+The audit log moved from the `adminAuditLogs` table to the `auditLog` component
+(`@vllnt/convex-events`). The new page starts empty after the deploy. This moves
+the last 30 days across, with the time each action happened. Anything older
+stays behind, and so do actions the new log doesn't record (see
+[Admin Operations](./admin-operations.md#check-missing-audit-logs)). Source:
+`backend/convex/communities/management/audit_backfill.ts`.
+
+A person runs this once on dev and once on production, after the deploy that
+adds the component. Run the commands from the repo root. They need `jq` and
+show production. For dev, drop `--prod` and put
+`doppler run --project braket-tickets --config stg --` in front of `bash` and
+`pnpm`.
+
+1. Export the rows to a file outside the repo. It holds names and email
+   addresses. The script stops at the first error, so a line count at the end
+   means the file is complete:
+
+   ```bash
+   bash -euo pipefail <<'SH'
+   file="$HOME/audit-log.jsonl"
+   since=$(( ($(date +%s) - 30 * 86400) * 1000 ))
+   cursor=null
+   : > "$file"
+   while :; do
+     page=$(pnpm exec convex run --prod communities/management/audit_backfill:exportPage \
+       "{\"since\":$since,\"cursor\":$cursor}" < /dev/null)
+     jq -c '.rows[]' <<< "$page" >> "$file"
+     if [ "$(jq .isDone <<< "$page")" = true ]; then break; fi
+     cursor=$(jq .continueCursor <<< "$page")
+   done
+   wc -l "$file"
+   SH
+   ```
+
+2. Import the file once. `--append` keeps the entries written since the deploy.
+   Importing twice shows every moved entry twice:
+
+   ```bash
+   pnpm convex import --prod --component auditLog --table events --append ~/audit-log.jsonl
+   ```
+
+3. Open `/community-admin/audit-log` for a community that was active in the last
+   month. Check that older entries show their original dates, then delete the
+   file.
+
+If the file was imported twice, moved entries are the ones whose
+`idempotencyKey` starts with `adminAuditLogs:`. Delete the extra copies in the
+Convex Dashboard, under Data, with the `auditLog` component selected.
+
+After both deployments are done, a follow-up PR removes `adminAuditLogs` from
+`backend/convex/schema.ts`, deletes `audit_backfill.ts` with its test, and
+removes this section. Once that PR is deployed, delete the `adminAuditLogs`
+table in the Dashboard. Nothing prunes it any more, and its rows hold IP
+addresses.
+
 ### Bearer token digest migration
 
 The token digest hardening migration moves app-owned bearer tokens from plaintext
@@ -309,7 +367,6 @@ localStorage.setItem('debug', 'verbose');
 
 | Cron                                          | Schedule         | Monitors                                                                                                                                             |
 | --------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cleanup old admin audit logs                  | Daily            | Admin audit trail growth and retention                                                                                                               |
 | Cleanup stale resale listings                 | Every 30 minutes | Resale listings that have expired or become invalid                                                                                                  |
 | Cleanup expired guest sessions                | Hourly           | `guest_sessions` past 24h: deletes unreferenced rows, retires referenced rows (`retiredAt` set, credentials revoked), skips converted & retired rows |
 | Process scheduled Stripe payouts              | Daily            | Queues a bounded batch of payout-eligible events into the payout workpool                                                                            |
@@ -322,6 +379,8 @@ localStorage.setItem('debug', 'verbose');
 | Cleanup Resend component email records        | Daily            | Resend component delivery metadata after provider status retention windows                                                                           |
 | Cleanup orphaned storage uploads              | Hourly           | Stored files older than 1 hour with no `confirmedUploads` row: deletes them as abandoned uploads                                                     |
 | Ops health sweep (one cron per invariant)     | Every 15 minutes | Rows left by silent payment and email failures. A breach logs an ERROR line that Axiom alerts on; see observability.md                               |
+
+The `auditLog` component runs its own daily cron, which deletes audit log entries older than 365 days. It does nothing until `communities/management/audit:configureRetention` has run once. Both deploy workflows run it after every deploy.
 
 Expired ticket orders are released by the order expiry path, not by a cron. If that path is broken, investigate `orders/core:expire` and the Stripe checkout expiry handler. If inventory appears held with no open primary orders, use the held-count reconciliation steps in `docs/runbooks/payments.md`.
 

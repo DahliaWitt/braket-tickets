@@ -1,8 +1,7 @@
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {requireEventForEdit} from '../../lib/access';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {
   MAX_GUEST_EMAIL_LENGTH,
   MAX_GUEST_NAME_LENGTH,
@@ -203,18 +202,14 @@ export async function addMany(
   });
 
   // ONE batch-level audit entry (never one per row). PII stays out of the
-  // payload — `reason` carries counts and the batch key only.
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.GUEST_IMPORT,
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      reason: `batch ${args.batchKey}: ${insertedCount} added, ${skippedCount} skipped`,
-      source: 'admin-ui',
-    },
-  );
+  // payload: `summary` carries counts only.
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'guest.import',
+    summary: `Imported guests for "${event.title}": ${insertedCount} added, ${skippedCount} skipped`,
+    eventId: args.eventId,
+  });
 
   return result;
 }

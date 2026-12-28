@@ -1,7 +1,7 @@
 import type {Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {adminInviteTemplate} from '../email/templates';
-import {insertAdminAuditLog} from './admin_audit_log';
+import {recordAuditLog} from './audit_log';
 import {enqueueEmailDelivery} from './email_delivery_wrapper';
 import {collectMatchingInQuery} from './query_scan';
 import {resolveSiteUrl} from './site_url';
@@ -85,15 +85,12 @@ export async function createAndSendAdminInvite(
     },
   );
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: args.invitedBy,
-      action: 'admin_invite.create',
-      organizerId: args.organizerId,
-      source: `email:${args.email} invite:${inviteId}`,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: args.organizerId,
+    actorId: args.invitedBy,
+    type: 'admin_invite.create',
+    summary: `Invited ${args.email} to be an admin`,
+  });
 
   return {inviteId, inviteUrl: redeemUrl};
 }

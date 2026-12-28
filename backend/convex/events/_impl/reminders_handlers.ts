@@ -1,6 +1,6 @@
 import type {Id} from '../../_generated/dataModel';
 import type {QueryCtx, MutationCtx} from '../../_generated/server';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {guardEmailDedup, hasEmailDedup} from '../../lib/email_dedup';
 import {communityReplyTo} from '../../lib/email/reply_to';
 import {rateLimiter} from '../../lib/rate_limits';
@@ -201,16 +201,13 @@ export async function sendTicketPurchaseReminder(
   });
 
   // 11. Audit log
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'event.reminder-email.send.approved_no_ticket',
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: userId,
+    type: 'event.reminder-email.send.approved_no_ticket',
+    summary: `Emailed a ticket reminder for "${event.title}" to ${recipientCount} member(s)`,
+    eventId: args.eventId,
+  });
 
   return {
     segment: TICKET_REMINDER_SEGMENT,

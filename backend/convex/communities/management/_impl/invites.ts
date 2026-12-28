@@ -4,7 +4,7 @@ import {requireUser} from '../../../lib/auth_identity';
 import {grantCommunityAdminMembership} from '../../../lib/authz';
 import {canManageCommunity} from '../../../lib/access';
 import {rateLimiter} from '../../../lib/rate_limits';
-import {insertAdminAuditLog} from '../../../lib/admin_audit_log';
+import {recordAuditLog} from '../../../lib/audit_log';
 import {ensureApprovedMarketingPreference} from '../../../lib/marketing_emails/preferences';
 import {refreshOrganizerDirectoryForMembershipChange} from '../../../lib/users/organizer_directory';
 import {throwAppError} from '../../../lib/errors';
@@ -104,16 +104,12 @@ export async function redeemInvite(
     redeemedAt: Date.now(),
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: invite.invitedBy,
-      action: 'admin_invite.redeem',
-      organizerId: invite.organizerId,
-      targetUserId: userId,
-      source: `invite:${invite._id}`,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: invite.organizerId,
+    actorId: userId,
+    type: 'admin_invite.redeem',
+    summary: 'Accepted an admin invite',
+  });
 
   return {organizerId: invite.organizerId};
 }

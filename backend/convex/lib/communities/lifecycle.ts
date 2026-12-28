@@ -1,7 +1,6 @@
-import type {Id} from '../../_generated/dataModel';
+import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
-import {getAuditRequestFields} from '../../lib/request_metadata';
+import {recordAuditLog} from '../../lib/audit_log';
 import {
   listDirectTrustedOrganizers,
   listDirectTrustingOrganizers,
@@ -11,22 +10,14 @@ import {enqueueOrganizerDirectoryRebuild} from '../users/organizer_directory';
 
 type CascadeDb = Pick<MutationCtx['db'], 'query' | 'patch'>;
 
-type OrganizerLifecycleDb = Pick<MutationCtx['db'], 'insert'>;
-
 export async function deleteOrganizerTrustLinks(args: {
   ctx: MutationCtx;
-  db: OrganizerLifecycleDb;
   adminId: Id<'users'>;
-  organizerId: Id<'organizers'>;
+  organizer: Doc<'organizers'>;
 }): Promise<number> {
-  const outgoing = await listDirectTrustedOrganizers(
-    args.ctx,
-    args.organizerId,
-  );
-  const incoming = await listDirectTrustingOrganizers(
-    args.ctx,
-    args.organizerId,
-  );
+  const organizerId = args.organizer._id;
+  const outgoing = await listDirectTrustedOrganizers(args.ctx, organizerId);
+  const incoming = await listDirectTrustingOrganizers(args.ctx, organizerId);
   const uniqueTrustLinks = new Map<
     string,
     {
@@ -37,47 +28,38 @@ export async function deleteOrganizerTrustLinks(args: {
 
   for (const relation of outgoing) {
     const trustedOrganizerId = relation.objectId as Id<'organizers'>;
-    uniqueTrustLinks.set(`${args.organizerId}:${trustedOrganizerId}`, {
-      trustingOrganizerId: args.organizerId,
+    uniqueTrustLinks.set(`${organizerId}:${trustedOrganizerId}`, {
+      trustingOrganizerId: organizerId,
       trustedOrganizerId,
     });
   }
 
   for (const relation of incoming) {
     const trustingOrganizerId = relation.subjectId as Id<'organizers'>;
-    uniqueTrustLinks.set(`${trustingOrganizerId}:${args.organizerId}`, {
+    uniqueTrustLinks.set(`${trustingOrganizerId}:${organizerId}`, {
       trustingOrganizerId,
-      trustedOrganizerId: args.organizerId,
+      trustedOrganizerId: organizerId,
     });
   }
 
-  // Resolve request metadata once: this cascade writes one audit row per trust
-  // link, so pass the fields explicitly (meta omitted) to keep
-  // insertAdminAuditLog from re-invoking the syscall on every iteration.
-  const auditFields = await getAuditRequestFields(args.ctx);
   for (const trustLink of uniqueTrustLinks.values()) {
     await removeTrustLink(
       args.ctx,
       trustLink.trustingOrganizerId,
       trustLink.trustedOrganizerId,
     );
-    if (trustLink.trustingOrganizerId !== args.organizerId) {
+    if (trustLink.trustingOrganizerId !== organizerId) {
       await enqueueOrganizerDirectoryRebuild(
         args.ctx,
         trustLink.trustingOrganizerId,
       );
+      await recordAuditLog(args.ctx, {
+        organizerId: trustLink.trustingOrganizerId,
+        actorId: args.adminId,
+        type: 'trust_link_cascade_deleted',
+        summary: `Deleted "${args.organizer.name}", which this community trusted`,
+      });
     }
-    await insertAdminAuditLog(
-      {db: args.db},
-      {
-        adminId: args.adminId,
-        action: 'trust_link_cascade_deleted',
-        trustingOrganizerId: trustLink.trustingOrganizerId,
-        trustedOrganizerId: trustLink.trustedOrganizerId,
-        organizerId: args.organizerId,
-        ...auditFields,
-      },
-    );
   }
 
   return uniqueTrustLinks.size;

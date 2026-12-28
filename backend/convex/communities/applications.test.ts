@@ -6,6 +6,7 @@ import {
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {auditLog} from '../lib/audit_log';
 import {addMember, authz, authzUserId, isCommunityMember} from '../lib/authz';
 import {MAX_IMMEDIATE_NOTIFICATION_RECIPIENTS} from '../lib/applications/queries';
 
@@ -629,13 +630,6 @@ describe('applications.review', () => {
 
     const user = await t.run(async (ctx) => ctx.db.get(applicantId));
     expect(user?.authEmailVerified).toBe(false);
-
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].action).toBe('application.review');
-    expect(auditLogs[0].applicationId).toBe(applicationId);
   });
 
   it('rejects application without clearing auth email verification history', async () => {
@@ -846,14 +840,10 @@ describe('applications.review', () => {
     expect(app?.organizerId).toBe(organizerId);
     expect(app?.processedBy).toBe(communityAdminId);
 
-    // Audit log canary: insertAdminAuditLog also runs through RLS-wrapped ctx,
-    // so a regression in the auth path would surface here too.
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].action).toBe('application.review');
-    expect(auditLogs[0].applicationId).toBe(applicationId);
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(entries).toMatchObject([
+      {type: 'application.review', actorRef: communityAdminId},
+    ]);
   });
 });
 
@@ -889,12 +879,6 @@ describe('applications.revoke', () => {
     const app = await t.run(async (ctx) => ctx.db.get(applicationId));
     expect(app?.status).toBe('revoked');
     expect(app?.processedBy).toBe(adminId);
-
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].action).toBe('application.revoke');
   });
 
   it('rejects non-admin users', async () => {
@@ -1002,14 +986,10 @@ describe('applications.revoke', () => {
     const user = await t.run(async (ctx) => ctx.db.get(applicantId));
     expect(user?.authEmailVerified).toBe(true);
 
-    // Audit log canary: insertAdminAuditLog also runs through RLS-wrapped ctx,
-    // so a regression in the auth path would surface here too.
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].action).toBe('application.revoke');
-    expect(auditLogs[0].applicationId).toBe(applicationId);
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(entries).toMatchObject([
+      {type: 'application.revoke', actorRef: communityAdminId},
+    ]);
   });
 
   it('rejects revoking an application outside the approved state', async () => {
@@ -1086,13 +1066,6 @@ describe('applications.reinstate', () => {
     expect(app?.processedBy).toBe(adminId);
     expect(app?.denyReason).toBeUndefined();
     expect(app?.reason).toBeUndefined();
-
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].action).toBe('application.reinstate');
-    expect(auditLogs[0].applicationId).toBe(applicationId);
 
     const isMember = await t.run(async (ctx) =>
       isCommunityMember(ctx, applicantId, organizerId),
@@ -1326,12 +1299,10 @@ describe('applications.reinstate', () => {
     expect(app?.organizerId).toBe(organizerId);
     expect(app?.processedBy).toBe(communityAdminId);
 
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].action).toBe('application.reinstate');
-    expect(auditLogs[0].applicationId).toBe(applicationId);
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(entries).toMatchObject([
+      {type: 'application.reinstate', actorRef: communityAdminId},
+    ]);
   });
 });
 
@@ -1895,11 +1866,16 @@ describe('applications — denyReason and reason fields', () => {
     )) as Id<'users'>;
 
     const adminId = await createRootAdmin(t);
+    const organizerId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Test Org'},
+    )) as Id<'organizers'>;
 
     const applicationId = (await t.mutation(
       api.testing.applications.seedApplication,
       {
         userId: applicantId,
+        organizerId,
         status: 'pending',
         answers: {},
       },
@@ -1913,47 +1889,10 @@ describe('applications — denyReason and reason fields', () => {
       denyReason: 'Audit log test reason.',
     });
 
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].reason).toBe('Audit log test reason.');
-  });
-
-  it('revoke: reason is captured in audit log', async () => {
-    const t = convexTest();
-
-    const applicantId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Applicant',
-        email: 'applicant-9zp9@test.com',
-      },
-    )) as Id<'users'>;
-
-    const adminId = await createRootAdmin(t);
-
-    const applicationId = (await t.mutation(
-      api.testing.applications.seedApplication,
-      {
-        userId: applicantId,
-        status: 'approved',
-        answers: {},
-      },
-    )) as Id<'applications'>;
-
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await asAdmin.mutation(api.communities.applications.revoke, {
-      applicationId,
-      reason: 'Revoke audit log reason.',
-    });
-
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db.query('adminAuditLogs').collect(),
-    );
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].reason).toBe('Revoke audit log reason.');
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(entries.map((entry) => entry.metadata?.summary)).toEqual([
+      "Rejected Applicant's application: Audit log test reason.",
+    ]);
   });
 });
 

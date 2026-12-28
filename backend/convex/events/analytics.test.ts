@@ -17,6 +17,7 @@ import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {describe, it, expect, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {auditLog} from '../lib/audit_log';
 import {buildTicketRosterProjection} from '../lib/ticket_roster_projection';
 import {addMember, authz} from '../lib/authz';
 
@@ -1227,15 +1228,10 @@ describe('exportEventRosterCsv', () => {
 
     await finishAllScheduledFunctions(t);
 
-    const logs = await t.run((ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect(),
-    );
-
-    const exportLog = logs.find((l) => l.action === 'event_roster_exported');
-    expect(exportLog?.adminId).toBe(adminId);
+    const entries = await t.run((ctx) => auditLog.list(ctx, orgId));
+    expect(entries).toMatchObject([
+      {type: 'event_roster_exported', actorRef: adminId},
+    ]);
     vi.useRealTimers();
   });
 

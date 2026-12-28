@@ -109,7 +109,7 @@ export const getManagementResale = query({
  * Create a new event.
  *
  * Admin-only mutation to create events. Validates input lengths and
- * logs creation to adminAuditLogs.
+ * logs creation to the audit log.
  *
  * @param title - Event title (max 200 chars)
  * @param description - Optional event description (max 5000 chars)
@@ -134,7 +134,7 @@ export const create = mutation({
  * Update an existing event.
  *
  * Staff-only mutation for partial event updates. All fields except id are optional.
- * Validates input lengths and logs updates to adminAuditLogs.
+ * Validates input lengths and logs updates to the audit log.
  *
  * Organizer reassignment is a tenant-boundary operation and requires destination
  * community admin access via the centralized access layer.
@@ -165,7 +165,7 @@ export const update = mutation({
  *
  * Staff-only mutation to permanently delete an event. Prevents deletion
  * if the event has any associated tickets (to preserve purchase history).
- * Logs deletion to adminAuditLogs.
+ * Logs deletion to the audit log.
  *
  * @param id - Event document ID to delete
  * @throws Error if not authenticated, unauthorized, or event has tickets

@@ -3,6 +3,7 @@ import {describe, it, expect} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Doc, Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
+import {auditLog} from '../lib/audit_log';
 import {
   addMember,
   addTrustLink,
@@ -488,7 +489,7 @@ describe('Communities', () => {
     expect(orgADoc).not.toBeNull();
   });
 
-  it('creates audit log entries for cascade-deleted trust links', async () => {
+  it('tells the communities that trusted a deleted community', async () => {
     const t = convexTest();
     const adminId = await t.run(async (ctx) => {
       return await createRootAdmin(ctx);
@@ -499,26 +500,17 @@ describe('Communities', () => {
       const a = await insertOrganizer(ctx, {name: 'Org A'});
       // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
       const b = await insertOrganizer(ctx, {name: 'Org B'});
-      await seedTrustLink(ctx, a, b);
+      await seedTrustLink(ctx, b, a);
       return {orgA: a, orgB: b};
     });
 
     const admin = t.withIdentity({subject: adminId});
     await admin.mutation(api.communities.profile.remove, {id: orgA});
 
-    // Check audit log
-    const auditLogs = await t.run(async (ctx) => {
-      return await ctx.db
-        .query('adminAuditLogs')
-        .filter((q) => q.eq(q.field('action'), 'trust_link_cascade_deleted'))
-        .collect();
-    });
-
-    expect(auditLogs.length).toBe(1);
-    expect(auditLogs[0].organizerId).toBe(orgA);
-    expect(auditLogs[0].adminId).toBe(adminId);
-    expect(auditLogs[0].trustingOrganizerId).toBe(orgA);
-    expect(auditLogs[0].trustedOrganizerId).toBe(orgB);
+    const entries = await t.run((ctx) => auditLog.list(ctx, orgB));
+    expect(entries.map((entry) => entry.metadata?.summary)).toEqual([
+      'Deleted "Org A", which this community trusted',
+    ]);
   });
 
   it('prevents deleting organizer with associated events', async () => {
@@ -636,13 +628,10 @@ describe('Communities', () => {
         name: 'Audited Update',
       });
 
-      const logs = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logs = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logs).toHaveLength(1);
-      expect(logs[0].action).toBe('organizer.update');
-      expect(logs[0].adminId).toBe(rootAdminId);
-      expect(logs[0].organizerId).toBe(orgId);
+      expect(logs[0].type).toBe('organizer.update');
+      expect(logs[0].actorRef).toBe(rootAdminId);
     });
   });
 
@@ -726,13 +715,10 @@ describe('Communities', () => {
         isPlatformOrganizer: true,
       });
 
-      const logs = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logs = await t.run(async (ctx) => auditLog.list(ctx, organizerId));
       expect(logs).toHaveLength(1);
-      expect(logs[0].action).toBe('organizer.setPlatformOrganizer:true');
-      expect(logs[0].adminId).toBe(adminId);
-      expect(logs[0].organizerId).toBe(organizerId);
+      expect(logs[0].type).toBe('organizer.setPlatformOrganizer');
+      expect(logs[0].actorRef).toBe(adminId);
     });
   });
 
@@ -2199,18 +2185,10 @@ describe('communities.update vetting question orphan cleanup', () => {
       ],
     });
 
-    const auditLogs = await t.run(async (ctx) => {
-      return await ctx.db.query('adminAuditLogs').collect();
-    });
-    const cleanupLog = auditLogs.find(
-      (l) => l.action === 'organizer.cleanupOrphanedAnswers',
-    );
-    expect(cleanupLog?.organizerId).toEqual(organizerId);
-    expect(cleanupLog?.adminId).toEqual(adminId);
-
-    // The normal organizer.update audit log must ALSO be written
-    const updateLog = auditLogs.find((l) => l.action === 'organizer.update');
-    expect(updateLog).toBeDefined();
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(entries.map((entry) => entry.metadata?.summary)).toEqual([
+      'Updated community settings; removed answers to deleted questions from 1 application(s)',
+    ]);
   });
 
   it('does not run cleanup when vettingQuestions is not in update args', async () => {
@@ -2254,14 +2232,6 @@ describe('communities.update vetting question orphan cleanup', () => {
 
     const app = await t.run(async (ctx) => ctx.db.get(appId));
     expect(app?.answers).toEqual({q1: 'Yes'});
-
-    const auditLogs = await t.run(async (ctx) => {
-      return await ctx.db.query('adminAuditLogs').collect();
-    });
-    const cleanupLog = auditLogs.find(
-      (l) => l.action === 'organizer.cleanupOrphanedAnswers',
-    );
-    expect(cleanupLog).toBeUndefined();
   });
 });
 

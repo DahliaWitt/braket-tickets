@@ -32,7 +32,7 @@ import {
   buildApplicationReviewPatch,
   buildApplicationRevocationPatch,
 } from '../../lib/application_transitions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {auditUserName, recordAuditLog} from '../../lib/audit_log';
 import {loadApplicationSubmissionEmails} from '../../lib/applications/queries';
 import {buildApplicationDecisionEmail} from '../../lib/applications/notifications';
 import {ensureApprovedMarketingPreference} from '../../lib/marketing_emails/preferences';
@@ -253,6 +253,10 @@ export async function getMyApplications(ctx: QueryCtx) {
   return mapApplicationsWithOrganizers(ctx, rows);
 }
 
+function withReason(summary: string, reason: string | undefined): string {
+  return reason ? `${summary}: ${reason}` : summary;
+}
+
 export async function reviewApplication(
   ctx: MutationCtx,
   args: {
@@ -316,14 +320,17 @@ export async function reviewApplication(
     });
   }
 
-  await insertAdminAuditLog(ctx, {
-    adminId: actorId,
-    action: 'application.review',
-    applicationId: args.applicationId,
-    organizerId: app.organizerId ?? undefined,
-    source: 'admin-ui',
-    reason: denyReason,
-  });
+  if (app.organizerId) {
+    await recordAuditLog(ctx, {
+      organizerId: app.organizerId,
+      actorId,
+      type: 'application.review',
+      summary: withReason(
+        `${args.status === 'approved' ? 'Approved' : 'Rejected'} ${await auditUserName(ctx, app.userId)}'s application`,
+        args.status === 'rejected' ? denyReason : undefined,
+      ),
+    });
+  }
 
   return null;
 }
@@ -357,7 +364,6 @@ export async function revokeApplication(
       userId: app.userId,
       organizerId: app.organizerId,
       actorId,
-      auditSource: 'application-revoke-cascade',
     });
     await refreshOrganizerDirectoryForMembershipChange(ctx, {
       organizerId: app.organizerId,
@@ -365,14 +371,17 @@ export async function revokeApplication(
     });
   }
 
-  await insertAdminAuditLog(ctx, {
-    adminId: actorId,
-    action: 'application.revoke',
-    applicationId: args.applicationId,
-    organizerId: app.organizerId ?? undefined,
-    source: 'admin-ui',
-    reason: args.reason,
-  });
+  if (app.organizerId) {
+    await recordAuditLog(ctx, {
+      organizerId: app.organizerId,
+      actorId,
+      type: 'application.revoke',
+      summary: withReason(
+        `Revoked ${await auditUserName(ctx, app.userId)}'s membership`,
+        args.reason,
+      ),
+    });
+  }
 
   return null;
 }
@@ -431,13 +440,14 @@ export async function reinstateApplication(
     });
   }
 
-  await insertAdminAuditLog(ctx, {
-    adminId: actorId,
-    action: 'application.reinstate',
-    applicationId: args.applicationId,
-    organizerId: app.organizerId ?? undefined,
-    source: 'admin-ui',
-  });
+  if (app.organizerId) {
+    await recordAuditLog(ctx, {
+      organizerId: app.organizerId,
+      actorId,
+      type: 'application.reinstate',
+      summary: `Reinstated ${await auditUserName(ctx, app.userId)}'s membership`,
+    });
+  }
 
   return null;
 }

@@ -7,6 +7,7 @@ import {
 } from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {auditLog} from '../lib/audit_log';
 
 const convexTest = createAutoDrainConvexTest();
 type TestHarness = ReturnType<typeof convexTest>;
@@ -341,16 +342,13 @@ describe('eventBroadcasts.send', () => {
     expect(broadcast!.adminId).toEqual(adminId);
     expect(broadcast!.sentAt).toBeGreaterThan(0);
 
-    const auditLog = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .first(),
+    const event = await t.run((ctx) => ctx.db.get('events', eventId));
+    const entries = await t.run((ctx) =>
+      auditLog.list(ctx, event!.organizerId),
     );
-    expect(auditLog).not.toBeNull();
-    expect(auditLog!.action).toBe('event.broadcast-email.send.all_holders');
-    expect(auditLog!.adminId).toEqual(adminId);
-    expect(auditLog!.source).toBe('admin-ui');
+    expect(entries).toMatchObject([
+      {type: 'event.broadcast-email.send.all_holders', actorRef: adminId},
+    ]);
   });
 
   it('captures email payloads with unsubscribe links and RFC 8058 headers', async () => {

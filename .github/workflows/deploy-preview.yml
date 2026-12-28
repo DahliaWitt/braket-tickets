@@ -243,6 +243,9 @@ jobs:
       - name: Run post-deploy migrations (Dev)
         run: pnpm convex run migrations:runPostDeployMigrations
 
+      - name: Set audit log retention (Dev)
+        run: pnpm convex run communities/management/audit:configureRetention
+
   deploy-frontend-preview:
     name: Deploy Frontend to Cloudflare (Preview)
     runs-on: self-hosted

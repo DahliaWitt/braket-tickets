@@ -3,6 +3,7 @@ import {convexTest} from '../setup.testing';
 import {describe, it, expect} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {auditLog} from '../lib/audit_log';
 import {ErrorMessages} from '../lib/errors';
 import {addMember, authz} from '../lib/authz';
 
@@ -162,7 +163,12 @@ describe('Events Admin Actions', () => {
     const asAdmin = t.withIdentity({subject: adminId});
     await asAdmin.mutation(api.events.management.update, {
       id: eventId,
+      title: 'Before Move',
+    });
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
       organizerId: orgB,
+      title: 'After Move',
     });
 
     const event = await t.run(async (ctx) =>
@@ -170,20 +176,23 @@ describe('Events Admin Actions', () => {
     );
     expect(event?.organizerId).toBe(orgB);
 
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect(),
+    // Each community sees only its own side of the move. The old one gets
+    // neither the new title nor a link to the event.
+    const logA = await asAdmin.query(
+      api.communities.management.audit.listAuditLogs,
+      {organizerId: orgA, paginationOpts: {numItems: 10, cursor: null}},
     );
-    const fromLog = auditLogs.find(
-      (log) => log.action === 'event.organizer_reassign.from',
+    expect(logA.page.map(({summary, eventId}) => ({summary, eventId}))).toEqual(
+      [
+        {summary: 'Moved event "Before Move" to another community'},
+        {summary: 'Updated event "Before Move"'},
+      ],
     );
-    expect(fromLog?.organizerId).toBe(orgA);
-    const toLog = auditLogs.find(
-      (log) => log.action === 'event.organizer_reassign.to',
-    );
-    expect(toLog?.organizerId).toBe(orgB);
+    const entriesB = await t.run((ctx) => auditLog.list(ctx, orgB));
+    expect(entriesB.map((entry) => entry.type).sort()).toEqual([
+      'event.organizer_reassign.to',
+      'event.update',
+    ]);
   });
 
   it('update event with no changes is a no-op', async () => {
@@ -208,21 +217,10 @@ describe('Events Admin Actions', () => {
     const adminId = await setupRootAdmin(t, 'Noop Admin');
     const asAdmin = t.withIdentity({subject: adminId});
 
-    const before = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect(),
-    );
     await asAdmin.mutation(api.events.management.update, {id: eventId});
-    const after = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .collect(),
-    );
 
-    expect(after.length).toBe(before.length);
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(entries).toEqual([]);
   });
 });
 

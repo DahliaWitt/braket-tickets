@@ -1,7 +1,7 @@
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {getAuthUserId, requireUser} from '../../lib/auth_identity';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {
   addTrustLink,
   countOrganizerMembers,
@@ -50,7 +50,7 @@ export async function createTrustLinkHandler(
     );
   }
 
-  await Promise.all([
+  const [, trustedOrganizer] = await Promise.all([
     assertOrganizerExists(ctx, args.trustingOrganizerId),
     assertOrganizerExists(ctx, args.trustedOrganizerId),
   ]);
@@ -72,16 +72,12 @@ export async function createTrustLinkHandler(
     actorId: userId,
   });
   await enqueueOrganizerDirectoryRebuild(ctx, args.trustingOrganizerId);
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'trust_link_created',
-      organizerId: args.trustingOrganizerId,
-      trustingOrganizerId: args.trustingOrganizerId,
-      trustedOrganizerId: args.trustedOrganizerId,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: args.trustingOrganizerId,
+    actorId: userId,
+    type: 'trust_link_created',
+    summary: `Started trusting members of "${trustedOrganizer.name}"`,
+  });
 
   return null;
 }
@@ -117,16 +113,16 @@ export async function removeTrustLinkHandler(
     },
   );
   await enqueueOrganizerDirectoryRebuild(ctx, args.trustingOrganizerId);
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'trust_link_revoked',
-      organizerId: args.trustingOrganizerId,
-      trustingOrganizerId: args.trustingOrganizerId,
-      trustedOrganizerId: args.trustedOrganizerId,
-    },
+  const trustedOrganizer = await ctx.db.get(
+    'organizers',
+    args.trustedOrganizerId,
   );
+  await recordAuditLog(ctx, {
+    organizerId: args.trustingOrganizerId,
+    actorId: userId,
+    type: 'trust_link_revoked',
+    summary: `Stopped trusting members of "${trustedOrganizer?.name ?? 'Unknown'}"`,
+  });
 
   return null;
 }

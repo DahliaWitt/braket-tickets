@@ -558,6 +558,7 @@ Production uses `deploy-convex`; preview uses `deploy-convex-dev`. The productio
 3. sync runtime env vars with `backend/scripts/sync-env.ts`
 4. run `pnpm convex deploy` from the repo root
 5. run `pnpm convex run migrations:runPostDeployMigrations` from the repo root (`@convex-dev/migrations` skips completed entries automatically)
+6. run `pnpm convex run communities/management/audit:configureRetention` from the repo root (the audit log keeps every entry forever until this has run once; repeating it is safe)
 
 Common failure modes:
 
@@ -619,6 +620,7 @@ cd /Users/dwitt/Workspace/braket-tickets
 DOPPLER_CONFIG=stg pnpm sync:env:dev
 doppler run --project braket-tickets --config stg -- pnpm convex deploy
 doppler run --project braket-tickets --config stg -- pnpm convex run migrations:runPostDeployMigrations
+doppler run --project braket-tickets --config stg -- pnpm convex run communities/management/audit:configureRetention
 ```
 
 If a dev deploy is blocked by a schema narrowing and the team has decided to discard all dev data, clear the currently deployed data before deploying the narrowed schema:

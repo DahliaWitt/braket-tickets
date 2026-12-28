@@ -9,6 +9,7 @@ import type {MutationCtx} from '../_generated/server';
 import {ErrorMessages} from '../lib/errors';
 import {getCommunityMembers} from '../lib/authz';
 import {authz} from '../lib/authz';
+import {auditLog} from '../lib/audit_log';
 
 type OrganizerInsert = Omit<
   Doc<'organizers'>,
@@ -198,14 +199,10 @@ describe('community_admins', () => {
         organizerId: orgId,
       });
 
-      const logs = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logs = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logs).toHaveLength(1);
-      expect(logs[0].action).toBe('community_admin.grant');
-      expect(logs[0].adminId).toBe(rootAdminId);
-      expect(logs[0].organizerId).toBe(orgId);
-      expect(logs[0].targetUserId).toBe(regularUserId);
+      expect(logs[0].type).toBe('community_admin.grant');
+      expect(logs[0].actorRef).toBe(rootAdminId);
     });
 
     it('removes explicit scanner role when promoting scanner to admin', async () => {
@@ -280,9 +277,7 @@ describe('community_admins', () => {
         organizerId: orgId,
       });
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       const result = await asAdmin.mutation(api.communities.admins.grant, {
         userId: regularUserId,
@@ -290,9 +285,7 @@ describe('community_admins', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
 
       const admins = await asAdmin.query(
@@ -304,16 +297,10 @@ describe('community_admins', () => {
       expect(admins).toHaveLength(1);
     });
 
-    it('partial-state recovery: target has community_admin role but not member — grant re-adds member and writes member_repair audit (not grant)', async () => {
+    it('partial-state recovery: target has community_admin role but not member — grant re-adds member', async () => {
       // Regression: if a prior grant assigned the role but the member relation was
       // lost (e.g., manual membership removal, interrupted prior call), a repeat
       // grant must proceed and reinstate the member edge rather than short-circuit.
-      //
-      // Bug fix: previously this path wrote a community_admin.grant audit-log entry
-      // even though the role was not newly granted — misleading operators into
-      // thinking a new admin was created. The repair path now writes a distinct
-      // community_admin.member_repair action so the audit trail reflects what
-      // actually happened.
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
@@ -325,10 +312,6 @@ describe('community_admins', () => {
         }),
       );
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-
       await asAdmin.mutation(api.communities.admins.grant, {
         userId: regularUserId,
         organizerId: orgId,
@@ -338,16 +321,6 @@ describe('community_admins', () => {
         getCommunityMembers(ctx, orgId),
       );
       expect(members.map((m) => m._id)).toContain(regularUserId);
-
-      // Repair path writes a distinct member_repair audit entry — NOT a grant.
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-      const newLogs = logsAfter.slice(logsBefore.length);
-      expect(newLogs).toHaveLength(1);
-      expect(newLogs[0].action).toBe('community_admin.member_repair');
-      expect(newLogs[0].adminId).toBe(rootAdminId);
-      expect(newLogs[0].organizerId).toBe(orgId);
     });
 
     it('grant grants role when member already exists (member-only → admin promotion)', async () => {
@@ -362,9 +335,7 @@ describe('community_admins', () => {
         }),
       );
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       await asAdmin.mutation(api.communities.admins.grant, {
         userId: regularUserId,
@@ -372,12 +343,10 @@ describe('community_admins', () => {
       });
 
       // Role was added — audit log should record the grant.
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter.length).toBe(logsBefore.length + 1);
       const grantLogs = logsAfter.filter(
-        (log) => log.action === 'community_admin.grant',
+        (log) => log.type === 'community_admin.grant',
       );
       expect(grantLogs).toHaveLength(1);
 
@@ -681,24 +650,17 @@ describe('community_admins', () => {
         organizerId: orgId,
       });
 
-      // Clear audit logs from grants
-      await t.run(async (ctx) => {
-        const logs = await ctx.db.query('adminAuditLogs').collect();
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- cleanup of test data; no production delete mutation for this entity
-        for (const log of logs) await ctx.db.delete(log._id);
-      });
-
       await asAdmin.mutation(api.communities.admins.revoke, {
         userId: regularUserId,
         organizerId: orgId,
       });
 
-      const logs = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-      expect(logs).toHaveLength(1);
-      expect(logs[0].action).toBe('community_admin.revoke');
-      expect(logs[0].organizerId).toBe(orgId);
+      const logs = await t.run(async (ctx) => auditLog.list(ctx, orgId));
+      expect(logs.map((log) => log.type)).toEqual([
+        'community_admin.revoke',
+        'community_admin.grant',
+        'community_admin.grant',
+      ]);
     });
 
     it('leaves user.roles untouched when other assignments remain', async () => {
@@ -778,9 +740,7 @@ describe('community_admins', () => {
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsBefore = await t.run(async (ctx) => auditLog.list(ctx, orgId));
 
       // regularUserId has never been granted; revoke should be a no-op.
       const result = await asAdmin.mutation(api.communities.admins.revoke, {
@@ -789,9 +749,7 @@ describe('community_admins', () => {
       });
       expect(result).toBeNull();
 
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
+      const logsAfter = await t.run(async (ctx) => auditLog.list(ctx, orgId));
       expect(logsAfter).toHaveLength(logsBefore.length);
     });
   });

@@ -1,8 +1,6 @@
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
-import {internal} from '../../_generated/api';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {
   requirePlatformAdmin,
   isPlatformAdmin,
@@ -132,6 +130,8 @@ export async function updateCommunity(
     await cleanupReplacedUpload(ctx, organizer.logoStorageId);
   }
 
+  const changes = ['Updated community settings'];
+
   if (args.status === 'draft') {
     const previousStatus = derivePublicationStatus(organizer);
     if (previousStatus === 'published') {
@@ -141,15 +141,7 @@ export async function updateCommunity(
         organizerId: args.id,
       });
       if (unpublishedCount > 0) {
-        await insertAdminAuditLog(
-          {db: ctx.db, meta: ctx.meta},
-          {
-            adminId: userId,
-            action: 'organizer.cascadeUnpublishEvents',
-            organizerId: args.id,
-            reason: `Unpublished ${unpublishedCount} event(s) due to community draft transition`,
-          },
-        );
+        changes.push(`unpublished ${unpublishedCount} event(s)`);
       }
     }
   }
@@ -168,27 +160,19 @@ export async function updateCommunity(
       );
 
       if (cleanedCount > 0) {
-        await insertAdminAuditLog(
-          {db: ctx.db, meta: ctx.meta},
-          {
-            adminId: userId,
-            action: 'organizer.cleanupOrphanedAnswers',
-            organizerId: args.id,
-            reason: `Cleaned ${cleanedCount} application(s): removed answer keys [${removedIds.join(', ')}]`,
-          },
+        changes.push(
+          `removed answers to deleted questions from ${cleanedCount} application(s)`,
         );
       }
     }
   }
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: userId,
-      action: 'organizer.update',
-      organizerId: args.id,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: args.id,
+    actorId: userId,
+    type: 'organizer.update',
+    summary: changes.join('; '),
+  });
 
   return null;
 }
@@ -216,9 +200,8 @@ export async function removeCommunity(
 
   await deleteOrganizerTrustLinks({
     ctx,
-    db: ctx.db,
     adminId: userId,
-    organizerId: args.id,
+    organizer,
   });
 
   for await (const user of ctx.db
@@ -254,13 +237,13 @@ export async function setPlatformOrganizer(
     isPlatformOrganizer: args.isPlatformOrganizer,
   });
 
-  await ctx.runMutation(internal.communities.management.audit.logAdminAccess, {
-    adminId: userId,
-    action: args.isPlatformOrganizer
-      ? ADMIN_AUDIT_ACTIONS.ORGANIZER_SET_PLATFORM_ORGANIZER_TRUE
-      : ADMIN_AUDIT_ACTIONS.ORGANIZER_SET_PLATFORM_ORGANIZER_FALSE,
+  await recordAuditLog(ctx, {
     organizerId: args.organizerId,
-    source: 'admin-ui',
+    actorId: userId,
+    type: 'organizer.setPlatformOrganizer',
+    summary: args.isPlatformOrganizer
+      ? 'Made this the platform community'
+      : 'Stopped this being the platform community',
   });
 
   return null;
