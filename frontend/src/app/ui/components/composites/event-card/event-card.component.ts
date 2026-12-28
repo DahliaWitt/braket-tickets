@@ -9,6 +9,7 @@ import {RouterLink} from '@angular/router';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import type {EventVisibility} from '@shared/domain/event-visibility';
+import type {TicketSalesStatus} from '@shared/domain/ticket-sales-status';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
 
@@ -22,7 +23,7 @@ export interface EventCardData {
   totalTickets: number;
   soldCount?: number;
   isSoldOut?: boolean;
-  ticketSalesStatus?: 'active' | 'paused' | 'ended';
+  ticketSalesStatus?: TicketSalesStatus;
   visibility?: EventVisibility;
   posterUrl?: string | null;
 }

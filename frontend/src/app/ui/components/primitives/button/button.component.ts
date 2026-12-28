@@ -30,6 +30,7 @@ import {mergeClasses} from '@ui/utils/merge-classes';
   template: `
     @if (zLoading()) {
       <z-icon
+        data-slot="button-spinner"
         zType="loader-circle"
         class="animate-spin duration-2000"
         aria-hidden="true"

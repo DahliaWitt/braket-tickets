@@ -113,6 +113,7 @@ export async function redeemMagicLink(
 
   await ctx.db.insert('magic_link_redemption_log', {
     magicLinkId: linkDoc._id,
+    organizerId,
     userId,
     redeemedAt: now,
   });

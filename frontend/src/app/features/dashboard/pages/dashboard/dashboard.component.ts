@@ -257,8 +257,10 @@ export class DashboardComponent {
         return availability?.purchaseAccess.allowed === true;
       })
       .toSorted((a, b) => {
-        const aSource = availabilityMap[a._id]?.purchaseAccess.source;
-        const bSource = availabilityMap[b._id]?.purchaseAccess.source;
+        const aAccess = availabilityMap[a._id]?.purchaseAccess;
+        const bAccess = availabilityMap[b._id]?.purchaseAccess;
+        const aSource = aAccess?.allowed ? aAccess.source : undefined;
+        const bSource = bAccess?.allowed ? bAccess.source : undefined;
         const aApproved = aSource === 'direct' || aSource === 'shared' ? 0 : 1;
         const bApproved = bSource === 'direct' || bSource === 'shared' ? 0 : 1;
         if (aApproved !== bApproved) return aApproved - bApproved;

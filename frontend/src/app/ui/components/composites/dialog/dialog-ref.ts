@@ -1,150 +1,77 @@
-import type {OverlayRef} from '@angular/cdk/overlay';
-import {isPlatformBrowser} from '@angular/common';
-import {Inject, PLATFORM_ID} from '@angular/core';
+import type {DialogRef} from '@angular/cdk/dialog';
+import {hasModifierKey} from '@angular/cdk/keycodes';
 
-import {filter, map, Subject, takeUntil} from 'rxjs';
+import {AsyncSubject, filter, take} from 'rxjs';
 
-import type {BraDialogComponent, BraDialogOptions} from './dialog.component';
+import type {
+  BraDialogComponent,
+  BraDialogOptions,
+  OnClickCallback,
+} from './dialog.component';
 
-const enum eTriggerAction {
-  CANCEL = 'cancel',
-  OK = 'ok',
-}
+export class BraDialogRef<T = unknown, R = unknown> {
+  private readonly closed = new AsyncSubject<R | undefined>();
+  private result?: R;
+  private closing = false;
 
-const DIALOG_CLOSE_FALLBACK_MS = 150;
-
-export class BraDialogRef<T = unknown, R = unknown, U = unknown> {
-  private destroy$ = new Subject<void>();
-  private isClosing = false;
-  protected result?: R;
-  componentInstance: T | null = null; // T is the Component Type
-  readonly afterClosed$ = this.destroy$.pipe(map(() => this.result));
+  /** Emits once, as soon as the dialog is dismissed; late subscribers get it too. */
+  readonly afterClosed$ = this.closed.asObservable();
 
   constructor(
-    private overlayRef: OverlayRef,
-    private config: BraDialogOptions<T, U>,
-    private containerInstance: BraDialogComponent<T, U>,
-    @Inject(PLATFORM_ID) private platformId: object,
-    private readonly releaseDocumentInert: () => void = () => undefined,
+    private readonly cdkRef: DialogRef<R, T>,
+    private readonly options: BraDialogOptions<T, unknown>,
+    container: BraDialogComponent,
   ) {
-    // OutputEmitterRef subscriptions are automatically cleaned up when the component is destroyed
-    this.containerInstance.cancelTriggered.subscribe(() =>
-      this.trigger(eTriggerAction.CANCEL),
-    );
-    this.containerInstance.okTriggered.subscribe(() =>
-      this.trigger(eTriggerAction.OK),
-    );
-
-    if (
-      (this.config.zMaskClosable ?? true) &&
-      isPlatformBrowser(this.platformId)
-    ) {
-      this.overlayRef
-        .outsidePointerEvents()
-        .pipe(takeUntil(this.destroy$))
-        .subscribe(() => this.close());
+    // CDK's `disableClose` covers Escape and the backdrop together, but
+    // `zMaskClosable: false` must still let Escape cancel.
+    if (options.zMaskClosable ?? true) {
+      cdkRef.backdropClick.subscribe(() => this.cancel());
     }
+    cdkRef.keydownEvents
+      .pipe(filter((event) => event.key === 'Escape' && !hasModifierKey(event)))
+      .subscribe((event) => {
+        event.preventDefault();
+        this.cancel();
+      });
 
-    // Subscribe to the overlay's own keydown stream instead of a raw document
-    // listener so CDK's OverlayKeyboardDispatcher only delivers Escape to the
-    // topmost overlay. This lets an inner overlay (e.g. an open z-select
-    // dropdown) or a stacked dialog handle Escape first, and closes only the
-    // topmost dialog. On the server the overlay ref is a no-op emitting EMPTY.
-    this.overlayRef
-      .keydownEvents()
-      .pipe(
-        filter((event) => event.key === 'Escape'),
-        takeUntil(this.destroy$),
-      )
-      .subscribe(() => this.close());
+    cdkRef.overlayRef
+      .detachments()
+      .pipe(take(1))
+      .subscribe(() => {
+        void container.whenRemoved().then(() => cdkRef.close(this.result));
+        // The Back button removes the overlay without going through `close()`.
+        if (!this.closing) options.zOnCancel?.(this.componentInstance as T);
+        this.closed.next(this.result);
+        this.closed.complete();
+      });
   }
 
-  close(result?: R) {
-    if (this.isClosing) {
-      return;
-    }
+  get componentInstance(): T | null {
+    return this.cdkRef.componentInstance;
+  }
 
-    this.isClosing = true;
+  /**
+   * Detaches instead of calling CDK's `close()`, which removes the element at
+   * once. Detaching returns focus, unblocks the page and leaves the element in
+   * place until `animate.leave` finishes.
+   */
+  close(result?: R): void {
+    if (!this.cdkRef.overlayRef.hasAttached()) return;
+    this.closing = true;
     this.result = result;
-
-    let hostElement: HTMLElement | null = null;
-
-    if (isPlatformBrowser(this.platformId)) {
-      hostElement = this.containerInstance.getNativeElement();
-      hostElement.classList.add('dialog-leave');
-    }
-
-    void this.waitForCloseTransition(hostElement).then(() => this.dispose());
+    this.cdkRef.overlayRef.detach();
   }
 
-  private trigger(action: eTriggerAction) {
-    const trigger = {ok: this.config.zOnOk, cancel: this.config.zOnCancel}[
-      action
-    ];
-
-    if (typeof trigger === 'function') {
-      const result = trigger(this.getContentComponent()) as R;
-      this.closeWithResult(result);
-    } else {
-      this.close();
-    }
+  ok(): void {
+    this.closeUnlessPrevented(this.options.zOnOk);
   }
 
-  private getContentComponent(): T {
-    return this.componentInstance as T;
+  cancel(): void {
+    this.closeUnlessPrevented(this.options.zOnCancel);
   }
 
-  private closeWithResult(result: R): void {
-    if (result !== false) {
-      this.close(result);
-    }
-  }
-
-  private waitForCloseTransition(
-    hostElement: HTMLElement | null,
-  ): Promise<void> {
-    return new Promise((resolve) => {
-      if (!hostElement) {
-        // Keep a bounded timer fallback for SSR and missing-host cases where no transition can fire.
-        setTimeout(resolve, DIALOG_CLOSE_FALLBACK_MS);
-        return;
-      }
-
-      const handleTransitionEnd = (event: Event) => {
-        if (event.target !== hostElement) {
-          return;
-        }
-
-        finish();
-      };
-
-      const finish = () => {
-        clearTimeout(fallbackTimeoutId);
-        hostElement.removeEventListener('transitionend', handleTransitionEnd);
-        resolve();
-      };
-
-      hostElement.addEventListener('transitionend', handleTransitionEnd);
-      // Keep a bounded timer fallback for interrupted transitions or test environments that skip events.
-      const fallbackTimeoutId = setTimeout(finish, DIALOG_CLOSE_FALLBACK_MS);
-    });
-  }
-
-  private dispose(): void {
-    try {
-      if (this.overlayRef) {
-        if (this.overlayRef.hasAttached()) {
-          this.overlayRef.detachBackdrop();
-        }
-        this.overlayRef.dispose();
-      }
-    } finally {
-      this.releaseDocumentInert();
-    }
-
-    if (!this.destroy$.closed) {
-      this.destroy$.next();
-      this.destroy$.complete();
-    }
+  private closeUnlessPrevented(callback?: OnClickCallback<T>): void {
+    const result = callback?.(this.componentInstance as T);
+    if (result !== false) this.close(result as R);
   }
 }

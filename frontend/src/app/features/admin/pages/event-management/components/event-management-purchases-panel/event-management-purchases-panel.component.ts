@@ -32,6 +32,7 @@ import {logger} from '@/utils/logger';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {formatEventDate} from '@/utils/event-date-format';
 import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
+import {formatUsdCentsFixed} from '@shared/pricing/pricing-summary';
 
 /**
  * An import batch grouped for display: its key, the source label (from the
@@ -356,7 +357,7 @@ export class EventManagementPurchasesPanelComponent {
 
     const standardRefundAmountCents =
       this.getStandardRefundAmountCents(purchase);
-    const amount = (standardRefundAmountCents / 100).toFixed(2);
+    const amount = formatUsdCentsFixed(standardRefundAmountCents);
     const ticketLabel = purchase.quantity === 1 ? 'ticket' : 'tickets';
     const isFree = purchase.amount === 0;
 
@@ -364,7 +365,7 @@ export class EventManagementPurchasesPanelComponent {
       zTitle: isFree ? 'Cancel Tickets' : 'Refund Payment',
       zDescription: isFree
         ? `Cancel ${purchase.quantity} ${ticketLabel} for ${purchase.userName}? This will invalidate the ticket${purchase.quantity === 1 ? '' : 's'} and cannot be undone.`
-        : `Refund $${amount} to ${purchase.userName} for ${purchase.quantity} ${ticketLabel}? Only unused tickets will be refunded. This action cannot be undone.`,
+        : `Refund ${amount} to ${purchase.userName} for ${purchase.quantity} ${ticketLabel}? Only unused tickets will be refunded. This action cannot be undone.`,
       zOkText: isFree ? 'Cancel Tickets' : 'Refund Payment',
       zCancelText: isFree ? 'Keep Tickets' : 'Keep Payment',
       zOkDestructive: true,
@@ -383,7 +384,7 @@ export class EventManagementPurchasesPanelComponent {
       return;
 
     const remainingAmountCents = this.getRemainingRefundableCents(purchase);
-    const amount = (remainingAmountCents / 100).toFixed(2);
+    const amount = formatUsdCentsFixed(remainingAmountCents);
     const ticketLabel = purchase.quantity === 1 ? 'ticket' : 'tickets';
     const isFullBalance = remainingAmountCents === purchase.amount;
     const hasUnrefundedTickets = purchase.tickets.some(
@@ -393,7 +394,7 @@ export class EventManagementPurchasesPanelComponent {
     this.alertDialog.confirm({
       zTitle: 'Force Refund All',
       zDescription:
-        `${isFullBalance ? 'Refund the full' : 'Refund the remaining'} $${amount} ${isFullBalance ? 'payment' : 'balance'} for ${purchase.quantity} ${ticketLabel} purchased by ${purchase.userName}? ` +
+        `${isFullBalance ? 'Refund the full' : 'Refund the remaining'} ${amount} ${isFullBalance ? 'payment' : 'balance'} for ${purchase.quantity} ${ticketLabel} purchased by ${purchase.userName}? ` +
         `${hasUnrefundedTickets ? 'This also invalidates any tickets that were already used, and processor fees will not be recovered.' : 'Processor fees will not be recovered.'} This action cannot be undone.`,
       zOkText: 'Force Refund All',
       zCancelText: 'Keep Payment',
@@ -460,13 +461,13 @@ export class EventManagementPurchasesPanelComponent {
         ? Math.round(purchase.amount / purchase.quantity)
         : 0;
     const isFree = perTicketAmount === 0;
-    const amount = (perTicketAmount / 100).toFixed(2);
+    const amount = formatUsdCentsFixed(perTicketAmount);
 
     this.alertDialog.confirm({
       zTitle: isFree ? 'Cancel Ticket' : 'Refund Ticket',
       zDescription: isFree
         ? `Cancel one ticket for ${purchase.userName}? This will invalidate this ticket and cannot be undone.`
-        : `Refund $${amount} for one ticket from ${purchase.userName}? This action cannot be undone.`,
+        : `Refund ${amount} for one ticket from ${purchase.userName}? This action cannot be undone.`,
       zOkText: isFree ? 'Cancel Ticket' : 'Refund Ticket',
       zCancelText: 'Keep Ticket',
       zOkDestructive: true,

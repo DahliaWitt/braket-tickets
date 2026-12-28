@@ -14,6 +14,7 @@ import {
   Router,
   withComponentInputBinding,
   withInMemoryScrolling,
+  withPreloading,
   withRouterConfig,
   withViewTransitions,
 } from '@angular/router';
@@ -27,6 +28,7 @@ import {withChunkErrorRecovery} from './core/error-handling/chunk-error-recovery
 import {AppErrorHandler} from './core/error-handling/app-error-handler';
 import {AuthService} from './core/services/auth.service';
 import {BrowserPlatformService} from './core/services/browser-platform.service';
+import {RolePreloadingStrategy} from './core/services/role-preloading-strategy';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -36,6 +38,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(
       routes,
       withComponentInputBinding(),
+      withPreloading(RolePreloadingStrategy),
       withInMemoryScrolling({
         anchorScrolling: 'enabled',
         scrollPositionRestoration: 'enabled',

@@ -205,8 +205,10 @@ export async function createGuestSession(
     args.magicLinkId &&
     !(await hasEmailRedeemedMagicLink(ctx.db, args.magicLinkId, args.email))
   ) {
+    const link = await ctx.db.get('magic_links', args.magicLinkId);
     await ctx.db.insert('magic_link_redemption_log', {
       magicLinkId: args.magicLinkId,
+      organizerId: link?.organizerId,
       guestSessionId: sessionId,
       guestEmailLower: args.email.toLowerCase(),
       redeemedAt: now,
@@ -270,8 +272,10 @@ export async function attachMagicLinkTrustToGuestSession(
   );
 
   if (!alreadyRedeemed) {
+    const link = await ctx.db.get('magic_links', magicLinkId);
     await ctx.db.insert('magic_link_redemption_log', {
       magicLinkId,
+      organizerId: link?.organizerId,
       guestSessionId: sessionId,
       guestEmailLower: session.email.toLowerCase(),
       redeemedAt: now,

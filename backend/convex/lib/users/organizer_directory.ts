@@ -10,7 +10,8 @@ import {
   listOrganizerMembers,
   paginateTrustingOrganizerIds,
 } from '../../lib/authz';
-import {batchGetUsers} from '../../lib/batch_utils';
+import {batchGetDocuments, batchGetUsers} from '../../lib/batch_utils';
+import {collectAllQueryUnsafe} from '../../lib/query_scan';
 import {assertTrustLinkLimit} from '../../lib/trust_links';
 import {stream} from 'convex-helpers/server/stream';
 import schema from '../../schema';
@@ -61,7 +62,6 @@ type DirectoryApplicationSnapshot = {
 
 const ORGANIZER_DIRECTORY_REBUILD_BATCH_SIZE = 50;
 const TRUSTING_ORGANIZER_PROPAGATION_BATCH_SIZE = 50;
-const MAX_USER_MAGIC_LINK_REDEMPTIONS_SCAN = 200;
 
 async function getTrustedViaOrganizerName(
   ctx: DirectoryCtx,
@@ -89,27 +89,43 @@ async function getTrustedViaOrganizerName(
   return matchedIndex >= 0 ? trustedOrganizers[matchedIndex]?.name : undefined;
 }
 
-async function hasOrganizerMagicLinkRedemption(
+/**
+ * Whether the user has ever redeemed one of this organizer's magic links.
+ * Attribution for the member list only; never use it to decide access.
+ */
+export async function hasOrganizerMagicLinkRedemption(
   ctx: DirectoryCtx,
   organizerId: Id<'organizers'>,
   userId: Id<'users'>,
 ): Promise<boolean> {
-  const redemptions = await ctx.db
+  const redemption = await ctx.db
     .query('magic_link_redemption_log')
-    .withIndex('by_user', (query) => query.eq('userId', userId))
-    .order('desc')
-    .take(MAX_USER_MAGIC_LINK_REDEMPTIONS_SCAN);
-  if (redemptions.length === 0) {
-    return false;
+    .withIndex('by_user_and_organizer', (query) =>
+      query.eq('userId', userId).eq('organizerId', organizerId),
+    )
+    .first();
+  if (redemption) {
+    return true;
   }
 
-  const uniqueLinkIds = [
-    ...new Set(redemptions.map((redemption) => redemption.magicLinkId)),
-  ];
-  const links = await Promise.all(
-    uniqueLinkIds.map((magicLinkId) => ctx.db.get('magic_links', magicLinkId)),
+  // Deliberate full scan: the answer must not depend on how many links the user
+  // has redeemed. It only covers rows written before `organizerId` existed, so
+  // the set cannot grow, and the backfill clears every row whose link exists.
+  const redemptionsWithoutOrganizer = await collectAllQueryUnsafe(
+    ctx.db
+      .query('magic_link_redemption_log')
+      .withIndex('by_user_and_organizer', (query) =>
+        query.eq('userId', userId).eq('organizerId', undefined),
+      ),
   );
-  return links.some((link) => link?.organizerId === organizerId);
+  const linksById = await batchGetDocuments(
+    ctx,
+    'magic_links',
+    redemptionsWithoutOrganizer.map((row) => row.magicLinkId),
+  );
+  return [...linksById.values()].some(
+    (link) => link.organizerId === organizerId,
+  );
 }
 
 function toDirectoryApplicationSnapshot(

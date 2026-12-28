@@ -36,6 +36,7 @@ import {environment} from '../../../../../environments/environment';
           "
         ></span>
         <span
+          data-testid="dev-overlay-label"
           [class]="'font-semibold tracking-wider uppercase ' + labelColor()"
           >{{ label() }}</span
         >

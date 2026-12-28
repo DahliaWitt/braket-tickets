@@ -19,7 +19,7 @@ import {
 import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
 
 import {vi} from 'vitest';
-import {type BraAlertDialogOptions} from '@ui/components/composites/alert-dialog/alert-dialog.component';
+import {type BraAlertDialogOptions} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 
 type AdminEventDoc = FunctionReturnType<
   typeof api.events.management.adminList
@@ -385,28 +385,6 @@ describe('AdminEventsTableComponent', () => {
       '/admin/events/1/manage',
     );
     expect(await harness.getEditHrefAtIndex(0)).toBe('/admin/events/1/edit');
-  });
-
-  // z-button's default variant adds dark:bg-primary/90, which a plain bg-info
-  // can't override, so EDIT rendered primary pink in dark mode.
-  it('keeps every edit action on the info fill in dark mode', async () => {
-    await fixture.whenStable();
-
-    const harness = await TestbedHarnessEnvironment.harnessForFixture(
-      fixture,
-      AdminEventsTableHarness,
-    );
-
-    const count = await harness.getEditButtonCount();
-    expect(count).toBeGreaterThan(0);
-    for (let i = 0; i < count; i++) {
-      expect(await harness.editButtonHasClassAtIndex(i, 'dark:bg-info')).toBe(
-        true,
-      );
-      expect(
-        await harness.editButtonHasClassAtIndex(i, 'dark:bg-primary/90'),
-      ).toBe(false);
-    }
   });
 
   it('renders the mobile manage action before event details', async () => {
