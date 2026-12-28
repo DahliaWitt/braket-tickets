@@ -50,6 +50,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
+import {CardListSkeletonComponent} from '@/features/admin/components/card-list-skeleton/card-list-skeleton.component';
 import {CommunitySelectorComponent} from '@/features/admin/components/community-selector/community-selector.component';
 import {AdminApplicationsTableComponent} from '@/features/admin/components/applications-table/applications-table.component';
 import {AdminMembersTableComponent} from '@/features/admin/components/members-table/members-table.component';
@@ -65,26 +66,8 @@ import {logger} from '@/utils/logger';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {copyWithToast} from '@/utils/clipboard';
+import {COMMUNITY_ADMIN_TABS} from './community-admin-tabs';
 import {ADMIN_DATE} from '@/features/admin/utils/date-formats';
-
-const COMMUNITY_ADMIN_TABS: DashboardTab[] = [
-  {id: 'pending', label: 'Pending Apps', path: '/community-admin/pending'},
-  {id: 'history', label: 'App History', path: '/community-admin/history'},
-  {id: 'members', label: 'Members', path: '/community-admin/members'},
-  {id: 'events', label: 'Events', path: '/community-admin/events'},
-  {
-    id: 'magic-links',
-    label: 'Magic Links',
-    path: '/community-admin/magic-links',
-  },
-  {id: 'audit-log', label: 'Audit Log', path: '/community-admin/audit-log'},
-  {
-    id: 'shared-vetting',
-    label: 'Shared Vetting',
-    path: '/community-admin/shared-vetting',
-  },
-  {id: 'settings', label: 'Settings', path: '/community-admin/settings'},
-];
 
 @Component({
   selector: 'app-community-admin',
@@ -97,6 +80,7 @@ const COMMUNITY_ADMIN_TABS: DashboardTab[] = [
     ZardIconComponent,
     ZardInputDirective,
     ZardSkeletonComponent,
+    CardListSkeletonComponent,
     CommunitySelectorComponent,
     AdminApplicationsTableComponent,
     AdminMembersTableComponent,
