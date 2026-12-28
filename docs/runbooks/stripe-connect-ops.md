@@ -123,6 +123,9 @@ Dashboard registration required for each environment (test, staging, production)
 2. **V2 Event Destination** (Dashboard → Developers → Event Destinations):
    - Events: `v2.core.account.updated`, `v2.core.account[requirements].updated`, `v2.core.account[future_requirements].updated`, `v2.core.account[configuration.merchant].updated`, `v2.core.account[configuration.merchant].capability_status_updated`.
    - Signing secret → `STRIPE_WEBHOOK_SECRET_V2_EVENTS` in Doppler.
+3. **Platform webhook** (Dashboard → Developers → Webhooks, Listen to events on Your account):
+   - Events for orders Braket sells itself: the same `checkout.session.*`, `payment_intent.*`, `charge.refunded`, `refund.updated`, `refund.failed` and `charge.dispute.*` events as the Connect webhook.
+   - Signing secret → `STRIPE_WEBHOOK_SECRET` in Doppler.
 
 Removed env vars (delete from Doppler once V2 rollout completes):
 

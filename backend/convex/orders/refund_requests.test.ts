@@ -2,7 +2,9 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {sumPaidRefundCents} from '../lib/orders/financial_reporting';
+import {insertRefundRequest} from '../lib/payments/refund_requests';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
+import {insertSeedOrderRow} from '../testing/orders';
 
 const {refundsCreate, refundsList} = vi.hoisted(() => ({
   refundsCreate: vi.fn(),
@@ -1277,6 +1279,62 @@ describe('refund requests', () => {
       'valid',
       'valid',
     ]);
+  });
+
+  it('counts a refund Stripe paid after Braket had given up on it', async () => {
+    const {ticketIds, readState, refundTicket, stripeReports} =
+      await seedPaidOrder();
+    stripe.behaviour.refusesRefunds = true;
+    await expect(refundTicket(ticketIds[1]!)).rejects.toThrow();
+
+    const {amount, metadata} = refundsCreate.mock.calls[0]![0] as CreateParams;
+    await stripeReports(
+      stripe.addRefund({amount, metadata, status: 'succeeded'}),
+      'succeeded',
+    );
+    expect(await readState()).toEqual({
+      tickets: ['valid', 'refunded'],
+      soldCount: 1,
+      netRefundedCents: 2500,
+    });
+  });
+
+  it('notices a refund Stripe paid without telling, behind many that wait for weeks', async () => {
+    const {t, orderId, ticketIds, readState, refundTicket, sweep} =
+      await seedPaidOrder();
+    await t.run(async (ctx) => {
+      const {eventId} = (await ctx.db.get('ticket_orders', orderId))!;
+      for (let i = 0; i < 55; i += 1) {
+        const slowOrderId = await insertSeedOrderRow(ctx, {
+          eventId,
+          amountCents: 2500,
+          state: 'completed',
+          stripePaymentIntentId: `pi_slow_${i}`,
+          connectedAccountId: ACCOUNT_ID,
+        });
+        const slowOrder = (await ctx.db.get('ticket_orders', slowOrderId))!;
+        await insertRefundRequest(ctx.db, slowOrder, {
+          kind: 'admin',
+          amountCents: 2500,
+          ticketIds: [],
+          status: 'pending',
+        });
+      }
+    });
+    vi.setSystemTime(Date.now() + 60_000);
+    stripe.behaviour.newRefundStatus = 'pending';
+    await refundTicket(ticketIds[0]!);
+    stripe.refunds[0]!.status = 'succeeded';
+
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+    const isUnnoticed = async () => (await readState()).netRefundedCents === 0;
+    for (let run = 0; run < 10 && (await isUnnoticed()); run += 1) {
+      await sweep();
+    }
+    expect(await readState()).toMatchObject({
+      tickets: ['refunded', 'valid'],
+      netRefundedCents: 2500,
+    });
   });
 
   it('keeps the resale buyer in when the seller refund fails after it was paid', async () => {

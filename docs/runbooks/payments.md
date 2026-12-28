@@ -282,7 +282,7 @@ Stripe [holds a card refund as pending](https://docs.stripe.com/connect/charges#
      pnpm convex run --prod orders/refund_requests:retryFailed '{"requestId":"<refund_requests_id>"}'
      ```
 
-     If the row goes back to `failed` and the logs say `Less money is left on the payment than this refund needs`, some of the money was already paid back in Stripe. Use **Force Refund All**, which pays only what is left. If nothing is left, don't pay again: run `closeFailed` below with a note saying so.
+     If the row goes back to `failed` and the logs say `Less money is left on the payment than this refund needs`, some of the money was already paid back in Stripe. For a buyer refund, use **Force Refund All**, which pays only what is left. It doesn't pay resale sellers: send the seller the rest another way and run `closeFailed` below. If nothing is left, don't pay again: run `closeFailed` with a note saying so.
 
    - Resale seller, by listing ID:
 
