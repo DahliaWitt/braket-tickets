@@ -1413,6 +1413,22 @@ export async function applyExternalRefundHandler(
   const ticketIdsToRefundSet = args.ticketIdsToRefund
     ? new Set(args.ticketIdsToRefund)
     : null;
+  // A resale pays the seller the ticket price minus a fee that stays on the
+  // order. Count that fee as paid back, or the refunded total never covers the
+  // resold ticket and the next refunded ticket stays valid.
+  let keptResaleFeeCents = 0;
+  if (!ticketIdsToRefundSet) {
+    for (const ticket of orderTickets) {
+      if (!isRefundedTicketStatus(ticket.status)) continue;
+      const resale = await ctx.db
+        .query('resale_listings')
+        .withIndex('by_ticket_status', (q) =>
+          q.eq('ticketId', ticket._id).eq('status', 'completed'),
+        )
+        .first();
+      keptResaleFeeCents += resale?.resaleFeeCents ?? 0;
+    }
+  }
   const ticketsToRefund = ticketIdsToRefundSet
     ? activeTickets.filter((ticket) => ticketIdsToRefundSet.has(ticket._id))
     : (() => {
@@ -1441,7 +1457,7 @@ export async function applyExternalRefundHandler(
         const refundableTicketCount = calculateRefundedTicketCount(
           order.amountCents,
           order.quantity,
-          args.refundedAmountCents,
+          args.refundedAmountCents + keptResaleFeeCents,
         );
         const newlyRefundableCount = Math.max(
           0,
