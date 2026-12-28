@@ -1601,7 +1601,9 @@ describe('resale holds when the organizer resumes primary sales', () => {
         scope: {kind: 'ticket', ticketId},
         requestedBy: sellerId,
       }),
-    ).rejects.toThrow('Ticket has a resale checkout in progress');
+    ).rejects.toThrow(
+      'Cannot refund while a ticket in this order has a resale checkout in progress',
+    );
   });
 
   it('cancels listed resale listings when an external refund settles', async () => {

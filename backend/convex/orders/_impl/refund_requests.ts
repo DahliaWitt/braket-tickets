@@ -289,6 +289,7 @@ export async function openAdminRefundHandler(
     ]),
   ];
 
+  for (const request of replaced) await setStatus(ctx, request, 'closed');
   if (amountCents === 0) {
     await applyExternalRefundHandler(ctx, {
       orderId: order._id,
@@ -308,7 +309,6 @@ export async function openAdminRefundHandler(
     requestedBy: args.requestedBy,
     ...audit[scope.kind],
   });
-  for (const request of replaced) await setStatus(ctx, request, 'closed');
   return {requestId, ...result};
 }
 
@@ -406,6 +406,15 @@ export async function recordRefundRejectedHandler(
     },
   );
   await markSellerUnpaid(ctx, request, args.reason);
+  if (request.kind === 'admin') {
+    // Its tickets are free again. Money sent another way meanwhile, such as in
+    // Stripe's dashboard, may already have paid for them.
+    const financial = await loadOrderFinancial(ctx.db, request.orderId);
+    await applyExternalRefundHandler(ctx, {
+      orderId: request.orderId,
+      refundedAmountCents: financial?.refundedAmountCents ?? 0,
+    });
+  }
   return null;
 }
 
@@ -596,33 +605,33 @@ async function findRequestForRefund(
   if (named) return named;
   if (refund.requestId || refund.status === 'failed') return undefined;
   // No label: made in Stripe's dashboard, or by Braket before requests existed.
-  // It pays the same card on the same order, so an equal amount settles a debt
-  // that has failed, its unsent replacement, or one that never carried a label.
-  // Money already recorded for a ticket can't settle a second debt.
-  const paidForTicket = (recorded?.ticketIds?.length ?? 0) > 0;
+  // It pays the same card on the same order, so an equal amount can settle a
+  // debt.
   const listings = await Promise.all(
     sameAmount.map((r) =>
       r.listingId ? ctx.db.get('resale_listings', r.listingId) : null,
     ),
   );
   return sameAmount.find((r, index) => {
+    const isUnlinkedDebt = isOpenRefundRequest(r) && !r.stripeRefundId;
+    const soldAt = listings[index]?.completedAt ?? 0;
     // Money sent before this ticket was resold was for something else.
-    const soldAt = listings[index]?.completedAt;
-    if (
-      soldAt !== undefined &&
-      refund.createdAtSeconds < Math.floor(soldAt / 1000)
-    )
-      return false;
-    const isOwedAgain =
-      r.status === 'failed' ||
-      (r.status === 'queued' && !!r.replacesRequestIds?.length);
-    if (isOwedAgain && !recorded) return true;
-    return (
-      r.kind !== 'admin' &&
-      !r.stripeRefundId &&
-      isOpenRefundRequest(r) &&
-      !paidForTicket
-    );
+    if (refund.createdAtSeconds < Math.floor(soldAt / 1000)) return false;
+    if (recorded) {
+      // Already counted. Only a seller the previous release paid, whose request
+      // did not exist yet, still has to be linked to it.
+      return (
+        r.kind === 'resale_seller' &&
+        isUnlinkedDebt &&
+        !recorded.ticketIds?.length &&
+        recorded.occurredAt >= soldAt
+      );
+    }
+    if (r.status === 'failed') return true;
+    // An admin's own refund is still on its way, unless it replaces a failed one.
+    return r.kind === 'admin'
+      ? r.status === 'queued' && !!r.replacesRequestIds?.length
+      : isUnlinkedDebt;
   });
 }
 
@@ -637,8 +646,7 @@ export async function syncStripeRefundsHandler(
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) return null;
 
-  const known: StripeRefundSnapshot[] = [];
-  const unknown: StripeRefundSnapshot[] = [];
+  const external: {refund: StripeRefundSnapshot; isNew: boolean}[] = [];
   for (const refund of args.refunds) {
     const requests = await listOrderRefundRequests(ctx.db, order._id);
     const recorded = await findExistingRefundFinancialEvent(ctx.db, {
@@ -650,7 +658,7 @@ export async function syncStripeRefundsHandler(
     if (request) {
       await settleRequest(ctx, order, request, refund);
     } else if (refund.status === 'succeeded') {
-      (recorded ? known : unknown).push(refund);
+      external.push({refund, isNew: !recorded});
     } else if (refund.status === 'pending') {
       if (!recorded) await trackPendingExternalRefund(ctx, order, refund);
     } else {
@@ -661,7 +669,7 @@ export async function syncStripeRefundsHandler(
   if (order.state !== 'completed') {
     // No tickets to cancel, but a late payment refunded in the dashboard must
     // count, or Braket would try to pay it again.
-    for (const refund of [...known, ...unknown]) {
+    for (const {refund} of external) {
       if (order.releaseReason !== 'late_invalid') break;
       await markLateInvalidRefundedState(ctx, {
         orderId: order._id,
@@ -672,15 +680,13 @@ export async function syncStripeRefundsHandler(
     }
     return null;
   }
-  // Known refunds go first, then the oldest, so each new refund, and its email,
-  // is credited with its own tickets.
-  for (const refund of [...known, ...unknown]) {
+  for (const {refund, isNew} of external) {
     const financial = await loadOrderFinancial(ctx.db, order._id);
     await applyExternalRefundHandler(ctx, {
       orderId: order._id,
       refundedAmountCents:
         (financial?.refundedAmountCents ?? 0) +
-        (unknown.includes(refund) ? refund.amountCents : 0),
+        (isNew ? refund.amountCents : 0),
       stripeRefundId: refund.stripeRefundId,
       ledgerRefundAmountCents: refund.amountCents,
       ...balanceFields(refund),

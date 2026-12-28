@@ -282,6 +282,8 @@ Stripe [holds a card refund as pending](https://docs.stripe.com/connect/charges#
      pnpm convex run --prod orders/refund_requests:retryFailed '{"requestId":"<refund_requests_id>"}'
      ```
 
+     If the row goes back to `failed` and the logs say `Less money is left on the payment than this refund needs`, some of the money was already paid back in Stripe. Use **Force Refund All**, which pays only what is left. If nothing is left, don't pay again: run `closeFailed` below with a note saying so.
+
    - Resale seller, by listing ID:
 
      ```bash
@@ -318,7 +320,7 @@ A refund made in the Stripe Dashboard reaches the app through `charge.refunded`,
 - A refund of exactly a failed refund's amount counts as making that failed refund good.
 - A resale fee that stays on the order counts as paid back for the resold ticket, once the seller has been paid. With $25 tickets and a 10% fee, a $25 refund after a resale cancels one more ticket.
 - A smaller refund is recorded, but every ticket stays valid. Later refunds add to it: $10 and then $15 on $25 tickets cancels one ticket.
-- The app saves its request ID as `braketRefundRequestId` on refunds it makes. Don't edit that metadata.
+- The app saves its request ID as `braketRefundRequestId` on refunds it makes. Don't edit that metadata, and don't cancel those refunds in Stripe. Braket would treat the money as still owed.
 - To pick up a refund the app missed, run this. It is safe to repeat:
 
   ```bash
