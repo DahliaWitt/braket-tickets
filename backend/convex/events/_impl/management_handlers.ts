@@ -286,6 +286,7 @@ export async function adminList(
 
   return eventsWithAvailability.map((event) => ({
     ...event,
+    soldCount: availabilityByEventId.get(event._id)?.soldCount,
     ...deleteBlockersByEventId.get(event._id),
   }));
 }

@@ -1020,7 +1020,7 @@ describe('events.listByOrganizer', () => {
     expect(result.events).toHaveLength(1);
     expect(result.events[0].title).toBe('Published Party');
     expect(result.events[0].posterUrl).toBeNull();
-    expect(result.events[0].soldCount).toBe(4);
+    expect(result.events[0]).not.toHaveProperty('soldCount');
     expect(result.events[0]).toMatchObject({isSoldOut: true});
   });
 
@@ -2009,7 +2009,7 @@ describe('listPublicUpcomingInternal', () => {
     expect(results.map((r) => r.title)).toContain('Viewable Gala');
     // Verify canonical sold-out state is derived from event_inventory.
     const publicParty = results.find((r) => r.title === 'Public Party')!;
-    expect(publicParty.soldCount).toBe(4);
+    expect(publicParty).not.toHaveProperty('soldCount');
     expect(publicParty).toMatchObject({isSoldOut: true});
     expect(publicParty.ticketTiers).toEqual([
       {
