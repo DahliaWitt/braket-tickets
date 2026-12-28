@@ -110,7 +110,11 @@ import {
   webhookFailureReasonValidator,
 } from './lib/validators/stripe_webhooks';
 import {vettingQuestionValidator} from './lib/communities/validators';
-import {communityAccessSourceValidator} from './lib/users/validators';
+import {guestSessionFields} from './lib/guest_sessions/validators';
+import {
+  communityAccessSourceValidator,
+  userFields,
+} from './lib/users/validators';
 import {adminNotificationPreferenceModeValidator} from './lib/validators/admin_notification_preferences';
 import {adminInviteStatusValidator} from './lib/validators/admin_invites';
 import {magicLinkStatusValidator} from './lib/validators/magic_links';
@@ -129,55 +133,7 @@ const schemaTables = {
    * This `users` table contains application-specific fields and is linked to
    * Better Auth users via betterAuthUserId.
    */
-  users: defineTable({
-    name: v.optional(v.string()),
-    image: v.optional(v.string()), // Standard auth field
-    email: v.optional(v.string()),
-    /**
-     * Stable Better Auth user id for primary auth identity lookup.
-     */
-    betterAuthUserId: v.optional(v.string()),
-
-    // Account attributes
-    /**
-     * Temporary storage for new email address during change flow.
-     */
-    pendingEmail: v.optional(v.string()),
-    /**
-     * Secure token to verify email change request.
-     */
-    emailChangeToken: v.optional(v.string()),
-    /**
-     * Expiration timestamp (ms since epoch) for the email change token.
-     * Tokens are valid for 1 hour after creation.
-     */
-    emailChangeTokenExpiry: v.optional(v.number()),
-    /**
-     * Timestamp (ms since epoch) when the auth email was verified.
-     */
-    emailVerificationTime: v.optional(v.number()),
-    /**
-     * Whether the Better Auth user email is currently verified.
-     */
-    authEmailVerified: v.optional(v.boolean()),
-    /**
-     * Timestamp (ms since epoch) when the user accepted terms during social signup completion.
-     */
-    termsAcceptedAt: v.optional(v.number()),
-    /**
-     * Durable gate for first-time social users who have not completed post-auth setup yet.
-     */
-    socialSignupCompletionRequired: v.optional(v.boolean()),
-    /**
-     * If true, the user has opted out of all marketing emails platform-wide.
-     * Takes precedence over per-organizer preferences.
-     */
-    globalMarketingOptOut: v.optional(v.boolean()),
-    /**
-     * Preferred community-admin landing community.
-     */
-    defaultCommunityAdminOrganizerId: v.optional(v.id('organizers')),
-  })
+  users: defineTable(userFields)
     .index('by_betterAuthUserId', ['betterAuthUserId'])
     .index('email', ['email'])
     .index('by_defaultCommunityAdminOrganizerId', [
@@ -1366,39 +1322,7 @@ const schemaTables = {
    * Guest sessions are created ONLY via internalMutation (insert returns false in RLS).
    * Email verification uses bcrypt which requires "use node" + action().
    */
-  guest_sessions: defineTable({
-    email: v.string(),
-    /**
-     * Stable opaque client-held key used to group repeated guest sessions from
-     * the same browser without relying on raw email as an owner key.
-     */
-    clientKey: v.optional(v.string()),
-    magicLinkId: v.optional(v.id('magic_links')), // optional for v2 direct guest checkout
-    /** @deprecated Plaintext bearer token retained only for staged migration. */
-    sessionToken: v.optional(v.string()),
-    /** Purpose-scoped HMAC digest of the guest session bearer token. */
-    sessionTokenDigest: v.optional(v.string()),
-    /** Short display prefix only; never sufficient for session auth. */
-    sessionTokenPrefix: v.optional(v.string()),
-    /**
-     * Temporary digest for a rotated resume token that has been emailed but not
-     * yet promoted to primary. This keeps delivered resume links valid even if
-     * post-send promotion fails.
-     */
-    pendingSessionTokenDigest: v.optional(v.string()),
-    /** Short display prefix only; never sufficient for session auth. */
-    pendingSessionTokenPrefix: v.optional(v.string()),
-    lastActiveAt: v.optional(v.number()), // sliding 2h inactivity window
-    expiresAt: v.number(), // 24h hard expiry
-    /**
-     * Timestamp when an expired or replaced session was retired in place
-     * because tickets, orders, or magic-link redemption history still reference
-     * it. Retired rows retain contact/ownership metadata (e.g. email) while
-     * permanently revoking bearer credentials.
-     */
-    retiredAt: v.optional(v.number()),
-    convertedToUserId: v.optional(v.id('users')),
-  })
+  guest_sessions: defineTable(guestSessionFields)
     .index('by_email', ['email'])
     .index('by_email_convertedToUserId_retiredAt', [
       'email',
