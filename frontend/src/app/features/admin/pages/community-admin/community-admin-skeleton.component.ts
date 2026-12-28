@@ -4,7 +4,7 @@ import {
   computed,
   inject,
 } from '@angular/core';
-import {Router} from '@angular/router';
+import {PRIMARY_OUTLET, Router} from '@angular/router';
 import {CardListSkeletonComponent} from '@/features/admin/components/card-list-skeleton/card-list-skeleton.component';
 import {DashboardShellComponent} from '@ui/components/composites/dashboard-shell/dashboard-shell.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
@@ -27,6 +27,7 @@ import {COMMUNITY_ADMIN_TABS} from './community-admin-tabs';
       [showDefaultTitle]="false"
       [tabs]="tabs"
       [tabQueryParams]="tabQueryParams()"
+      [selectedTabId]="selectedTabId()"
     >
       <div dashboardHeader class="flex min-w-0 flex-col gap-4">
         <p
@@ -47,8 +48,16 @@ export class CommunityAdminSkeletonComponent {
   private readonly router = inject(Router);
   protected readonly tabs = COMMUNITY_ADMIN_TABS;
 
+  private readonly pendingUrl = computed(
+    () => this.router.currentNavigation()?.extractedUrl,
+  );
+  protected readonly selectedTabId = computed(
+    () =>
+      this.pendingUrl()?.root.children[PRIMARY_OUTLET]?.segments[1]?.path ??
+      null,
+  );
   /** Keeps `?community=` when someone picks a tab before the page arrives. */
   protected readonly tabQueryParams = computed(
-    () => this.router.currentNavigation()?.extractedUrl.queryParams ?? null,
+    () => this.pendingUrl()?.queryParams ?? null,
   );
 }

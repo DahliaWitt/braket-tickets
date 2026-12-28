@@ -1,22 +1,30 @@
-import {inject, type Signal, type Type} from '@angular/core';
+import {ViewportScroller} from '@angular/common';
+import {
+  afterNextRender,
+  inject,
+  Injector,
+  type Signal,
+  type Type,
+} from '@angular/core';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {
   type ActivatedRouteSnapshot,
   type Data,
   GuardsCheckEnd,
   GuardsCheckStart,
+  NavigationEnd,
   NavigationStart,
   PRIMARY_OUTLET,
   Router,
 } from '@angular/router';
 import {EMPTY, type Observable, of, timer} from 'rxjs';
-import {filter, map, switchMap} from 'rxjs/operators';
+import {filter, map, switchMap, tap} from 'rxjs/operators';
 import {isNavigationTerminalEvent} from '@/core/utils/navigation';
 import {PAGE_SKELETONS, type PageSkeleton} from './page-skeletons';
 
 type Skeleton = Type<unknown> | null;
 
-/** Fast navigations finish within this time and never show a skeleton. */
+/** Downloads that finish within this time never show a skeleton. */
 const SKELETON_DELAY_MS = 200;
 
 /**
@@ -28,14 +36,31 @@ const SKELETON_DELAY_MS = 200;
  */
 export function injectPendingSkeleton(): Signal<Skeleton> {
   const router = inject(Router);
-  let startedAt = 0;
+  const viewport = inject(ViewportScroller);
+  const injector = inject(Injector);
+  let oldPageScroll: [number, number] | null = null;
+
+  const scrollAfterRender = (position: [number, number]) =>
+    afterNextRender(
+      () => viewport.scrollToPosition(position, {behavior: 'instant'}),
+      {injector},
+    );
 
   const showAfterDelay = (skeleton: Skeleton): Observable<Skeleton> =>
-    skeleton
-      ? timer(Math.max(0, startedAt + SKELETON_DELAY_MS - Date.now())).pipe(
-          map(() => skeleton),
-        )
-      : of(null);
+    timer(SKELETON_DELAY_MS).pipe(
+      tap(() => {
+        if (oldPageScroll) return;
+        oldPageScroll = viewport.getScrollPosition();
+        scrollAfterRender([0, 0]);
+      }),
+      map(() => skeleton),
+    );
+
+  const hide = (): Observable<Skeleton> => {
+    if (oldPageScroll) scrollAfterRender(oldPageScroll);
+    oldPageScroll = null;
+    return of(null);
+  };
 
   return toSignal(
     router.events.pipe(
@@ -48,16 +73,19 @@ export function injectPendingSkeleton(): Signal<Skeleton> {
       ),
       switchMap((event) => {
         if (event instanceof NavigationStart) {
-          startedAt = Date.now();
-          return showAfterDelay(sectionSkeleton(router, event.url));
+          const skeleton = sectionSkeleton(router);
+          return skeleton ? showAfterDelay(skeleton) : hide();
         }
-        // An unsaved-changes prompt may open now, so stop a pending skeleton
-        // from covering the page it asks about.
+        // Guards can wait on an unsaved-changes prompt. Do not cover the page
+        // it asks about, unless the section's download already did.
         if (event instanceof GuardsCheckStart) return EMPTY;
         if (event instanceof GuardsCheckEnd) {
-          return showAfterDelay(pageSkeleton(event.state.root));
+          const skeleton = pageSkeleton(event.state.root);
+          return skeleton ? showAfterDelay(skeleton) : EMPTY;
         }
-        return of(null);
+        // The router sets the scroll position of a page that arrived.
+        if (event instanceof NavigationEnd) oldPageScroll = null;
+        return hide();
       }),
     ),
     {initialValue: null},
@@ -68,9 +96,9 @@ export function injectPendingSkeleton(): Signal<Skeleton> {
  * The router cannot match a URL inside a `loadChildren` section until the
  * section's routes file arrives, so find the section by its first segment.
  */
-function sectionSkeleton(router: Router, url: string): Skeleton {
-  const firstSegment =
-    router.parseUrl(url).root.children[PRIMARY_OUTLET]?.segments[0]?.path;
+function sectionSkeleton(router: Router): Skeleton {
+  const url = router.currentNavigation()?.extractedUrl;
+  const firstSegment = url?.root.children[PRIMARY_OUTLET]?.segments[0]?.path;
   const section = router.config
     .flatMap((route) => [route, ...(route.children ?? [])])
     .find((route) => route.loadChildren && route.path === firstSegment);
