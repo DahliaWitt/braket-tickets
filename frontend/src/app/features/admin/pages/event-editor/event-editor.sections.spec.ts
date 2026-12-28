@@ -7,7 +7,6 @@ import {
   endsOvernight,
   firstFlaggedSection,
   formatTimeLabel,
-  isEditorSectionId,
   ticketsSummary,
   impliedEndDate,
   needsEndDateField,
@@ -16,12 +15,6 @@ import {
 } from './event-editor.sections';
 
 describe('event editor sections', () => {
-  it('recognises section ids', () => {
-    expect(isEditorSectionId('tickets')).toBe(true);
-    expect(isEditorSectionId('pricing')).toBe(false);
-    expect(isEditorSectionId(null)).toBe(false);
-  });
-
   it('finds the first flagged section in page order', () => {
     expect(
       firstFlaggedSection({

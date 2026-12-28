@@ -12,10 +12,6 @@ type UpdateEventArgs = FunctionArgs<typeof api.events.management.update>;
 type UpdatedEvent = FunctionReturnType<typeof api.events.management.update>;
 const EVENT_READ_RETRY_DELAYS_MS = [0, 250, 750, 1500, 3000] as const;
 
-export type EventAvailability = FunctionReturnType<
-  typeof api.events.public.getAvailability
->;
-
 /**
  * Service for managing events in the ticket platform.
  * Provides CRUD operations, availability queries, and poster management.
@@ -91,7 +87,7 @@ export class EventsService {
     onProgress?: (pct: number) => void,
     signal?: AbortSignal,
   ): Promise<UpdatedEvent> {
-    let poster: string | undefined = undefined;
+    let poster: Id<'_storage'> | undefined;
 
     if (posterFile && posterFile.size > 0) {
       const image = await this.imageUploads.upload(posterFile, {

@@ -54,7 +54,6 @@ describe('communities model helpers', () => {
 
   it('dedupes self-referential trust links during organizer cleanup', async () => {
     const trustLinkCalls: Array<[string, string]> = [];
-    const auditLogWrites: unknown[] = [];
 
     const deletedCount = await deleteOrganizerTrustLinks({
       ctx: {
@@ -111,20 +110,13 @@ describe('communities model helpers', () => {
           return true;
         },
       } as never,
-      db: {
-        insert: async (_tableName: string, value: unknown) => {
-          auditLogWrites.push(value);
-          return 'audit_1' as never;
-        },
-      } as never,
       adminId: 'admin_1' as never,
-      organizerId: 'org_1' as never,
+      organizer: {_id: 'org_1', name: 'Org 1'} as never,
     });
 
     expect(deletedCount).toBe(1);
     // Self-referential link is deduped: outgoing org_1→org_1 and incoming
     // org_1→org_1 collapse into a single Map entry, producing one removal call.
     expect(trustLinkCalls).toEqual([['org_1', 'org_1']]);
-    expect(auditLogWrites).toHaveLength(1);
   });
 });

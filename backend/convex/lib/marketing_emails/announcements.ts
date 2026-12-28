@@ -4,7 +4,7 @@ import {sanitize} from '@shared/log-sanitizer';
 import type {Doc, Id} from '../../_generated/dataModel';
 import {internal} from '../../_generated/api';
 import type {DatabaseWriter, MutationCtx} from '../../_generated/server';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
+import {recordAuditLog} from '../../lib/audit_log';
 import {listPublishedTrustedAudienceOrganizers} from '../../lib/authz';
 import {
   audienceScopeValidator,
@@ -173,15 +173,16 @@ export async function replaceScheduledAnnouncement(args: {
   );
 
   await args.ctx.db.patch('eventMarketingEmails', recordId, {schedulerJobId});
-  await args.ctx.runMutation(
-    internal.communities.management.audit.logAdminAccess,
-    {
-      adminId: args.adminId,
-      action: 'marketing_email.scheduled',
-      eventId: args.eventId,
-      source: 'community-admin',
-    },
-  );
+  const event = await args.ctx.db.get('events', args.eventId);
+  if (event) {
+    await recordAuditLog(args.ctx, {
+      organizerId: event.organizerId,
+      actorId: args.adminId,
+      type: 'marketing_email.scheduled',
+      summary: `Scheduled an announcement for "${event.title}"`,
+      eventId: event._id,
+    });
+  }
 
   return recordId;
 }
@@ -218,15 +219,16 @@ export async function cancelScheduledAnnouncement(args: {
     status: 'cancelled',
   });
 
-  await args.ctx.runMutation(
-    internal.communities.management.audit.logAdminAccess,
-    {
-      adminId: args.adminId,
-      action: 'marketing_email.cancelled',
-      eventId: args.record.eventId,
-      source: 'community-admin',
-    },
-  );
+  const event = await args.ctx.db.get('events', args.record.eventId);
+  if (event) {
+    await recordAuditLog(args.ctx, {
+      organizerId: event.organizerId,
+      actorId: args.adminId,
+      type: 'marketing_email.cancelled',
+      summary: `Cancelled the announcement for "${event.title}"`,
+      eventId: event._id,
+    });
+  }
 }
 
 async function deliverAnnouncementRecipients(
@@ -334,22 +336,11 @@ async function finalizeAnnouncementSend(
   );
   if (!record || record.status === 'cancelled') return;
 
-  const recipientCount = record.recipientCount ?? 0;
   const failedBatchCount = record.failedBatchCount ?? 0;
   const finalStatus = failedBatchCount > 0 ? 'partial' : 'sent';
 
   await ctx.db.patch('eventMarketingEmails', record._id, {
     status: finalStatus,
-  });
-
-  await ctx.runMutation(internal.communities.management.audit.logAdminAccess, {
-    adminId: record.adminId,
-    action: ADMIN_AUDIT_ACTIONS.MARKETING_EMAIL_SENT,
-    eventId: record.eventId,
-    source:
-      failedBatchCount > 0
-        ? `scheduler partial recipients:${recipientCount} failedBatches:${failedBatchCount}`
-        : `scheduler recipients:${recipientCount}`,
   });
 }
 

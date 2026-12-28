@@ -405,6 +405,10 @@ For CSS size regressions, check the Tailwind sources in [the app stylesheet](../
 - `Braket Tickets Root Entrypoints`: `main*.js` plus `styles*.css`, brotlied. Use this to catch regressions in the root entrypoint assets.
 - `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, scanner, payment, and export flows.
 
+To see which modules fill each chunk, run `pnpm bundle-analyze` from the repo root. It makes a production build without Doppler and writes a treemap to `frontend/reports/bundle-analysis.html`. Open the file in a browser, or run `pnpm bundle-analyze --open`. Nothing is uploaded.
+
+Use the treemap to compare modules. Angular records module sizes before final minification, so they add up to more than the emitted chunk. For real chunk sizes, use the sizes that the build prints. The build goes to `frontend/dist/analyze`, so it does not touch the deploy output in `frontend/dist/frontend`.
+
 CI uses `https://placeholder.convex.cloud` for build validation. Local `pnpm validate` uses the same fallback when both `CONVEX_URL` and `PROD_CONVEX_URL` are empty. Deploy builds require a configured URL. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
 
 ### `plan` and `e2e`
@@ -566,6 +570,7 @@ Production uses `deploy-convex`; preview uses `deploy-convex-dev`. The productio
 3. sync runtime env vars with `backend/scripts/sync-env.ts`
 4. run `pnpm convex deploy` from the repo root
 5. run `pnpm convex run migrations:runPostDeployMigrations` from the repo root (`@convex-dev/migrations` skips completed entries automatically)
+6. run `pnpm convex run communities/management/audit:configureRetention` from the repo root (the audit log keeps every entry forever until this has run once; repeating it is safe)
 
 Common failure modes:
 
@@ -627,6 +632,7 @@ cd /Users/dwitt/Workspace/braket-tickets
 DOPPLER_CONFIG=stg pnpm sync:env:dev
 doppler run --project braket-tickets --config stg -- pnpm convex deploy
 doppler run --project braket-tickets --config stg -- pnpm convex run migrations:runPostDeployMigrations
+doppler run --project braket-tickets --config stg -- pnpm convex run communities/management/audit:configureRetention
 ```
 
 If a dev deploy is blocked by a schema narrowing and the team has decided to discard all dev data, clear the currently deployed data before deploying the narrowed schema:

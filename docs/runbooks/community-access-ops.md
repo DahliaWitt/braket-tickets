@@ -96,7 +96,6 @@ Use this checklist:
    - `You are already a member of this community.`
    - `Welcome! You are now part of the community.`
 4. Check `magic_link_redemption_log` for an existing row for the same `magicLinkId` and `userId`.
-5. Check the audit log for `magic_link.redemption` after a successful redeem.
 
 If the link was valid at page load but redemption throws a Convex error, the current backend messages are:
 

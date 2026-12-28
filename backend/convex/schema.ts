@@ -82,7 +82,6 @@ import {
   applicationAnswersValidator,
   applicationStatusValidator,
 } from './lib/validators/applications';
-import {adminAuditLogFields} from './lib/admin_audit_log_validators';
 import {
   eventStatusValidator,
   eventVisibilityValueValidator,
@@ -147,7 +146,8 @@ const schemaTables = {
     .index('by_stripeConnectedAccountId', ['stripeConnectedAccountId'])
     .index('by_isPublicDirectory', ['isPublicDirectory'])
     .index('by_slug', ['slug'])
-    .index('by_isPlatformOrganizer', ['isPlatformOrganizer']),
+    .index('by_isPlatformOrganizer', ['isPlatformOrganizer'])
+    .index('by_logoStorageId', ['logoStorageId']),
 
   /**
    * Events available for ticket purchase or application.
@@ -169,7 +169,7 @@ const schemaTables = {
      */
     endDate: v.optional(v.string()),
     location: v.optional(v.string()),
-    poster: v.optional(v.string()), // URL or Storage ID
+    poster: v.optional(v.id('_storage')),
     /**
      * Ticket tiers the organizer sells for this event, in display order.
      * Bounded by MAX_TICKET_TIERS_PER_EVENT. Read through
@@ -282,7 +282,8 @@ const schemaTables = {
       'organizerId',
       'visibility',
       'date',
-    ]),
+    ])
+    .index('by_poster', ['poster']),
 
   /**
    * Canonical scarce-ticket inventory for primary ticket sales.
@@ -332,7 +333,6 @@ const schemaTables = {
     .index('by_user_event_status', ['userId', 'eventId', 'status'])
     .index('by_order', ['orderId'])
     .index('by_guestSession', ['guestSessionId'])
-    .index('by_guestSession_event', ['guestSessionId', 'eventId'])
     .index('by_guestSession_event_status', [
       'guestSessionId',
       'eventId',
@@ -789,16 +789,27 @@ const schemaTables = {
     .index('by_user_event', ['userId', 'eventId']),
 
   /**
-   * Audit log for sensitive administrative actions.
+   * Retired: nothing writes here. The audit log lives in the `auditLog`
+   * component (lib/audit_log.ts). Drop this table once
+   * communities/management/audit_backfill.ts has run on dev and production.
    */
-  adminAuditLogs: defineTable(adminAuditLogFields)
-    .index('by_adminId', ['adminId'])
-    .index('by_eventId', ['eventId'])
-    .index('by_organizer', ['organizerId'])
-    .index('by_organizer_and_actionCategory', [
-      'organizerId',
-      'actionCategory',
-    ]),
+  adminAuditLogs: defineTable({
+    adminId: v.id('users'),
+    action: v.string(),
+    actionCategory: v.optional(v.string()),
+    eventId: v.optional(v.id('events')),
+    applicationId: v.optional(v.id('applications')),
+    targetUserId: v.optional(v.id('users')),
+    magicLinkId: v.optional(v.id('magic_links')),
+    organizerId: v.optional(v.id('organizers')),
+    trustingOrganizerId: v.optional(v.id('organizers')),
+    trustedOrganizerId: v.optional(v.id('organizers')),
+    source: v.optional(v.string()),
+    reason: v.optional(v.string()),
+    deletedEventName: v.optional(v.string()),
+    ipAddress: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
+  }),
 
   /**
    * Guest list for events (manual entries, staff, artists).
@@ -940,9 +951,7 @@ const schemaTables = {
     bodyJson: v.optional(v.string()),
     recipientCount: v.number(),
     sentAt: v.number(),
-  })
-    .index('by_event', ['eventId'])
-    .index('by_event_and_sentAt', ['eventId', 'sentAt']),
+  }).index('by_event_and_sentAt', ['eventId', 'sentAt']),
 
   /**
    * Durable per-recipient broadcast delivery ledger: one row per
@@ -975,9 +984,7 @@ const schemaTables = {
     bodyJson: v.optional(v.string()),
     recipientCount: v.number(),
     sentAt: v.number(),
-  })
-    .index('by_event', ['eventId'])
-    .index('by_event_and_sentAt', ['eventId', 'sentAt']),
+  }).index('by_event_and_sentAt', ['eventId', 'sentAt']),
 
   /**
    * Admin invites for onboarding new community admins.

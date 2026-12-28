@@ -43,9 +43,6 @@ export interface SettlementExportInput {
   resaleListings: EventManagementResale['resaleListings'];
 }
 
-export type TicketReminderAudience = FunctionReturnType<
-  typeof api.events.reminders.getTicketReminderAudience
->;
 export type TicketReminderSendResult = FunctionReturnType<
   typeof api.events.reminders.sendTicketPurchaseReminder
 >;

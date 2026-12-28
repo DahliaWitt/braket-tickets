@@ -1,4 +1,3 @@
-import {internal} from '../../_generated/api';
 import type {TicketTierId} from '@shared/domain/ticket-tier';
 import {
   getTicketTierListName,
@@ -7,16 +6,15 @@ import {
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {requireUser} from '../../lib/auth_identity';
-import {getAuditRequestFields} from '../../lib/request_metadata';
 import {findMatchingInQuery} from '../../lib/query_scan';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
-import {resolveCheckInAccess} from '../../lib/access';
+import {canScanEventForCheckIn} from '../../lib/access';
 import {
   decrementEventCheckInCount,
   incrementEventCheckInCount,
 } from '../../lib/events/check_in_counter';
 import {resolveAndCheckInByExternalRef} from './imported_tickets';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
+import {recordAuditLog} from '../../lib/audit_log';
 import {logger} from '../../lib/logger';
 import {
   assertValidListingTransition,
@@ -113,12 +111,6 @@ type CheckInResult =
       imported?: ImportedResult;
     };
 
-type CheckInScanSource = 'admin-ui' | 'door-scanner';
-
-function getScanSource(isEditor: boolean): CheckInScanSource {
-  return isEditor ? 'admin-ui' : 'door-scanner';
-}
-
 /**
  * The scanner works on one event at a time. A ticket or guest pass for another
  * event is refused, so it is still unused at the event it belongs to.
@@ -155,7 +147,6 @@ async function loadCheckInAuthorization(
   | {
       success: true;
       event: Doc<'events'>;
-      auditSource: CheckInScanSource;
     }
   | {success: false; response: CheckInResult}
 > {
@@ -175,12 +166,7 @@ async function loadCheckInAuthorization(
     };
   }
 
-  const {canScan, isEditor} = await resolveCheckInAccess(
-    ctx,
-    args.userId,
-    event,
-  );
-  const auditSource = getScanSource(isEditor);
+  const canScan = await canScanEventForCheckIn(ctx, args.userId, event);
   if (!canScan) {
     const response =
       args.operation === 'check-in'
@@ -192,7 +178,7 @@ async function loadCheckInAuthorization(
     };
   }
 
-  return {success: true, event, auditSource};
+  return {success: true, event};
 }
 
 /**
@@ -339,7 +325,7 @@ export async function checkIn(
     });
     if (!authorization.success) return authorization.response;
 
-    const {event, auditSource} = authorization;
+    const {event} = authorization;
 
     if (scannedEventId && scannedEventId !== ticket.eventId) {
       return failCheckIn({
@@ -416,20 +402,6 @@ export async function checkIn(
         : Promise.resolve(null),
     ]);
 
-    const auditFields = await getAuditRequestFields(ctx);
-    await ctx.scheduler.runAfter(
-      0,
-      internal.communities.management.audit.recordCheckIn,
-      {
-        adminId: userId,
-        action: 'ticket.check-in',
-        ...auditFields,
-        eventId: ticket.eventId,
-        organizerId: event.organizerId,
-        source: auditSource,
-      },
-    );
-
     return {
       success: true,
       message: `Successfully checked in: ${event.title}`,
@@ -480,7 +452,7 @@ export async function checkIn(
     });
     if (!authorization.success) return authorization.response;
 
-    const {event, auditSource} = authorization;
+    const {event} = authorization;
 
     if (scannedEventId && scannedEventId !== guest.eventId) {
       return failCheckIn({
@@ -516,20 +488,6 @@ export async function checkIn(
       checkedInBy: userId,
       checkedInAt,
     });
-
-    const auditFields = await getAuditRequestFields(ctx);
-    await ctx.scheduler.runAfter(
-      0,
-      internal.communities.management.audit.recordCheckIn,
-      {
-        adminId: userId,
-        action: 'guest.check-in',
-        ...auditFields,
-        eventId: guest.eventId,
-        organizerId: event.organizerId,
-        source: auditSource,
-      },
-    );
 
     return {
       success: true,
@@ -580,7 +538,7 @@ export async function revertCheckIn(
   });
   if (!authorization.success) return authorization.response;
 
-  const {event, auditSource} = authorization;
+  const {event} = authorization;
 
   if (!isUsedTicketStatus(ticket.status)) {
     return {
@@ -605,19 +563,13 @@ export async function revertCheckIn(
     decrementEventCheckInCount(ctx, ticket.eventId),
   ]);
 
-  const auditFields = await getAuditRequestFields(ctx);
-  await ctx.scheduler.runAfter(
-    0,
-    internal.communities.management.audit.logAdminAccess,
-    {
-      adminId: userId,
-      action: ADMIN_AUDIT_ACTIONS.TICKET_CHECK_IN_REVERT,
-      ...auditFields,
-      eventId: ticket.eventId,
-      organizerId: event.organizerId,
-      source: auditSource,
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: userId,
+    type: 'ticket.check-in.revert',
+    summary: `Undid a check-in for "${event.title}"`,
+    eventId: ticket.eventId,
+  });
 
   return {success: true, message: 'Check-in reverted successfully'};
 }

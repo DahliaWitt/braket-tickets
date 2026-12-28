@@ -12,11 +12,10 @@ import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {
   requireEventForEdit,
   requireEventForRoster,
-  resolveCheckInAccess,
+  canScanEventForCheckIn,
 } from '../../lib/access';
 import {requireUser} from '../../lib/auth_identity';
-import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
-import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {recordAuditLog} from '../../lib/audit_log';
 import {batchGetDocuments} from '../../lib/batch_utils';
 import {throwNotFound} from '../../lib/errors';
 import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
@@ -251,17 +250,13 @@ export async function importBatch(
     result,
   });
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_IMPORT,
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      reason: `batch ${args.batchKey}: ${insertedCount} imported, ${skippedCount} skipped (${args.dedupMode})`,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'imported_tickets.import',
+    summary: `Imported tickets for "${event.title}": ${insertedCount} added, ${skippedCount} skipped`,
+    eventId: args.eventId,
+  });
 
   return result;
 }
@@ -295,17 +290,13 @@ export async function removeEntry(
 
   await ctx.db.delete('importedTicketHolders', args.id);
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REMOVE,
-      eventId: entry.eventId,
-      organizerId: event.organizerId,
-      reason: `removed 1 imported entry${entry.checkedInAt ? ' (checked in)' : ''}`,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'imported_tickets.remove',
+    summary: `Removed an imported ticket${entry.checkedInAt ? ' that was checked in' : ''} from "${event.title}"`,
+    eventId: entry.eventId,
+  });
   return null;
 }
 
@@ -350,17 +341,13 @@ export async function removeBatch(
     await ctx.db.delete('importBatches', batch._id);
   }
 
-  await insertAdminAuditLog(
-    {db: ctx.db, meta: ctx.meta},
-    {
-      adminId: user._id,
-      action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_BATCH_REMOVE,
-      eventId: args.eventId,
-      organizerId: event.organizerId,
-      reason: `batch ${args.batchKey}: removed ${removedCount} entries, ${checkedInCount} checked in`,
-      source: 'admin-ui',
-    },
-  );
+  await recordAuditLog(ctx, {
+    organizerId: event.organizerId,
+    actorId: user._id,
+    type: 'imported_tickets.batch_remove',
+    summary: `Removed ${removedCount} imported ticket(s) from "${event.title}", ${checkedInCount} checked in`,
+    eventId: args.eventId,
+  });
 
   return {removedCount, checkedInCount};
 }
@@ -396,20 +383,18 @@ export type ImportedCheckInResult =
  * Applies the check-in state transition to a single already-authorized entry.
  * The SINGLE source of truth for imported check-in state — both the by-id
  * mutation and the scanner's by-externalRef fallback call this so the
- * idempotency / audit / patch logic never diverges. Idempotent: an
+ * idempotency / patch logic never diverges. Idempotent: an
  * already-checked-in entry returns its existing state (feeding the
- * duplicate-scan warning) without re-patching or re-auditing.
+ * duplicate-scan warning) without re-patching.
  */
 async function applyImportedCheckIn(
   ctx: MutationCtx,
   args: {
     entry: Doc<'importedTicketHolders'>;
-    event: Doc<'events'>;
     userId: Id<'users'>;
-    isEditor: boolean;
   },
 ): Promise<ImportedCheckInResult> {
-  const {entry, event, userId, isEditor} = args;
+  const {entry, userId} = args;
 
   if (entry.checkedInAt) {
     // Idempotent: return existing state without re-patching.
@@ -421,18 +406,6 @@ async function applyImportedCheckIn(
     checkedInAt,
     checkedInBy: userId,
   });
-
-  await ctx.scheduler.runAfter(
-    0,
-    internal.communities.management.audit.recordCheckIn,
-    {
-      adminId: userId,
-      action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKET_CHECK_IN,
-      eventId: entry.eventId,
-      organizerId: event.organizerId,
-      source: isEditor ? 'admin-ui' : 'door-scanner',
-    },
-  );
 
   return {
     success: true,
@@ -463,12 +436,12 @@ export async function checkIn(
     return {success: false, message: 'Imported ticket not found'};
   }
 
-  const {canScan, isEditor} = await resolveCheckInAccess(ctx, userId, event);
+  const canScan = await canScanEventForCheckIn(ctx, userId, event);
   if (!canScan) {
     return {success: false, message: 'Imported ticket not found'};
   }
 
-  return applyImportedCheckIn(ctx, {entry, event, userId, isEditor});
+  return applyImportedCheckIn(ctx, {entry, userId});
 }
 
 export type ResolveImportedByRefResult =
@@ -513,11 +486,7 @@ export async function resolveAndCheckInByExternalRef(
   if (!event) {
     return {matched: false};
   }
-  const {canScan, isEditor} = await resolveCheckInAccess(
-    ctx,
-    args.userId,
-    event,
-  );
+  const canScan = await canScanEventForCheckIn(ctx, args.userId, event);
   if (!canScan) {
     // Contained: an unauthorized caller learns nothing about the imported set.
     return {matched: false};
@@ -544,9 +513,7 @@ export async function resolveAndCheckInByExternalRef(
 
   const result = await applyImportedCheckIn(ctx, {
     entry: target,
-    event,
     userId: args.userId,
-    isEditor,
   });
   return {matched: true, result};
 }
@@ -602,19 +569,14 @@ export async function redactByEmail(
   }
 
   const eventsById = await batchGetDocuments(ctx, 'events', affectedEvents);
-  for (const eventId of affectedEvents) {
-    const event = eventsById.get(eventId);
-    await insertAdminAuditLog(
-      {db: ctx.db, meta: ctx.meta},
-      {
-        adminId: args.operatorUserId,
-        action: ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REDACT,
-        eventId,
-        ...(event ? {organizerId: event.organizerId} : {}),
-        reason: 'redacted imported entries matching privacy request',
-        source: 'admin-ui',
-      },
-    );
+  for (const event of eventsById.values()) {
+    await recordAuditLog(ctx, {
+      organizerId: event.organizerId,
+      actorId: args.operatorUserId,
+      type: 'imported_tickets.redact',
+      summary: `Redacted imported tickets for "${event.title}" after a privacy request`,
+      eventId: event._id,
+    });
   }
 
   if (!isDone) {

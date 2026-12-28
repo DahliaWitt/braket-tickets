@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {convexTest, restoreEnv, snapshotEnv} from '../setup.testing';
 import {api} from '../_generated/api';
+import {auditLog} from '../lib/audit_log';
 import {insertSeedApplicationsOnly} from '../testing/applications';
 import {loadTicketReminderRecipients} from './_impl/reminders';
 
@@ -272,19 +273,10 @@ describe('Event Ticket Reminder Audience', () => {
     expect(result.segment).toBe('approved_no_ticket');
     expect(result.recipientCount).toBe(1);
 
-    const auditLog = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
-        .order('desc')
-        .first(),
-    );
-
-    expect(auditLog?.adminId).toBe(adminId);
-    expect(auditLog?.action).toBe(
-      'event.reminder-email.send.approved_no_ticket',
-    );
-    expect(auditLog?.source).toBe('admin-ui');
+    const entries = await t.run((ctx) => auditLog.list(ctx, organizerId));
+    expect(entries).toMatchObject([
+      {type: 'event.reminder-email.send.approved_no_ticket', actorRef: adminId},
+    ]);
   });
 
   it('sends the reminder with the community Reply-To, falling back to the platform address', async () => {
@@ -366,7 +358,7 @@ describe('Event Ticket Reminder Audience', () => {
     const send = await t.run(async (ctx) =>
       ctx.db
         .query('ticketReminderSends')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     // Stored bodyJson is the SANITIZED document (structurally equal for a
@@ -473,7 +465,7 @@ describe('Event Ticket Reminder Audience', () => {
     const storedSend = await t.run(async (ctx) =>
       ctx.db
         .query('ticketReminderSends')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
     expect(storedSend?.bodyJson).toContain(storageId);
@@ -869,7 +861,7 @@ describe('Send History Recording', () => {
     const history = await t.run(async (ctx) =>
       ctx.db
         .query('ticketReminderSends')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .withIndex('by_event_and_sentAt', (q) => q.eq('eventId', eventId))
         .first(),
     );
 
