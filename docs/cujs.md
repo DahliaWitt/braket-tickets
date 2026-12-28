@@ -878,13 +878,13 @@ Event cancellation is not part of the current canonical release coverage. The ba
 **Path**
 
 1. Stripe pays out the available balance.
-2. While the organizer has a resale event coming up, Stripe holds back $200 for resale refunds.
+2. When someone checks out for a resale event, Braket asks Stripe to hold back up to $200 of the balance for resale refunds. If Stripe refuses, the sale still goes through and the next checkout asks again.
 3. The $200 is released after their last resale event ends, and goes out with the next payout.
 
 **Failure modes**
 
 - The bank rejects a payout: the money stays in the organizer's Stripe balance, Braket alerts an operator, and the organizer updates their bank account in settings.
-- Refunds are larger than the balance: Stripe debits the organizer's bank account.
+- Refunds are larger than the balance: the refund stays pending until new sales cover it, or Stripe debits the organizer's bank account.
 
 **Code anchors**
 

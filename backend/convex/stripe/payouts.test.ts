@@ -126,6 +126,11 @@ describe('daily payouts with a resale minimum', () => {
           organizerId,
           ...event,
         }),
+      end: (eventId: Id<'events'>) =>
+        t.mutation(api.testing.events.overrideEventDates, {
+          eventId,
+          date: '2020-01-01T00:00:00.000Z',
+        }),
       runHourlyRelease: async () => {
         await t.mutation(internal.stripe.payouts.releaseResaleMinimums, {});
         await finishAllScheduledFunctions(t);
@@ -182,7 +187,7 @@ describe('daily payouts with a resale minimum', () => {
   });
 
   it('gives the $200 back once the last published resale event has ended, even if Stripe drops a request', async () => {
-    const {t, seedOrganizer, seedEvent, openCheckout, runHourlyRelease} =
+    const {t, seedOrganizer, seedEvent, end, openCheckout, runHourlyRelease} =
       setUp();
     const organizerId = await seedOrganizer('acct_release');
     const firstEventId = await seedEvent(organizerId, {resaleEnabled: true});
@@ -198,11 +203,6 @@ describe('daily payouts with a resale minimum', () => {
     await (
       await openCheckout(firstEventId)
     )();
-    const end = (eventId: Id<'events'>) =>
-      t.mutation(api.testing.events.overrideEventDates, {
-        eventId,
-        date: '2020-01-01T00:00:00.000Z',
-      });
     const release = async () => {
       await runHourlyRelease();
       return heldBack.get('acct_release');
@@ -233,6 +233,34 @@ describe('daily payouts with a resale minimum', () => {
     expect(await release()).toBe(20_000);
     await end(nextEventId);
     expect(await release()).toBe(0);
+  });
+
+  it('gives the $200 back after the next resale event if it was held again while Stripe was slow to confirm a release', async () => {
+    const {seedOrganizer, seedEvent, end, openCheckout, runHourlyRelease} =
+      setUp();
+    const organizerId = await seedOrganizer('acct_overlap');
+    const sellTicketForNewEvent = async () => {
+      const eventId = await seedEvent(organizerId, {resaleEnabled: true});
+      const pay = await openCheckout(eventId);
+      await pay();
+      return eventId;
+    };
+    await end(await sellTicketForNewEvent());
+
+    let nextEventId: Id<'events'> | undefined;
+    updateSettings.mockImplementationOnce(
+      async (...request: Parameters<typeof applySettings>) => {
+        const answer = await applySettings(...request);
+        nextEventId = await sellTicketForNewEvent();
+        return answer;
+      },
+    );
+    await runHourlyRelease();
+    expect(heldBack.get('acct_overlap')).toBe(20_000);
+
+    await end(nextEventId!);
+    await runHourlyRelease();
+    expect(heldBack.get('acct_overlap')).toBe(0);
   });
 
   it('keeps a community until Stripe has given its $200 back', async () => {

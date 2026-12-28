@@ -63,7 +63,9 @@ Convex does not have a built-in "rollback to previous deployment" command. To ro
 
 **Do NOT use `git reset --hard` or force-push to main.**
 
-**Don't revert the daily payouts release as it is.** The code before it treats an account on daily payouts as not set up, so every connected organizer would stop selling. Fix forward. If you must roll back, the rollback release has to keep `stripeHoldsResaleMinimum` in the schema and the newer `mapV2AccountStatus`, and leave `process scheduled Stripe payouts` out of `crons.ts`. That job doesn't know what Stripe has paid since, and would pay out money from events that haven't happened yet.
+**Don't revert the daily payouts release as it is.** The code before it treats an account on daily payouts as not set up, so every connected organizer would stop selling. Its payout job doesn't know what Stripe has paid since, and would pay out money from events that haven't happened yet. Its account setup would put organizers back on manual payouts, and nothing would release the $200 held for resales.
+
+Fix forward instead. If one part is broken, change only that part on top of the current release and keep the rest: the schema, the community validators and read models, account setup, the $200 hold and its hourly release.
 
 ## Run a safe schema migration
 

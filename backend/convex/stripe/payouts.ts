@@ -35,6 +35,14 @@ export const recordResaleMinimum = internalMutation({
   args: {organizerId: v.id('organizers'), holdsMinimum: v.boolean()},
   returns: v.null(),
   handler: async (ctx, args) => {
+    // A checkout for a resale event published since the release began may have
+    // set the $200 again, so keep the record that lets the hourly job release it.
+    if (
+      !args.holdsMinimum &&
+      (await readHasUpcomingResale(ctx, args.organizerId))
+    ) {
+      return null;
+    }
     await ctx.db.patch('organizers', args.organizerId, {
       stripeHoldsResaleMinimum: args.holdsMinimum,
     });
