@@ -1,4 +1,6 @@
 import {v} from 'convex/values';
+import {pruneNull} from 'convex-helpers';
+import {getAll} from 'convex-helpers/server/relationships';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {getAuthUserId} from '../../lib/auth_identity';
@@ -384,7 +386,7 @@ async function listOwnPendingResaleTierIds(
         : null;
     }),
   );
-  return pendingTiers.filter((tier): tier is TicketTierId => tier !== null);
+  return pruneNull(pendingTiers);
 }
 
 export const LISTED_RESALE_COUNT_LIMIT = 1_000;
@@ -803,11 +805,8 @@ export async function loadBatchEventAvailability(
 
   const isRootAdminUser = await isPlatformAdmin(ctx, userId);
   const uniqueEventIds = [...new Set(args.eventIds)];
-  const loadedEvents = await Promise.all(
-    uniqueEventIds.map((eventId) => ctx.db.get('events', eventId)),
-  );
-  const existingEvents = loadedEvents.filter(
-    (event): event is Doc<'events'> => event !== null,
+  const existingEvents = pruneNull(
+    await getAll(ctx.db, 'events', uniqueEventIds),
   );
   const viewableEvents = await filterViewableEvents(
     ctx,
