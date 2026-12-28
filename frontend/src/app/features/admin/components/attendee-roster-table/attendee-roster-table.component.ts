@@ -10,6 +10,7 @@ import {DatePipe} from '@angular/common';
 import {injectAction, injectPaginatedQuery, skipToken} from 'convex-angular';
 import {getConvexErrorData} from '@/core/utils/error-message.utils';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
+import {injectPinnedPaginatedQuery} from '@/core/utils/pinned-paginated-query';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionReturnType} from 'convex/server';
@@ -326,7 +327,7 @@ export class AttendeeRosterTableComponent {
     },
   );
 
-  private readonly searchResultsQuery = injectPaginatedQuery(
+  private readonly searchResultsQuery = injectPinnedPaginatedQuery(
     api.events.analytics.searchEventAttendeesPage,
     () => {
       const q = this.trimmedSearchQuery();
@@ -338,7 +339,7 @@ export class AttendeeRosterTableComponent {
       };
     },
     {
-      initialNumItems: 50,
+      pageSize: 50,
       onError: (err) => {
         logger.error('[AttendeeRosterTable] Failed to search roster', err);
       },

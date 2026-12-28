@@ -42,14 +42,13 @@ interface PageRange {
 
 /**
  * `injectPaginatedQuery` for queries that page with the convex-helpers
- * `paginator`, such as anything that lists role holders through
- * `@djpanda/convex-authz`. The query must pass `paginationOpts.endCursor` on to
- * `paginator`.
+ * `paginator` or `stream`, including anything that lists role holders through
+ * `@djpanda/convex-authz`. The query must pass `paginationOpts.endCursor` on.
  *
  * Native `.paginate()` remembers where each page ended, so loaded pages stay
- * next to each other when rows come and go. `paginator` does not, and
- * `injectPaginatedQuery` (convex-angular 1.11) never sends the `endCursor` it
- * needs. A page then refills to its original size, which repeats rows from the
+ * next to each other when rows come and go. The convex-helpers versions do not,
+ * and `injectPaginatedQuery` (convex-angular 1.11) never sends the `endCursor`
+ * they need. A page then refills to its original size, which repeats rows from the
  * next page or drops rows between the two.
  *
  * Loading more here first fixes the end of the last page to the point where the

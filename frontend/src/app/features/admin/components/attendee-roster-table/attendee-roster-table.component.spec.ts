@@ -75,7 +75,6 @@ function makeMockConvex(
         _args: unknown,
         _options: unknown,
         onData: (data: unknown) => void,
-        onError?: (err: Error) => void,
       ) => {
         if (
           functionReferenceMatches(
@@ -84,24 +83,43 @@ function makeMockConvex(
           )
         ) {
           onData(paginatedResult);
-        } else if (
-          functionReferenceMatches(
-            queryRef,
-            api.events.analytics.searchEventAttendeesPage,
-          )
-        ) {
-          if (searchError) {
-            onError?.(searchError);
-            return () => void 0;
-          }
-          onData(paginatedResult);
         }
         return () => void 0;
       },
     );
-
   mock.onPaginatedUpdate_experimental = onPaginatedUpdate;
   mock.client.onPaginatedUpdate_experimental = onPaginatedUpdate;
+
+  // Search pages are plain queries. Emit on a microtask like the real client:
+  // `injectQueries` ignores anything sent before `onUpdate` returns.
+  mock.onUpdate.mockImplementation(
+    (
+      queryRef: unknown,
+      _args: unknown,
+      onData: (data: unknown) => void,
+      onError?: (err: Error) => void,
+    ) => {
+      if (
+        functionReferenceMatches(
+          queryRef,
+          api.events.analytics.searchEventAttendeesPage,
+        )
+      ) {
+        queueMicrotask(() => {
+          if (searchError) {
+            onError?.(searchError);
+            return;
+          }
+          onData({
+            page: rosterRows,
+            isDone: status === 'Exhausted',
+            continueCursor: 'next',
+          });
+        });
+      }
+      return () => void 0;
+    },
+  );
   // Action mock for export
   mock.action = vi
     .fn()
@@ -120,7 +138,10 @@ async function getHarness(
 }
 
 function paginatedArgsFor(mock: MockConvexClient, target: unknown): unknown[] {
-  const calls = mock.onPaginatedUpdate_experimental.mock.calls as unknown[][];
+  const calls = [
+    ...mock.onPaginatedUpdate_experimental.mock.calls,
+    ...mock.onUpdate.mock.calls,
+  ] as unknown[][];
   return calls
     .filter(([queryRef]) => functionReferenceMatches(queryRef, target))
     .map(([, args]) => args);
@@ -276,7 +297,7 @@ describe('AttendeeRosterTableComponent', () => {
     await setup(mock);
     const harness = await getHarness(fixture);
 
-    mock.onPaginatedUpdate_experimental.mockClear();
+    mock.onUpdate.mockClear();
 
     await harness.searchRoster('  Alex  ');
     await waitForSearchDebounce(fixture);
@@ -294,7 +315,7 @@ describe('AttendeeRosterTableComponent', () => {
     await setup(mock);
     const harness = await getHarness(fixture);
 
-    mock.onPaginatedUpdate_experimental.mockClear();
+    mock.onUpdate.mockClear();
 
     await harness.searchRoster('   ');
     await waitForSearchDebounce(fixture);
@@ -311,7 +332,7 @@ describe('AttendeeRosterTableComponent', () => {
     await setup(mock);
     const harness = await getHarness(fixture);
 
-    mock.onPaginatedUpdate_experimental.mockClear();
+    mock.onUpdate.mockClear();
 
     await harness.searchRoster('A');
     await harness.searchRoster('Al');
@@ -333,11 +354,10 @@ describe('AttendeeRosterTableComponent', () => {
   });
 
   it('should not auto-load more search pages after a search query error', async () => {
-    const loadMore = vi.fn().mockReturnValue(true);
     const mock = makeMockConvex(
       [],
       'CanLoadMore',
-      loadMore,
+      undefined,
       new Error('search failed'),
     );
     await setup(mock);
@@ -346,7 +366,9 @@ describe('AttendeeRosterTableComponent', () => {
     await harness.searchRoster('Target');
     await waitForSearchDebounce(fixture);
 
-    expect(loadMore).not.toHaveBeenCalled();
+    expect(
+      paginatedArgsFor(mock, api.events.analytics.searchEventAttendeesPage),
+    ).toHaveLength(1);
   });
 
   it('should clear search and revert to roster query', async () => {
