@@ -472,7 +472,7 @@ export type DataModel = {
       maxTicketsPerUser?: number;
       organizerId: Id<"organizers">;
       paidOutAt?: number;
-      poster?: string;
+      poster?: Id<"_storage">;
       price?: number;
       resaleEnabled?: boolean;
       resaleFeePct?: number;
@@ -550,6 +550,7 @@ export type DataModel = {
         "date",
         "_creationTime",
       ];
+      by_poster: ["poster", "_creationTime"];
       by_status: ["status", "_creationTime"];
       by_status_date: ["status", "date", "_creationTime"];
     };
@@ -1171,6 +1172,7 @@ export type DataModel = {
       by_creation_time: ["_creationTime"];
       by_isPlatformOrganizer: ["isPlatformOrganizer", "_creationTime"];
       by_isPublicDirectory: ["isPublicDirectory", "_creationTime"];
+      by_logoStorageId: ["logoStorageId", "_creationTime"];
       by_slug: ["slug", "_creationTime"];
       by_stripeConnectedAccountId: [
         "stripeConnectedAccountId",
