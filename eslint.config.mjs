@@ -142,10 +142,10 @@ export default tseslint.config(
     },
   },
   {
-    files: ['backend/convex/testing/**/*.ts'],
-    ignores: [
-      'backend/convex/testing/**/*.test.ts',
-      'backend/convex/testing/**/*.spec.ts',
+    files: [
+      'backend/convex/testing/**/*.ts',
+      'backend/convex/**/*.test.ts',
+      'backend/convex/**/*.spec.ts',
     ],
     plugins: {
       'no-raw-db-mutations': noRawDbMutations,
@@ -255,6 +255,13 @@ export default tseslint.config(
       'max-lines': 'off',
       'braket-convex/no-v-any': 'error',
       'braket-convex/no-raw-convex-error': 'error',
+    },
+  },
+  {
+    // Report disables that no longer hide anything, so they do not pile up.
+    files: ['backend/convex/**/*.test.ts', 'backend/convex/**/*.spec.ts'],
+    linterOptions: {
+      reportUnusedDisableDirectives: 'error',
     },
   },
   {

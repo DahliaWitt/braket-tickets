@@ -4,15 +4,9 @@ import {
   customQuery,
 } from 'convex-helpers/server/customFunctions';
 import {v} from 'convex/values';
+import {literals} from 'convex-helpers/validators';
 import {action, mutation, query} from '../_generated/server';
 import {isTestEnvironment, isUnitTestRuntime} from '../lib/environment';
-import {
-  rosterStatusValidator,
-  ticketStatusValidator,
-  ticketTierIdValidator,
-} from '../lib/validators/ticketing';
-
-export {guestValidator as guestDocValidator} from '../lib/events/validators';
 
 // Wrappers to use for functions that should only be called from tests.
 // These check IS_TEST or the process-local VITEST flag.
@@ -56,33 +50,10 @@ export const testingAction = customAction(action, {
   },
 });
 
-export const ticketDocValidator = v.object({
-  _id: v.id('tickets'),
-  _creationTime: v.number(),
-  userId: v.optional(v.id('users')),
-  eventId: v.id('events'),
-  orderId: v.optional(v.id('ticket_orders')),
-  guestSessionId: v.optional(v.id('guest_sessions')),
-  guestEmailLower: v.optional(v.string()),
-  status: ticketStatusValidator,
-  tier: ticketTierIdValidator,
-  qrCode: v.optional(v.string()),
-  checkedInAt: v.optional(v.number()),
-  checkedInBy: v.optional(v.id('users')),
-  rosterAttendeeName: v.optional(v.string()),
-  rosterAttendeeNameLower: v.optional(v.string()),
-  rosterEmail: v.optional(v.union(v.string(), v.null())),
-  rosterEmailLower: v.optional(v.union(v.string(), v.null())),
-  rosterCheckedInByName: v.optional(v.union(v.string(), v.null())),
-  rosterStatus: rosterStatusValidator,
-  rosterIsActive: v.optional(v.boolean()),
-  rosterSortKey: v.optional(v.string()),
-});
-
-export const seedOrderStatusValidator = v.union(
-  v.literal('pending'),
-  v.literal('completed'),
-  v.literal('refunded'),
+export const seedOrderStatusValidator = literals(
+  'pending',
+  'completed',
+  'refunded',
 );
 
 export const seedUserViaSignUpResultValidator = v.object({

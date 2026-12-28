@@ -4,6 +4,20 @@ import {
   PLATFORM_FEE_PERCENT,
 } from '@shared/pricing/fees';
 
+/**
+ * Stripe refund metadata key for the tickets a refund cancels, separated by
+ * commas. Stripe can deliver `charge.refunded` before the app records its own
+ * refund, and the webhook must then cancel those same tickets.
+ */
+export const REFUND_TICKETS_METADATA_KEY = 'braketTicketIds';
+
+/**
+ * Stripe rejects metadata values over 500 characters, and Convex ids can be 37
+ * long. Orders have no fixed size limit, so a longer list is cut: the webhook
+ * then picks the remaining tickets itself.
+ */
+export const MAX_REFUND_METADATA_TICKETS = 13;
+
 export function getProcessorFeeCents(args: {
   amount: number;
   storedProcessorFeeCents?: number;
@@ -98,16 +112,21 @@ export function estimateRefundedAmountForTicketCount(args: {
   );
 }
 
-export function calculateRefundableAmountFromTicketCount(args: {
-  totalAmount: number;
-  refundableTicketCount: number;
-  totalTicketCount: number;
-}): number {
-  return estimateRefundedAmountForTicketCount({
-    totalAmount: args.totalAmount,
-    refundedTicketCount: args.refundableTicketCount,
-    totalTicketCount: args.totalTicketCount,
-  });
+/**
+ * What one ticket is worth, by its position in the order. The shares add up to
+ * the order total, whichever tickets are refunded or resold first.
+ */
+export function calculateTicketShareCents(
+  order: {amountCents: number; quantity: number},
+  ticketIndex: number,
+): number {
+  const totalForFirst = (count: number) =>
+    estimateRefundedAmountForTicketCount({
+      totalAmount: order.amountCents,
+      refundedTicketCount: count,
+      totalTicketCount: order.quantity,
+    });
+  return totalForFirst(ticketIndex + 1) - totalForFirst(ticketIndex);
 }
 
 export function calculateRetainedPlatformFeeCents(

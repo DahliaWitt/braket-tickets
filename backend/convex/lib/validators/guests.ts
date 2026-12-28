@@ -1,9 +1,9 @@
 import type {Infer} from 'convex/values';
 import {literals} from 'convex-helpers/validators';
+import {GUEST_TYPES, type GuestType} from '@shared/domain/guest-type';
 import type {AssertEqual} from '../type_utils';
 
-export const GUEST_TYPES = ['guest', 'artist guest', 'staff'] as const;
-export type GuestType = (typeof GUEST_TYPES)[number];
+export type {GuestType};
 
 export const guestTypeValidator = literals(...GUEST_TYPES);
 

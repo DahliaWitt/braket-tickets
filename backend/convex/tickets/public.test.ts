@@ -111,26 +111,24 @@ describe('Tickets', () => {
       email: 'holder@example.com',
     });
 
-    // Create a draft organizer — isDraftOrganizer returns true for this,
-    // which causes the events RLS read rule to block non-admin readers.
+    // isDraftOrganizer makes the events RLS read rule block non-admin readers.
+    // Production drafts the events too, so the status is flipped directly.
     const draftOrgId = await t.mutation(api.testing.communities.seedOrganizer, {
       name: 'Draft Community',
+    });
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Draft Org Event',
+      date: '2026-06-01',
+      price: 2000,
+      totalTickets: 50,
+      status: 'published',
+      visibility: 'public',
+      organizerId: draftOrgId,
+    });
+    await t.mutation(api.testing.communities.seedOrganizerStatusDirect, {
+      organizerId: draftOrgId,
       status: 'draft',
     });
-
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- seedEvent rejects published events under draft organizers; raw insert required to test that getMyTickets still returns event details despite draft organizer status */
-    const eventId = await t.run(async (ctx) =>
-      ctx.db.insert('events', {
-        title: 'Draft Org Event',
-        date: '2026-06-01',
-        price: 2000,
-        totalTickets: 50,
-        status: 'published',
-        visibility: 'public',
-        organizerId: draftOrgId,
-      }),
-    );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
     await t.mutation(api.testing.tickets.seedTicket, {
       userId,
@@ -323,26 +321,19 @@ describe('Tickets', () => {
         organizerId: orgId,
       });
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- no public seed for guest_sessions; bcrypt/email not available in edge-runtime */
-      const guestSessionId = await t.run(async (ctx) =>
-        ctx.db.insert('guest_sessions', {
+      const guestSessionId = await t.mutation(
+        api.testing.guest_sessions.seedGuestSession,
+        {
           email: 'guest@checkout.com',
           sessionToken: 'tok-abc-123',
           expiresAt: Date.now() + 86400000,
-        }),
+        },
       );
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guest ticket has no userId (guest checkout); seedTicket requires userId */
-      await t.run(async (ctx) => {
-        await ctx.db.insert('tickets', {
-          guestSessionId,
-          eventId,
-          status: 'valid',
-          tier: 'regular',
-        });
+      await t.mutation(api.testing.tickets.seedGuestTicketWithoutOrder, {
+        guestSessionId,
+        eventId,
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const admin = t.withIdentity({subject: adminId});
       const tickets = await admin.query(api.tickets.public.listByEvent, {
@@ -371,29 +362,22 @@ describe('Tickets', () => {
         organizerId: orgId,
       });
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- no public seed for guest_sessions; creating and immediately deleting to simulate orphaned ticket */
-      const guestSessionId = await t.run(async (ctx) => {
-        const id = await ctx.db.insert('guest_sessions', {
+      const guestSessionId = await t.mutation(
+        api.testing.guest_sessions.seedGuestSession,
+        {
           email: 'deleted@guest.com',
           sessionToken: 'tok-deleted-456',
-          expiresAt: Date.now() + 86400000,
-        });
-        // Immediately delete to simulate orphaned ticket
-        await ctx.db.delete(id);
-        return id;
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+          expiresAt: Date.now() - 1000,
+        },
+      );
+      // An expired session nothing refers to is deleted, not retired.
+      await t.mutation(internal.guest_sessions.core.cleanupExpiredSessions, {});
+      expect(await t.run((ctx) => ctx.db.get(guestSessionId))).toBeNull();
 
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guest ticket has no userId (guest checkout); seedTicket requires userId */
-      await t.run(async (ctx) => {
-        await ctx.db.insert('tickets', {
-          guestSessionId,
-          eventId,
-          status: 'valid',
-          tier: 'regular',
-        });
+      await t.mutation(api.testing.tickets.seedGuestTicketWithoutOrder, {
+        guestSessionId,
+        eventId,
       });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const admin = t.withIdentity({subject: adminId});
       const tickets = await admin.query(api.tickets.public.listByEvent, {

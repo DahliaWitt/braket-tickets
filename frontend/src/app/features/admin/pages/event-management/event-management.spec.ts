@@ -962,6 +962,32 @@ describe('EventManagement', () => {
         {zDescription?: string} | undefined;
       expect(confirmOptions?.zDescription).toContain('$25.00');
     });
+
+    it('should show no more than the balance left when refunding the last ticket', async () => {
+      const partiallyRefundedData = structuredClone(mockData);
+      const purchase = partiallyRefundedData.purchases[0];
+      purchase.tickets[0].status = 'refunded';
+      purchase.tickets[1].status = 'valid';
+      // One $25 ticket, plus $10 sent back from Stripe without a ticket.
+      purchase.refundedAmountCents = 3500;
+
+      await pushManagementData(partiallyRefundedData);
+      await harness.clickTab('buyers');
+      await fixture.whenStable();
+
+      await harness.clickRefundPaymentAction(purchaseId);
+      await harness.clickPurchaseTicketsToggle(purchaseId);
+      await harness.clickTicketRefund(purchase.tickets[1].id);
+
+      expect(
+        alertDialogServiceMock.confirm.mock.calls.map(
+          ([options]: {zDescription?: string}[]) => options?.zDescription,
+        ),
+      ).toEqual([
+        expect.stringContaining('Refund $15.00 to'),
+        expect.stringContaining('Refund $15.00 for one ticket'),
+      ]);
+    });
   });
 
   it('should keep reminder send button disabled until form is valid', async () => {

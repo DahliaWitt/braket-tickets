@@ -82,7 +82,7 @@ export const redactByEmail = internalMutation({
     operatorUserId: v.id('users'),
     // Pagination cursor for the self-rescheduling redaction sweep; omit/null on
     // the first call.
-    cursor: v.optional(v.union(v.string(), v.null())),
+    cursor: v.optional(v.nullable(v.string())),
   },
   returns: v.object({redactedCount: v.number(), isDone: v.boolean()}),
   handler: redactByEmailImpl,

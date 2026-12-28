@@ -4,6 +4,10 @@ import Stripe from 'stripe';
 import {dispatchStripeEvent} from './webhook_dispatch';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {logger} from '../../lib/logger';
+import {api, internal} from '../../_generated/api';
+import type {Id} from '../../_generated/dataModel';
+import {handleSellerRefundCompletionState} from '../../lib/resale/settlement';
+import {convexTest} from '../../setup.testing';
 
 type DispatchCtx = Parameters<typeof dispatchStripeEvent>[0];
 
@@ -121,8 +125,6 @@ const isFinalizeMutation: MutationMatcher = (args) =>
   typeof args['claimId'] === 'string' && 'outcome' in args;
 const isRecordFinancialEvent: MutationMatcher = (args) =>
   args['kind'] !== undefined && 'orderId' in args;
-const isApplyExternalRefund: MutationMatcher = (args) =>
-  'refundedAmountCents' in args && 'orderId' in args;
 // Match on distinctive args shapes, not key counts — additive args (an
 // audit field, new optional flag) should NOT silently break the
 // matcher and force a cryptic "expected 1, got 0" failure.
@@ -520,151 +522,577 @@ describe('dispatchStripeEvent — dispute funds routing', () => {
 });
 
 describe('dispatchStripeEvent — refunded charge settlement', () => {
-  function chargeRefundedEvent(id: string): Stripe.Event {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const ACCOUNT_ID = 'acct_refunds';
+  const CHARGE_ID = 'ch_refunds';
+  const PAYMENT_INTENT_ID = 'pi_refunds';
+
+  // Trimmed from Stripe sandbox payloads (API 2026-03-25.dahlia). The charge
+  // in the event has no `refunds` field.
+  function chargeRefundedEvent(
+    id: string,
+    amountRefunded: number,
+  ): Stripe.Event {
     return {
       id,
+      object: 'event',
       type: 'charge.refunded',
+      account: ACCOUNT_ID,
       data: {
         object: {
-          id: 'ch_refunded',
-          amount: 5000,
-          amount_refunded: 2500,
-          payment_intent: 'pi_refunded',
-          refunds: {
-            data: [{id: 're_refunded_1', amount: 2500}],
-          },
+          id: CHARGE_ID,
+          object: 'charge',
+          amount: 7500,
+          amount_refunded: amountRefunded,
+          currency: 'usd',
+          payment_intent: PAYMENT_INTENT_ID,
+          refunded: amountRefunded === 7500,
         },
       },
     } as unknown as Stripe.Event;
   }
 
-  it('retrieves the refund balance transaction on the connected account', async () => {
-    const {ctx, runMutation, runQuery} = makeClaimingCtx();
-    runQuery.mockResolvedValue({
-      _id: 'order_refunded',
-      eventId: 'event_refunded',
-    });
-    const stripe = mockDeep<Stripe>();
-    stripe.refunds.retrieve.mockResolvedValue({
-      id: 're_refunded_1',
-      balance_transaction: {
-        amount: -2500,
-        net: -2400,
-        fee_details: [
-          {type: 'stripe_fee', amount: 0},
-          {type: 'application_fee', amount: -100},
-        ],
-      },
-    } as unknown as Awaited<ReturnType<Stripe['refunds']['retrieve']>>);
+  function stripeRefund(
+    id: string,
+    amount: number,
+    overrides: Record<string, unknown> = {},
+  ) {
+    return {
+      id,
+      object: 'refund',
+      amount,
+      charge: CHARGE_ID,
+      status: 'succeeded',
+      metadata: {},
+      balance_transaction: {amount: -amount, net: -amount, fee_details: []},
+      ...overrides,
+    };
+  }
 
-    await dispatchStripeEvent(
-      ctx,
-      chargeRefundedEvent('evt_charge_refunded'),
+  function stripeWithRefunds() {
+    const stripe = mockDeep<Stripe>();
+    return {
       stripe,
-      'acct_connect',
-    );
+      /** Refunds on the charge, newest first like Stripe's list endpoint. */
+      setRefunds: (...refunds: Array<ReturnType<typeof stripeRefund>>) =>
+        stripe.refunds.list.mockResolvedValue({
+          object: 'list',
+          has_more: false,
+          data: refunds,
+        } as never),
+    };
+  }
 
-    expect(stripe.refunds.retrieve).toHaveBeenCalledWith(
-      're_refunded_1',
-      {expand: ['balance_transaction']},
-      {stripeAccount: 'acct_connect'},
-    );
-    const refundCalls = mutationCalls(runMutation, isApplyExternalRefund);
-    expect(refundCalls).toHaveLength(1);
-    expect(refundCalls[0]).toMatchObject({
-      orderId: 'order_refunded',
-      refundedAmountCents: 2500,
-      stripeRefundId: 're_refunded_1',
-      ledgerRefundAmountCents: 2500,
-      processorFeeCents: 0,
-      platformFeeCents: -100,
-      connectedAccountNetCents: -2400,
+  /** A paid order for three $25.00 tickets on a connected account. */
+  async function seedPaidOrder(
+    eventOverrides: {
+      totalTickets?: number;
+      resaleEnabled?: boolean;
+      resaleFeePct?: number;
+    } = {},
+  ) {
+    const t = convexTest();
+    const buyerId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Refund Buyer',
+      email: 'refund-buyer@example.com',
     });
-  });
-
-  it('uses the individual refund amount for ledger movement when cumulative amount is higher', async () => {
-    const {ctx, runMutation, runQuery} = makeClaimingCtx();
-    runQuery.mockResolvedValue({
-      _id: 'order_refunded',
-      eventId: 'event_refunded',
-    });
-    const stripe = mockDeep<Stripe>();
-    stripe.refunds.retrieve.mockResolvedValue({
-      id: 're_refunded_2',
-      amount: 2500,
-      balance_transaction: {
-        amount: -2500,
-        net: -2400,
-        fee_details: [
-          {type: 'stripe_fee', amount: 0},
-          {type: 'application_fee', amount: -100},
-        ],
-      },
-    } as unknown as Awaited<ReturnType<Stripe['refunds']['retrieve']>>);
-
-    await dispatchStripeEvent(
-      ctx,
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
       {
-        id: 'evt_charge_refunded_out_of_order',
-        type: 'charge.refunded',
-        data: {
-          object: {
-            id: 'ch_refunded',
-            amount: 5000,
-            amount_refunded: 5000,
-            payment_intent: 'pi_refunded',
-            refunds: {
-              data: [{id: 're_refunded_2', amount: 2500}],
-            },
+        name: 'Refund Organizer',
+        stripeConnectedAccountId: ACCOUNT_ID,
+        stripeOnboardingStatus: 'complete',
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+      },
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Refund Event',
+      price: 2500,
+      totalTickets: 10,
+      maxTicketsPerUser: 4,
+      date: '2030-12-15',
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+      organizerId,
+      ...eventOverrides,
+    });
+    const {orderId} = await t
+      .withIdentity({subject: buyerId})
+      .mutation(api.orders.core.open, {
+        eventId,
+        quantity: 3,
+        tier: 'regular',
+        totalAmount: 7500,
+      });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId,
+      stripePaymentIntentId: PAYMENT_INTENT_ID,
+      stripeChargeId: CHARGE_ID,
+      note: 'initial_payment',
+    });
+
+    const readTickets = () =>
+      t.run(async (ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', orderId))
+          .take(10),
+      );
+    const readRefundEvents = () =>
+      t.run(async (ctx) =>
+        ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order_and_kind', (q) =>
+            q.eq('orderId', orderId).eq('kind', 'payment_refunded'),
+          )
+          .take(20),
+      );
+    return {
+      t,
+      buyerId,
+      eventId,
+      orderId,
+      ctx: {
+        runMutation: t.mutation,
+        runQuery: t.query,
+        runAction: t.action,
+        scheduler: {runAfter: vi.fn().mockResolvedValue(undefined)},
+      } as unknown as DispatchCtx,
+      ticketIds: (await readTickets()).map((ticket) => ticket._id),
+      ticketStatuses: async () =>
+        (await readTickets()).map((ticket) => ticket.status),
+      checkIn: async (ticketId: Id<'tickets'>) => {
+        const scannerId = await t.mutation(
+          api.testing.users.createUserDirectly,
+          {
+            name: 'Door Admin',
+            email: 'door-admin@example.com',
+            isRootAdmin: true,
           },
-        },
-      } as unknown as Stripe.Event,
+        );
+        const result = await t
+          .withIdentity({subject: scannerId})
+          .mutation(api.events.check_in.checkIn, {ticketId});
+        expect(result.success).toBe(true);
+      },
+      /** `[refund id, amount, connected account net]` per ledger row. */
+      refundRows: async () =>
+        (await readRefundEvents())
+          .map((row) => [
+            row.stripeRefundId,
+            row.amountCents,
+            row.connectedAccountNetCents,
+          ])
+          .sort(),
+      readRefundEvents,
+    };
+  }
+
+  it('records every refund on the charge once and cancels only fully covered tickets', async () => {
+    const {ctx, ticketStatuses, refundRows, readRefundEvents} =
+      await seedPaidOrder();
+    const {stripe, setRefunds} = stripeWithRefunds();
+    const goodwill = stripeRefund('re_1_goodwill', 1000);
+
+    setRefunds(goodwill);
+    await dispatchStripeEvent(
+      ctx,
+      chargeRefundedEvent('evt_goodwill', 1000),
       stripe,
-      'acct_connect',
+      ACCOUNT_ID,
     );
 
-    const refundCalls = mutationCalls(runMutation, isApplyExternalRefund);
-    expect(refundCalls).toHaveLength(1);
-    expect(refundCalls[0]).toMatchObject({
-      refundedAmountCents: 5000,
-      stripeRefundId: 're_refunded_2',
-      ledgerRefundAmountCents: 2500,
-      connectedAccountNetCents: -2400,
-    });
+    expect(stripe.refunds.list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        charge: CHARGE_ID,
+        expand: ['data.balance_transaction'],
+      }),
+      {stripeAccount: ACCOUNT_ID},
+    );
+    expect(await refundRows()).toEqual([['re_1_goodwill', 1000, -1000]]);
+    expect(await ticketStatuses()).toEqual(['valid', 'valid', 'valid']);
+
+    // $10 + $15 + $25 covers two $25 tickets. The failed and canceled refunds
+    // returned no money. The last two deliveries are a redelivery and a second
+    // event.
+    setRefunds(
+      stripeRefund('re_4_pending', 2500, {
+        status: 'pending',
+        balance_transaction: {
+          amount: -2500,
+          net: -2380,
+          fee_details: [
+            {type: 'stripe_fee', amount: -20},
+            {type: 'application_fee', amount: -100},
+          ],
+        },
+      }),
+      stripeRefund('re_3_failed', 2500, {status: 'failed'}),
+      stripeRefund('re_3_canceled', 2500, {status: 'canceled'}),
+      stripeRefund('re_2_partial', 1500),
+      goodwill,
+    );
+    for (const eventId of ['evt_later', 'evt_later', 'evt_overlapping']) {
+      await dispatchStripeEvent(
+        ctx,
+        chargeRefundedEvent(eventId, 5000),
+        stripe,
+        ACCOUNT_ID,
+      );
+
+      expect(await refundRows()).toEqual([
+        ['re_1_goodwill', 1000, -1000],
+        ['re_2_partial', 1500, -1500],
+        ['re_4_pending', 2500, -2380],
+      ]);
+      expect((await ticketStatuses()).sort()).toEqual([
+        'refunded',
+        'refunded',
+        'valid',
+      ]);
+    }
+    expect(await readRefundEvents()).toContainEqual(
+      expect.objectContaining({
+        stripeRefundId: 're_4_pending',
+        processorFeeCents: -20,
+        platformFeeCents: -100,
+      }),
+    );
+
+    // The pending refund is canceled in the Dashboard and issued again. Its
+    // ledger row stays, but the buyer gets two tickets' money back, not three.
+    setRefunds(
+      stripeRefund('re_5_again', 2500),
+      stripeRefund('re_4_pending', 2500, {status: 'canceled'}),
+      stripeRefund('re_2_partial', 1500),
+      goodwill,
+    );
+    await dispatchStripeEvent(
+      ctx,
+      chargeRefundedEvent('evt_again', 5000),
+      stripe,
+      ACCOUNT_ID,
+    );
+    expect(await refundRows()).toContainEqual(['re_5_again', 2500, -2500]);
+    expect((await ticketStatuses()).sort()).toEqual([
+      'refunded',
+      'refunded',
+      'valid',
+    ]);
   });
 
-  it('releases the webhook claim for retry when refund balance transaction is missing', async () => {
-    const {ctx, runMutation, runQuery} = makeClaimingCtx();
-    runQuery.mockResolvedValue({
-      _id: 'order_refunded',
-      eventId: 'event_refunded',
-    });
-    const stripe = mockDeep<Stripe>();
-    stripe.refunds.retrieve.mockResolvedValue({
-      id: 're_refunded_1',
-      balance_transaction: null,
-    } as unknown as Awaited<ReturnType<Stripe['refunds']['retrieve']>>);
+  it('cancels the tickets named by an app refund the app has not recorded yet', async () => {
+    const {t, ctx, orderId, ticketIds, ticketStatuses, refundRows} =
+      await seedPaidOrder();
+    const {stripe, setRefunds} = stripeWithRefunds();
+    const [, secondTicketId, thirdTicketId] = ticketIds;
+    setRefunds(
+      stripeRefund('re_app', 5000, {
+        metadata: {braketTicketIds: `${secondTicketId},${thirdTicketId}`},
+      }),
+    );
+    const expectedStatuses = ['valid', 'refunded', 'refunded'];
 
+    await dispatchStripeEvent(
+      ctx,
+      chargeRefundedEvent('evt_before_app', 5000),
+      stripe,
+      ACCOUNT_ID,
+    );
+    expect(await ticketStatuses()).toEqual(expectedStatuses);
+    expect(await refundRows()).toEqual([['re_app', 5000, -5000]]);
+
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 5000,
+      stripeRefundId: 're_app',
+      ledgerRefundAmountCents: 5000,
+      ticketIdsToRefund: [secondTicketId!, thirdTicketId!],
+    });
+    expect(await ticketStatuses()).toEqual(expectedStatuses);
+    expect(await refundRows()).toEqual([['re_app', 5000, -5000]]);
+  });
+
+  it('emails the buyer once per refund, with the ticket that refund cancelled', async () => {
+    vi.stubEnv('IS_TEST', 'true');
+    const {t, ctx, orderId, ticketIds, ticketStatuses} = await seedPaidOrder();
+    const {stripe, setRefunds} = stripeWithRefunds();
+    // The app recorded its own refund, but missed the older dashboard one.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2500,
+      stripeRefundId: 're_2_app',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [ticketIds[1]!],
+    });
+    // $35 then $15 cancels one ticket each only if the older one counts first.
+    setRefunds(
+      stripeRefund('re_3_dashboard', 1500),
+      stripeRefund('re_2_app', 2500, {
+        metadata: {braketTicketIds: ticketIds[1]!},
+      }),
+      stripeRefund('re_1_dashboard', 3500),
+    );
+
+    await dispatchStripeEvent(
+      ctx,
+      chargeRefundedEvent('evt_catch_up', 7500),
+      stripe,
+      ACCOUNT_ID,
+    );
+
+    expect(await ticketStatuses()).toEqual([
+      'refunded',
+      'refunded',
+      'refunded',
+    ]);
+    const emails = await t.query(api.testing.email.getSentEmails, {
+      to: 'refund-buyer@example.com',
+    });
+    const matching = (text: string) =>
+      emails.filter(({html}) => html.includes(text));
+    expect(matching('Refund confirmed')).toHaveLength(3);
+    expect(matching('No tickets were cancelled')).toEqual([]);
+    expect(matching('any additional money')).toEqual([]);
+  });
+
+  it('records the other refunds when one has no balance transaction, then settles it on retry', async () => {
+    const {t, ctx, orderId, ticketIds, ticketStatuses, refundRows} =
+      await seedPaidOrder();
+    const {stripe, setRefunds} = stripeWithRefunds();
+    // An app refund of the first ticket, which the oldest refund takes first.
+    const metadata = {braketTicketIds: ticketIds[0]!};
+    const newest = stripeRefund('re_3_newest', 1000);
+    const oldest = stripeRefund('re_1_oldest', 2500);
+    const event = chargeRefundedEvent('evt_missing_balance', 6000);
+
+    setRefunds(
+      newest,
+      stripeRefund('re_2_unsettled', 2500, {
+        metadata,
+        balance_transaction: null,
+      }),
+      oldest,
+    );
     await expect(
+      dispatchStripeEvent(ctx, event, stripe, ACCOUNT_ID),
+    ).rejects.toThrow('Refund balance transaction is not available yet');
+    expect(await refundRows()).toEqual([
+      ['re_1_oldest', 2500, -2500],
+      ['re_3_newest', 1000, -1000],
+    ]);
+    // The skipped refund must not count yet, or its $25 cancels a second ticket.
+    expect(await ticketStatuses()).toEqual(['refunded', 'valid', 'valid']);
+
+    // The app records its own refund, so the ledger already holds the full
+    // total when Stripe redelivers. The event id is the same, so the failed
+    // delivery must have released its claim.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 6000,
+      stripeRefundId: 're_2_unsettled',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [ticketIds[0]!],
+    });
+    setRefunds(
+      newest,
+      stripeRefund('re_2_unsettled', 2500, {metadata}),
+      oldest,
+    );
+    await dispatchStripeEvent(ctx, event, stripe, ACCOUNT_ID);
+    expect(await refundRows()).toEqual([
+      ['re_1_oldest', 2500, -2500],
+      ['re_2_unsettled', 2500, -2500],
+      ['re_3_newest', 1000, -1000],
+    ]);
+    // Two paid-back tickets must be cancelled, though both refunds were for the
+    // first one.
+    expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
+  });
+
+  it('cancels no other ticket when the refunded one was checked in before the webhook', async () => {
+    const {ctx, checkIn, ticketIds, ticketStatuses, refundRows} =
+      await seedPaidOrder();
+    const {stripe, setRefunds} = stripeWithRefunds();
+    const thirdTicketId = ticketIds[2]!;
+    await checkIn(thirdTicketId);
+    setRefunds(
+      stripeRefund('re_app', 2500, {
+        metadata: {braketTicketIds: thirdTicketId},
+      }),
+    );
+
+    await dispatchStripeEvent(
+      ctx,
+      chargeRefundedEvent('evt_checked_in', 2500),
+      stripe,
+      ACCOUNT_ID,
+    );
+
+    expect(await refundRows()).toEqual([['re_app', 2500, -2500]]);
+    expect(await ticketStatuses()).toEqual(['valid', 'valid', 'used']);
+  });
+
+  // Anyone who can open the refund in Stripe can edit its metadata.
+  it('never cancels more than the refunded money covers, whatever ticket the metadata names', async () => {
+    const {ctx, checkIn, ticketIds, ticketStatuses, refundRows} =
+      await seedPaidOrder();
+    const {stripe, setRefunds} = stripeWithRefunds();
+    const [checkedInId, secondTicketId, thirdTicketId] = ticketIds;
+    await checkIn(checkedInId!);
+
+    const small = stripeRefund('re_1_small', 100, {
+      metadata: {braketTicketIds: thirdTicketId},
+    });
+
+    setRefunds(small);
+    await dispatchStripeEvent(
+      ctx,
+      chargeRefundedEvent('evt_small', 100),
+      stripe,
+      ACCOUNT_ID,
+    );
+    expect(await ticketStatuses()).toEqual(['used', 'valid', 'valid']);
+
+    // The first event covers one ticket. The second only renames it.
+    for (const [eventId, braketTicketIds] of [
+      ['evt_full', 'not-a-ticket'],
+      ['evt_renamed', secondTicketId],
+    ]) {
+      setRefunds(
+        stripeRefund('re_2_full', 2500, {metadata: {braketTicketIds}}),
+        small,
+      );
+      await dispatchStripeEvent(
+        ctx,
+        chargeRefundedEvent(eventId!, 2600),
+        stripe,
+        ACCOUNT_ID,
+      );
+      expect(await refundRows()).toEqual([
+        ['re_1_small', 100, -100],
+        ['re_2_full', 2500, -2500],
+      ]);
+      expect(await ticketStatuses()).toEqual(['used', 'valid', 'refunded']);
+    }
+  });
+
+  it('counts the kept resale fees of sold tickets toward later dashboard refunds', async () => {
+    // Resale needs a sold-out event. Each resale keeps $12.50 of the $25.00.
+    const {
+      t,
+      buyerId: sellerId,
+      eventId,
+      orderId,
+      ctx,
+      ticketIds,
+      ticketStatuses,
+    } = await seedPaidOrder({
+      totalTickets: 3,
+      resaleEnabled: true,
+      resaleFeePct: 50,
+    });
+    const {stripe, setRefunds} = stripeWithRefunds();
+    /** Sells the ticket on resale. The seller's payout stays queued. */
+    const resell = async (ticketId: Id<'tickets'>, suffix: string) => {
+      const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+      const resaleBuyerId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Resale Buyer', email: `resale-${suffix}@example.com`},
+      );
+      const {orderId: resaleOrderId} = await t
+        .withIdentity({subject: resaleBuyerId})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: resaleOrderId,
+        stripePaymentIntentId: `pi_resale_${suffix}`,
+        stripeChargeId: `ch_resale_${suffix}`,
+        note: 'resale_test',
+      });
+      return listingId;
+    };
+    /** The app records the queued payout as paid. */
+    const settlePayout = async (
+      listingId: Id<'resale_listings'>,
+      stripeRefundId: string,
+    ) =>
+      t.run(async (testCtx) =>
+        handleSellerRefundCompletionState(testCtx, {
+          context: {
+            sellerOrderId: orderId,
+            listingId,
+            eventId,
+            refundAmountCents: 1250,
+            lostProcessingFeeCents: 0,
+            idempotencyKey: stripeRefundId,
+            retryCount: 0,
+          },
+          result: {kind: 'success', returnValue: {stripeRefundId}},
+        }),
+      );
+    const deliver = async (stripeEventId: string, amountRefunded: number) =>
       dispatchStripeEvent(
         ctx,
-        chargeRefundedEvent('evt_charge_refunded_missing_bt'),
+        chargeRefundedEvent(stripeEventId, amountRefunded),
         stripe,
-        'acct_connect',
-      ),
-    ).rejects.toThrow('Refund balance transaction is not available yet');
+        ACCOUNT_ID,
+      );
 
-    expect(mutationCalls(runMutation, isApplyExternalRefund)).toHaveLength(0);
-    expect(mutationCalls(runMutation, isFinalizeMutation)).toHaveLength(0);
-    expect(
-      runMutation.mock.calls.some(([, args]) => {
-        const mutationArgs = args as Record<string, unknown> | undefined;
-        return (
-          mutationArgs?.['claimId'] === 'claim_1' &&
-          !('outcome' in mutationArgs)
-        );
-      }),
-    ).toBe(true);
+    // The first ticket was withdrawn from resale once before it sold.
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: ticketIds[0]!,
+      eventId,
+      sellerId,
+      status: 'cancelled',
+    });
+    const firstListingId = await resell(ticketIds[0]!, 'first');
+    const secondListingId = await resell(ticketIds[1]!, 'second');
+
+    // One payout's webhook arrives after the app settles it, the other before.
+    // The two kept fees add up to a full ticket, but must not cancel one.
+    const firstPayout = stripeRefund('re_1_payout', 1250);
+    const secondPayout = stripeRefund('re_2_payout', 1250);
+    await settlePayout(firstListingId, 're_1_payout');
+    setRefunds(firstPayout);
+    await deliver('evt_settled_payout', 1250);
+    expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
+
+    setRefunds(secondPayout, firstPayout);
+    await deliver('evt_early_payout', 2500);
+    expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
+    await settlePayout(secondListingId, 're_2_payout');
+
+    // $24 is $1 short of the last ticket.
+    const almostTicket = stripeRefund('re_3_dashboard', 2400);
+    setRefunds(almostTicket, secondPayout, firstPayout);
+    await deliver('evt_almost', 4900);
+    expect(await ticketStatuses()).toEqual(['refunded', 'refunded', 'valid']);
+
+    setRefunds(
+      stripeRefund('re_4_dashboard', 100),
+      almostTicket,
+      secondPayout,
+      firstPayout,
+    );
+    await deliver('evt_rest', 5000);
+    expect(await ticketStatuses()).toEqual([
+      'refunded',
+      'refunded',
+      'refunded',
+    ]);
   });
 });
 

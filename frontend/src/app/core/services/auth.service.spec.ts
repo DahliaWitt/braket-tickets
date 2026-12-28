@@ -733,10 +733,13 @@ describe('AuthService', () => {
   });
 
   describe('logout', () => {
-    it('should call authClient.signOut and navigate', async () => {
+    it('should call authClient.signOut, delete vetting drafts and navigate', async () => {
       vi.mocked(authClient.signOut).mockResolvedValue(undefined);
+      sessionStorage.setItem('vetting-form-user-1-org-1', '{}');
 
       await service.logout();
+
+      expect(sessionStorage.getItem('vetting-form-user-1-org-1')).toBeNull();
 
       expect(authClient.signOut).toHaveBeenCalled();
       expect(routerSpy.navigate).toHaveBeenCalledWith(['/'], {

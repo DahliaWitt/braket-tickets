@@ -123,7 +123,9 @@ await t.run(async (ctx) => {
 });
 ```
 
-The ESLint rule `no-raw-db-mutations/no-raw-db-mutation` enforces this across all `*.test.ts` and seed files. It is set to `error`. Disabling it requires explicit user approval.
+The ESLint rule `no-raw-db-mutations/no-raw-db-mutation` enforces this in `backend/convex/testing/` and in backend `*.test.ts` and `*.spec.ts` files. It is set to `error`. Disabling it requires explicit user approval.
+
+No test file needs a disable today. If no mutation or helper creates the state you need, add a narrow seed helper in `backend/convex/testing/`. ESLint reports any disable that is no longer needed.
 
 ### When raw db is justified
 

@@ -246,7 +246,11 @@ describe('guests.addMany', () => {
     const result = await asAdmin.mutation(api.events.guests.addMany, {
       eventId,
       batchKey: 'batch-server-validate',
-      rows: [{name: longName}, {name: '   '}],
+      rows: [
+        {name: longName},
+        {name: '   '},
+        {name: 'Notes', notes: 'x'.repeat(1001)},
+      ],
     });
     expect(result.insertedCount).toBe(0);
     expect(result.outcomes.every((o) => o.status === 'invalid')).toBe(true);

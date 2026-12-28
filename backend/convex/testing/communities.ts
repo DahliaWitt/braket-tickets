@@ -164,7 +164,7 @@ export const seedOrganizer = testingMutation({
     description: v.optional(v.string()),
     website: v.optional(v.string()),
     codeOfConduct: v.optional(v.string()),
-    logoStorageId: v.optional(v.union(v.id('_storage'), v.null())),
+    logoStorageId: v.optional(v.nullable(v.id('_storage'))),
   },
   returns: v.id('organizers'),
   handler: async (ctx, args) => {
@@ -180,16 +180,23 @@ export const seedOrganizer = testingMutation({
  * PROTECTED: Only callable when IS_TEST env var is set.
  */
 export const seedOrganizerNoVetting = testingMutation({
-  args: {name: v.string()},
+  args: {
+    name: v.string(),
+    email: v.optional(v.string()),
+    isPublicDirectory: v.optional(v.boolean()),
+    /** Leaves `status` unset, as on rows created before the field existed. */
+    omitStatus: v.optional(v.boolean()),
+  },
   returns: v.id('organizers'),
-  handler: async ({db}, {name}) => {
+  handler: async ({db}, {name, email, isPublicDirectory, omitStatus}) => {
     const slug = await resolveCommunitySlugForCreate(db, {name});
     // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Intentionally invalid state: published org without vetting questions
     return db.insert('organizers', {
       name,
+      email,
       slug,
-      status: 'published',
-      isPublicDirectory: true,
+      ...(omitStatus ? {} : {status: 'published' as const}),
+      isPublicDirectory: isPublicDirectory ?? true,
     });
   },
 });
