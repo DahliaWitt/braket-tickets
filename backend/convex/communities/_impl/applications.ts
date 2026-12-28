@@ -52,10 +52,6 @@ import {
   applicationAnswersValidator,
   type ApplicationStatus,
 } from '../../lib/applications/validators';
-import {
-  recomputeOrganizerDirectoryRow,
-  refreshOrganizerDirectoryForMembershipChange,
-} from '../../lib/users/organizer_directory';
 import {throwConflict, throwNotFound} from '../../lib/errors';
 
 type AuthCtx = Parameters<typeof getAuthUserId>[0];
@@ -179,13 +175,6 @@ export async function submitApplication(
   });
 
   if (args.organizerId) {
-    await recomputeOrganizerDirectoryRow(ctx, {
-      organizerId: args.organizerId,
-      userId,
-    });
-  }
-
-  if (args.organizerId) {
     const emailPayloads = await loadApplicationSubmissionEmails(ctx, {
       applicantUserId: userId,
       organizerId: args.organizerId,
@@ -287,10 +276,6 @@ export async function reviewApplication(
 
     if (app.organizerId) {
       await addMember(ctx, app.userId, app.organizerId, {actorId});
-      await refreshOrganizerDirectoryForMembershipChange(ctx, {
-        organizerId: app.organizerId,
-        userId: app.userId,
-      });
     }
 
     await sendApplicationDecisionEmail(ctx, {
@@ -300,13 +285,6 @@ export async function reviewApplication(
       status: 'approved',
     });
   } else if (args.status === 'rejected') {
-    if (app.organizerId) {
-      await recomputeOrganizerDirectoryRow(ctx, {
-        organizerId: app.organizerId,
-        userId: app.userId,
-      });
-    }
-
     await sendApplicationDecisionEmail(ctx, {
       applicationId: args.applicationId,
       organizerId: app.organizerId,
@@ -358,10 +336,6 @@ export async function revokeApplication(
       organizerId: app.organizerId,
       actorId,
       auditSource: 'application-revoke-cascade',
-    });
-    await refreshOrganizerDirectoryForMembershipChange(ctx, {
-      organizerId: app.organizerId,
-      userId: app.userId,
     });
   }
 
@@ -418,10 +392,6 @@ export async function reinstateApplication(
       organizerId: app.organizerId,
     });
     await addMember(ctx, app.userId, app.organizerId, {actorId});
-    await refreshOrganizerDirectoryForMembershipChange(ctx, {
-      organizerId: app.organizerId,
-      userId: app.userId,
-    });
 
     await sendApplicationDecisionEmail(ctx, {
       applicationId: args.applicationId,

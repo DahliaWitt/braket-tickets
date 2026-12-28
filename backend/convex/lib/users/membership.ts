@@ -15,7 +15,6 @@ import {
   buildApplicationRevocationPatch,
   assertValidApplicationRevocationTransition,
 } from '../../lib/application_transitions';
-import {refreshOrganizerDirectoryForMembershipChange} from './organizer_directory';
 import {cancelPendingInvitesCreatedBy} from '../../lib/admin_invites';
 import {deactivateActiveMagicLinksForCreator} from '../../lib/magic_links/deactivation';
 import {throwAppError} from '../../lib/errors';
@@ -177,10 +176,6 @@ export async function revokeMembershipAndCreateAuditLog(
     userId: args.userId,
     organizerId: args.organizerId,
     actorId: args.adminId,
-  });
-  await refreshOrganizerDirectoryForMembershipChange(ctx, {
-    organizerId: args.organizerId,
-    userId: args.userId,
   });
 
   await insertAdminAuditLog(ctx, {

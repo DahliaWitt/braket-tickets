@@ -2,10 +2,6 @@ import {v} from 'convex/values';
 import type {Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {addMember} from '../lib/authz';
-import {
-  refreshOrganizerDirectoryForMembershipChange,
-  recomputeOrganizerDirectoryRow,
-} from '../lib/users/organizer_directory';
 import {ensureApprovedMarketingPreference} from '../lib/marketing_emails/preferences';
 import {
   applicationsByUserAndOrganizerStatusQuery,
@@ -73,18 +69,9 @@ export async function insertSeedApplication(
 
   if (status === 'approved' && args.organizerId) {
     await addMember(ctx, args.userId, args.organizerId);
-    await refreshOrganizerDirectoryForMembershipChange(ctx, {
-      organizerId: args.organizerId,
-      userId: args.userId,
-    });
     await ensureApprovedMarketingPreference(ctx.db, {
       userId: args.userId,
       organizerId: args.organizerId,
-    });
-  } else if (args.organizerId) {
-    await recomputeOrganizerDirectoryRow(ctx, {
-      organizerId: args.organizerId,
-      userId: args.userId,
     });
   }
 

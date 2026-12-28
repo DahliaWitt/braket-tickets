@@ -938,18 +938,18 @@ describe('guest_sessions', () => {
         organizerId,
         grantedBy: communityAdminId,
       });
-      const readMemberLabel = async () =>
-        await t.run(
-          async (ctx) =>
-            (
-              await ctx.db
-                .query('organizer_user_directory')
-                .withIndex('by_organizer_and_user', (q) =>
-                  q.eq('organizerId', organizerId).eq('userId', userId),
-                )
-                .unique()
-            )?.communityAccessSource,
+      const asAdmin = t.withIdentity({subject: userId});
+      const readMemberLabel = async () => {
+        const result = await asAdmin.query(
+          api.users.profile.listWithApplications,
+          {
+            organizerId,
+            paginationOpts: {cursor: null, numItems: 20},
+          },
         );
+        return result.page.find((row) => row.user._id === userId)
+          ?.communityAccessSource;
+      };
       expect(await readMemberLabel()).toBe('direct_member');
 
       const sessionId = await t.mutation(

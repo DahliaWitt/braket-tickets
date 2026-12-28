@@ -3,17 +3,6 @@
   <button
     type="button"
     z-button
-    [zType]="memberFilter() === 'all' ? 'default' : 'outline'"
-    [attr.aria-pressed]="memberFilter() === 'all'"
-    (click)="setMemberFilter('all')"
-    data-testid="filter-all"
-    [class]="'font-mono text-xs tracking-widest'"
-  >
-    ALL
-  </button>
-  <button
-    type="button"
-    z-button
     [zType]="memberFilter() === 'ours' ? 'default' : 'outline'"
     [attr.aria-pressed]="memberFilter() === 'ours'"
     (click)="setMemberFilter('ours')"
@@ -39,6 +28,31 @@
     SHARED
   </button>
 
+  @if (memberFilter() === 'shared' && outgoingTrustLinks().length > 1) {
+    <select
+      aria-label="Trusted community"
+      data-testid="trusted-community-select"
+      [value]="activeTrustedOrganizerId() ?? ''"
+      (change)="onTrustedOrganizerChange($event)"
+      class="h-9 rounded-sm border border-border bg-card px-3 font-mono text-xs text-foreground"
+    >
+      @for (link of outgoingTrustLinks(); track link.trustedOrganizerId) {
+        <option [value]="link.trustedOrganizerId">
+          {{ link.trustedOrganizerName }}
+        </option>
+      }
+    </select>
+  } @else if (
+    memberFilter() === 'shared' && outgoingTrustLinks().length === 1
+  ) {
+    <span
+      data-testid="trusted-community-label"
+      class="font-mono text-xs text-muted-foreground"
+    >
+      via {{ outgoingTrustLinks()[0].trustedOrganizerName }}
+    </span>
+  }
+
   <!-- Search input -->
   <div class="ml-auto max-w-sm min-w-48 flex-1 md:flex-none">
     <input
@@ -53,6 +67,17 @@
     />
   </div>
 </div>
+
+@if (searchCapped()) {
+  <div
+    role="status"
+    data-testid="search-capped-notice"
+    class="mb-4 rounded-sm border border-warning/40 bg-warning/10 px-4 py-3 font-mono text-xs text-foreground"
+  >
+    Too many matches to check them all — enter a fuller name or exact email to
+    narrow your search.
+  </div>
+}
 
 <!-- Desktop Table View -->
 <div
