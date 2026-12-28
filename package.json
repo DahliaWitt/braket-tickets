@@ -61,9 +61,7 @@
     "test:frontend:watch": "npx tsx scripts/with-env.ts pnpm --filter frontend test:watch",
     "test:root": "vitest run",
     "test:unit": "./scripts/validate.sh test",
-    "validate": "./scripts/validate.sh core",
-    "audit:visual": "pnpm --filter frontend audit:visual",
-    "audit:visual:llm": "pnpm --filter frontend audit:visual:llm"
+    "validate": "./scripts/validate.sh core"
   },
   "devDependencies": {
     "@convex-dev/eslint-plugin": "^6.0.1",

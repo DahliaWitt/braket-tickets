@@ -25,8 +25,6 @@
     "bundle-size": "size-limit",
     "storybook": "ng run frontend:storybook",
     "build-storybook": "ng run frontend:build-storybook",
-    "audit:visual": "AUDIT_LLM_PROVIDER=skip AUDIT_SUITE=1 pnpm --dir .. test:e2e -- --build --project audit",
-    "audit:visual:llm": "AUDIT_SUITE=1 pnpm --dir .. test:e2e -- --build --project audit",
     "typecheck": "npx tsx ../scripts/with-env.ts ng build --configuration=development --progress=false --output-path=dist/typecheck && tsc --noEmit -p tsconfig.spec.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p functions/tsconfig.json",
     "test:e2e:full": "tsx ../scripts/e2e.ts --build",
     "check:realtime": "rg -n \"\\.onUpdate\\(\" src/app -g \"*.ts\" -g \"!*.spec.ts\" -g \"!*.stories.ts\" -g \"!src/app/core/services/auth.service.ts\"; test $? -eq 1"
@@ -84,7 +82,6 @@
     "@angular/build": "^22.3.2",
     "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.3.3",
-    "@anthropic-ai/sdk": "^1.0.0",
     "@axe-core/playwright": "^4.14.1",
     "@braket/shared": "workspace:*",
     "@codecov/vite-plugin": "^2.0.1",
