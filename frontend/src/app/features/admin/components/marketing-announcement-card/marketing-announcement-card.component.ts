@@ -234,6 +234,7 @@ function humanizeMarketingError(
 
             @if (
               status.status !== 'sent' &&
+                status.status !== 'sending' &&
                 status.status !== 'partial' &&
                 status.lastSent;
               as sent

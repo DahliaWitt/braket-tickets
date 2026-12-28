@@ -809,7 +809,7 @@ describe('Users and direct community member listing', () => {
     )) as Id<'organizers'>;
 
     const memberIds: Id<'users'>[] = [];
-    for (let index = 0; index < 5; index += 1) {
+    for (let index = 0; index < 6; index += 1) {
       const userId = (await t.mutation(api.testing.users.createUserDirectly, {
         name: `Paged Member ${index}`,
         email: `paged-member-${index}@example.com`,
@@ -845,7 +845,8 @@ describe('Users and direct community member listing', () => {
     expect(firstPage.isDone).toBe(false);
     expect(secondPage.page).toHaveLength(2);
     expect(secondPage.isDone).toBe(false);
-    expect(thirdPage.page).toHaveLength(1);
+    // The list ends on a full page, so there is nothing more to load.
+    expect(thirdPage.page).toHaveLength(2);
     expect(thirdPage.isDone).toBe(true);
     expect(
       new Set(
