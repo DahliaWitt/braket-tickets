@@ -62,7 +62,7 @@ export async function getEventTicketRefundStates(
 ): Promise<Map<Id<'tickets'>, 'pending' | 'failed'>> {
   const states = new Map<Id<'tickets'>, 'pending' | 'failed'>();
   for (const status of OPEN_REFUND_REQUEST_STATUSES) {
-    // Only unpaid refunds, which clear within days.
+    // Far fewer rows than the event's tickets, which callers already read.
     // eslint-disable-next-line @convex-dev/no-collect-in-query
     const requests = await db
       .query('refund_requests')

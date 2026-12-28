@@ -626,6 +626,65 @@ describe('refund requests', () => {
     },
   );
 
+  it.each(['dashboard refund', 'operator retry', 'payment by hand'] as const)(
+    'cancels what the money covers once when a dashboard refund fails unpaid and is made good by %s',
+    async (replacement) => {
+      const {t, readState, readRequests, stripeReports, submit} =
+        await seedPaidOrder();
+
+      let owed = {
+        tickets: ['valid', 'valid'],
+        soldCount: 2,
+        netRefundedCents: 0,
+      };
+      for (const {amount, paid} of [
+        {amount: 1000, paid: {...owed, netRefundedCents: 1000}},
+        {
+          // Only covers a ticket together with the $10.
+          amount: 1500,
+          paid: {
+            tickets: ['refunded', 'valid'],
+            soldCount: 1,
+            netRefundedCents: 2500,
+          },
+        },
+      ]) {
+        const unpaidRefund = stripe.addRefund({amount, status: 'pending'});
+        await stripeReports(unpaidRefund, 'pending');
+        await stripeReports(unpaidRefund, 'failed');
+        // An answer Stripe gave before the failure arrives after it.
+        await stripeReports(unpaidRefund, 'succeeded');
+        expect(await readState()).toEqual(owed);
+        unpaidRefund.status = 'failed';
+
+        const {_id: requestId} = (await readRequests()).find(
+          ({status}) => status === 'failed',
+        )!;
+        if (replacement === 'dashboard refund') {
+          stripe.addRefund({amount, status: 'succeeded'});
+        } else if (replacement === 'operator retry') {
+          await submit(
+            await t.mutation(internal.orders.refund_requests.retryFailed, {
+              requestId,
+            }),
+          );
+        } else {
+          await t.mutation(internal.orders.refund_requests.closeFailed, {
+            requestId,
+            note: 'paid by bank transfer',
+          });
+        }
+        // Stripe reports its newest refund again, whichever that is.
+        await stripeReports(stripe.refunds[0]!, stripe.refunds[0]!.status);
+        expect(await readState()).toEqual(paid);
+        // Operators pay `failed` requests again, so a settled one must not stay.
+        const statuses = (await readRequests()).map(({status}) => status);
+        expect(statuses).not.toContain('failed');
+        owed = paid;
+      }
+    },
+  );
+
   it.each(['pending', 'succeeded'] as const)(
     'counts a %s refund that later failed as paid once an operator pays it by hand',
     async (statusBeforeFailure) => {
