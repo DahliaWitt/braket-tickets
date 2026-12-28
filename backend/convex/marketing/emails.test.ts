@@ -2227,6 +2227,23 @@ describe('marketing_emails.getAnnouncementStatus', () => {
       status: 'scheduled',
       lastSent: {sentAt, recipientCount: 4},
     });
+
+    // One that is still going out already counts as sent.
+    const sendingEvent = await setupEventWithAdmin(t);
+    await t.mutation(api.testing.marketing.seedEventMarketingEmail, {
+      eventId: sendingEvent.eventId,
+      adminId: sendingEvent.adminId,
+      scheduledFor: sentAt,
+      status: 'sending',
+      sentAt,
+      recipientCount: 2,
+    });
+    expect(
+      await sendingEvent.asAdmin.query(
+        api.marketing.emails.getAnnouncementStatus,
+        {eventId: sendingEvent.eventId},
+      ),
+    ).toMatchObject({status: 'sending', lastSent: {sentAt}});
   });
 });
 
